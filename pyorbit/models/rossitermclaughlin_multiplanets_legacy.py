@@ -67,7 +67,7 @@ class RossiterMcLaughlin_MultiPlanets_Legacy(AbstractModel, AbstractTransit):
 
         self.star_grid = {}   # write an empty dictionary
         self.model_class = 'rossiter_mclaughlin'
-        self.accept_multiple_planets = True
+        self.accepts_multiple_planets = True
 
 
     def initialize_model(self, mc, **kwargs):

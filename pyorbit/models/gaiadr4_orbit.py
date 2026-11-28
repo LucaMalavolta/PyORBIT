@@ -28,7 +28,7 @@ class GaiaDR4AstrometricOrbit(AbstractModel, AbstractAstrometry):
         ])
 
         self.list_pams_dataset = OrderedSet()
-        self.accept_multiple_planets = False
+        self.accepts_multiple_planets = False
 
         self.scan_angle_column = "scan_angle_deg"
         self.scan_angle_sign = 1.0

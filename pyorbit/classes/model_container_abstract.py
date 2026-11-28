@@ -406,7 +406,7 @@ class ModelContainer(object):
                 # The dataset is passed only for keywords such as reference time and so
 
                 # TODO: Added in PyORBIT version 12 beta
-                if getattr(self.models[model_name], "accept_multiple_planets", False):
+                if getattr(self.models[model_name], "accepts_multiple_planets", False):
                     parent_model = self.models[model_name].parent_model
                     planet_ref = self.models[model_name].planet_ref
                     parameter_values.update(
@@ -681,7 +681,7 @@ class ModelContainer(object):
                 return False, 'dataset {0}: "none" model entry'.format(dataset_name)
             for model_name in dataset.models:
                 model = self.models[model_name]
-                if getattr(model, "accept_multiple_planets", False):
+                if getattr(model, "accepts_multiple_planets", False):
                     return False, "{0}: multi-planet/parent model".format(model_name)
                 if getattr(model, "external_dataset", False):
                     return False, "{0}: external_dataset".format(model_name)

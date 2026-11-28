@@ -642,7 +642,7 @@ def pars_input(config_in, mc, input_datasets=None, reload_emcee=False, reload_af
 
                     mc.models[model_name_exp].model_conf = model_conf.copy()
 
-                    if getattr(mc.models[model_name_exp], 'accept_multiple_planets', False):
+                    if getattr(mc.models[model_name_exp], 'accepts_multiple_planets', False):
                         if model_name_org not in mc.parent_models:
                             mc.parent_models[model_name_org] = \
                                 define_type_to_class[model_type](model_name_org, None)

@@ -46,8 +46,9 @@ dependencies = [
     "ultranest>=3.4.4",
     "uncertainties",
     "lmfit",
+    "shapely",
     "nautilus-sampler",
-    "spleaf==2.1.20",
+    "spleaf>=2.1.20",
     "argparse",
     "cython",
     "pandas",
@@ -57,7 +58,7 @@ dependencies = [
     "corner",
     "pyastronomy",
     "opencv-python",
-    "zeus-mcmc",
+    "getdist",
 ]
 
 [project.optional-dependencies]

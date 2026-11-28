@@ -213,6 +213,17 @@ from pyorbit.models.rossitermclaughlin_revolutions_faster import (
     RossiterMcLaughlin_Revolutions_Faster,
 )
 
+from pyorbit.models.rossitermclaughlin_bodycentricgrids_models import (
+    RossiterMcLaughlin_Classic,
+    RossiterMcLaughlin_Classic_MultiPlanets,
+    RossiterMcLaughlin_Classic_Exomoon,
+    Lightcurve_MultiPlanets,
+    Lightcurve_Exomoon,
+    RossiterMcLaughlin_Revolutions_Exomoon,
+    RossiterMcLaughlin_Revolutions_MultiPlanets,
+    RossiterMcLaughlin_FullModel_Exomoon,
+    RossiterMcLaughlin_FullModel_MultiPlanets
+)
 
 from pyorbit.models.rossitermclaughlin_multiplanets_legacy import (
     RossiterMcLaughlin_MultiPlanets_Legacy,
@@ -376,8 +387,31 @@ define_type_to_class: dict[str, type[Any] | dict[str, type[Any]]] = {
     "rossitermclaughlin_reloaded_faster": RossiterMcLaughlin_Reloaded_Faster,
     "rossitermclaughlin_revolutions": RossiterMcLaughlin_Revolutions,
     "rossitermclaughlin_multiplanets_legacy": RossiterMcLaughlin_MultiPlanets_Legacy,
-    "rossitermclaughlin_exomoon": RossiterMcLaughlin_Exomoon,
-    "rml_exomoon": RossiterMcLaughlin_Exomoon,
+    #NEW RML
+    'rossitermclaughlin_classic': RossiterMcLaughlin_Classic,
+    'rossitermclaughlin_classic_multiplanets': RossiterMcLaughlin_Classic_MultiPlanets,
+    'rossitermclaughlin_classic_exomoon': RossiterMcLaughlin_Classic_Exomoon,
+    'lightcurve_multiplanets': Lightcurve_MultiPlanets,
+    'lightcurve_exomoon': Lightcurve_Exomoon,
+    'rossitermclaughlin_revolutions_exomoon': RossiterMcLaughlin_Revolutions_Exomoon,
+    'rossitermclaughlin_revolutions_multiplanets': RossiterMcLaughlin_Revolutions_MultiPlanets,
+    'rossitermclaughlin_fullmodel_exomoon': RossiterMcLaughlin_FullModel_Exomoon,
+    'rossitermclaughlin_fullmodel_multiplanets': RossiterMcLaughlin_FullModel_MultiPlanets,
+    #alias  
+    'rossitermclaughlin': RossiterMcLaughlin_Classic,
+    'rossitermclaughlin_multiplanets': RossiterMcLaughlin_Classic_MultiPlanets,
+    'rossitermclaughlin_exomoon': RossiterMcLaughlin_Classic_Exomoon,
+    #More aliases
+    'rml_classic': RossiterMcLaughlin_Classic,
+    'rml_classic_multiplanets': RossiterMcLaughlin_Classic_MultiPlanets,
+    'rml_classic_exomoon': RossiterMcLaughlin_Classic_Exomoon,
+    'transit_multiplanets': Lightcurve_MultiPlanets,
+    'transit_exomoon': Lightcurve_Exomoon,
+    'rml_revolutions_exomoon': RossiterMcLaughlin_Revolutions_Exomoon,
+    'rml_revolutions_multiplanets': RossiterMcLaughlin_Revolutions_MultiPlanets,
+    'rml_fullmodel_exomoon': RossiterMcLaughlin_FullModel_Exomoon,
+    'rml_fullmodel_multiplanets': RossiterMcLaughlin_FullModel_MultiPlanets,
+
     "polynomial_detrending": PolynomialDetrending,
     "exponential_detrending": ExponentialDetrending,
     "detrending": FullDetrending,

@@ -32,7 +32,7 @@ class GaiaDR4AstrometricFull(AbstractModel, AbstractAstrometry):
 
         self.list_pams_dataset = OrderedSet()
 
-        self.accept_multiple_planets = True
+        self.accepts_multiple_planets = True
         self.force_model_dataset_initialization = True
 
         self.scan_angle_column = "scan_angle_deg"
