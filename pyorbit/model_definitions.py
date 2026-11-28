@@ -234,7 +234,6 @@ from pyorbit.models.gaiadr4_full import GaiaDR4AstrometricFull
 from pyorbit.models.gaiadr4_baseline import GaiaDR4AstrometricBaseline
 from pyorbit.models.gaiadr4_orbit import GaiaDR4AstrometricOrbit
 
-from pyorbit.models.rossitermclaughlin_exomoon import RossiterMcLaughlin_Exomoon
 
 define_common_type_to_class: dict[str, type[Any]] = {
     "planets": CommonPlanets,
@@ -616,7 +615,15 @@ GPU_REDIRECT = {
     RossiterMcLaughlin_Revolutions: "no GPU backend in this fork; run with gpu: false",
     RossiterMcLaughlin_Revolutions_Faster: "no GPU backend in this fork; run with gpu: false",
     RossiterMcLaughlin_MultiPlanets_Legacy: "no GPU backend in this fork; run with gpu: false",
-    RossiterMcLaughlin_Exomoon: "no GPU backend in this fork; run with gpu: false",
+    RossiterMcLaughlin_Classic: "no GPU backend in this fork; run with gpu: false",
+    RossiterMcLaughlin_Classic_MultiPlanets: "no GPU backend in this fork; run with gpu: false",
+    Lightcurve_MultiPlanets: "no GPU backend in this fork; run with gpu: false",
+    Lightcurve_Exomoon: "no GPU backend in this fork; run with gpu: false",
+    RossiterMcLaughlin_Classic_Exomoon: "no GPU backend in this fork; run with gpu: false",
+    RossiterMcLaughlin_Revolutions_Exomoon: "no GPU backend in this fork; run with gpu: false",
+    RossiterMcLaughlin_Revolutions_MultiPlanets: "no GPU backend in this fork; run with gpu: false",
+    RossiterMcLaughlin_FullModel_Exomoon: "no GPU backend in this fork; run with gpu: false",
+    RossiterMcLaughlin_FullModel_MultiPlanets: "no GPU backend in this fork; run with gpu: false",
     # starry-based thermal phase curve -- no JAX backend in Round 1
     Spiderman_Thermal: "no GPU backend in this fork; run with gpu: false",
     # TRADES N-body integrator -- not JAX-portable in this fork (Round 1)

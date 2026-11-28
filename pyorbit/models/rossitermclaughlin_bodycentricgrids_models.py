@@ -4,7 +4,7 @@
 from pyorbit.models.rossitermclaughlin_bodycentricgrids_abstract import RossiterMcLaughlin_BodyCentricGrids_Abstract
 
 
-class RossiterMcLaughlin_Classic_SinglePlanet(RossiterMcLaughlin_BodyCentricGrids_Abstract):
+class RossiterMcLaughlin_Classic(RossiterMcLaughlin_BodyCentricGrids_Abstract):
 
     def __init__(self, *args, **kwargs):
         # Must be moved here because it will updated depending on the selected limb darkening
@@ -194,6 +194,7 @@ class Lightcurve_Exomoon(RossiterMcLaughlin_BodyCentricGrids_Abstract):
 
     def compute(self, parameter_values, dataset, x0_input=None):
         return self.compute_rml_exomoon(parameter_values, dataset, x0_input)
+
 
 class RossiterMcLaughlin_Classic_Exomoon(RossiterMcLaughlin_BodyCentricGrids_Abstract):
 

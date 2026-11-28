@@ -84,7 +84,7 @@ master_doc = 'index'
 
 # General information about the project.
 project = u'PyORBIT'
-copyright = u'2016-2024, Luca Malavolta'
+copyright = u'2016-2026, Luca Malavolta'
 author = u'Luca Malavolta'
 contact = 'luca.malavolta at unipd.it'
 
