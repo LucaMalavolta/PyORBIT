@@ -40,6 +40,9 @@ class AbstractTransit(object):
 
         """ Inherit planet properties to check which parameters 
         are needed for the transit fit """
+        self.Tref = mc.Tref
+        if self.planet_ref is None:
+            return
 
         _prepare_planet_parametrization(self, mc, **kwargs)
         _prepare_planet_scaled_semimajor_axis(self, mc, **kwargs)
@@ -59,7 +62,7 @@ class AbstractTransit(object):
         except AttributeError:
             self.default_Omega = 0.00
 
-        self.Tref = mc.Tref
+
 
     def _prepare_star_parameters(self, mc, **kwargs):
         """ Additional stellar parameters

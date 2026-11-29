@@ -62,6 +62,9 @@ class RossiterMcLaughlin_Classic(RossiterMcLaughlin_BodyCentricGrids_Abstract):
 
         self.model_class = 'rossiter_mclaughlin'
 
+        
+    def precompute(self, parameter_values, dataset):
+        self._precompute(parameter_values, dataset)
 
     def compute(self, parameter_values, dataset, x0_input=None):
         return self.compute_rml_exomoon(parameter_values, dataset, x0_input)
@@ -70,6 +73,8 @@ class RossiterMcLaughlin_Classic(RossiterMcLaughlin_BodyCentricGrids_Abstract):
 class RossiterMcLaughlin_Classic_MultiPlanets(RossiterMcLaughlin_BodyCentricGrids_Abstract):
 
     def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+
         # Must be moved here because it will updated depending on the selected limb darkening
         self.list_pams_common = OrderedSet([
             'P',  # Period, log-uniform prior
@@ -104,14 +109,18 @@ class RossiterMcLaughlin_Classic_MultiPlanets(RossiterMcLaughlin_BodyCentricGrid
 
         self.model_class = 'rossiter_mclaughlin'
 
+        
+    def precompute(self, planet_list, dataset):
+        self._precompute(self.parameter_values, dataset)
 
-    def compute(self, parameter_values, dataset, x0_input=None):
-        return self.compute_rml_exomoon(parameter_values, dataset, x0_input)
+    def compute(self, planet_list, dataset, x0_input=None):
+        return self.compute_rml_exomoon(self.parameter_values, dataset, x0_input, multiple_planets=planet_list)
 
 
 class Lightcurve_MultiPlanets(RossiterMcLaughlin_BodyCentricGrids_Abstract):
 
     def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
         # Must be moved here because it will updated depending on the selected limb darkening
         self.list_pams_common = OrderedSet([
             'P',  # Period, log-uniform prior
@@ -146,6 +155,9 @@ class Lightcurve_MultiPlanets(RossiterMcLaughlin_BodyCentricGrids_Abstract):
 
         self.model_class = 'transit'
 
+        
+    def precompute(self, parameter_values, dataset):
+        self._precompute(parameter_values, dataset)
 
     def compute(self, parameter_values, dataset, x0_input=None):
         return self.compute_rml_exomoon(parameter_values, dataset, x0_input)
@@ -154,6 +166,8 @@ class Lightcurve_MultiPlanets(RossiterMcLaughlin_BodyCentricGrids_Abstract):
 class Lightcurve_Exomoon(RossiterMcLaughlin_BodyCentricGrids_Abstract):
 
     def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+
         # Must be moved here because it will updated depending on the selected limb darkening
         self.list_pams_common = OrderedSet([
             'P',  # Period, log-uniform prior
@@ -196,6 +210,9 @@ class Lightcurve_Exomoon(RossiterMcLaughlin_BodyCentricGrids_Abstract):
 
         self.model_class = 'transit_exomoon'
 
+        
+    def precompute(self, parameter_values, dataset):
+        self._precompute(parameter_values, dataset)
 
     def compute(self, parameter_values, dataset, x0_input=None):
         return self.compute_rml_exomoon(parameter_values, dataset, x0_input)
@@ -204,6 +221,7 @@ class Lightcurve_Exomoon(RossiterMcLaughlin_BodyCentricGrids_Abstract):
 class RossiterMcLaughlin_Classic_Exomoon(RossiterMcLaughlin_BodyCentricGrids_Abstract):
 
     def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
         # Must be moved here because it will updated depending on the selected limb darkening
         self.list_pams_common = OrderedSet([
             'P',  # Period, log-uniform prior
@@ -246,6 +264,9 @@ class RossiterMcLaughlin_Classic_Exomoon(RossiterMcLaughlin_BodyCentricGrids_Abs
 
         self.model_class = 'rossiter_mclaughlin_exomoon'
 
+        
+    def precompute(self, parameter_values, dataset):
+        self._precompute(parameter_values, dataset)
 
     def compute(self, parameter_values, dataset, x0_input=None):
         return self.compute_rml_exomoon(parameter_values, dataset, x0_input)

@@ -287,7 +287,7 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
                     quit()
             self.initialize_rv_axes = False
 
-    def precompute(self, parameter_values, dataset):
+    def _precompute(self, parameter_values, dataset):
 
         #TODO check if this is supposed to go here
         self.update_parameter_values(parameter_values)

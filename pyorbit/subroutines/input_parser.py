@@ -136,7 +136,56 @@ def associate_models_to_stars(mc, star_name, common_name, model_name):
             print()
     return common_name
 
-def associate_common_models(mc, model_name, model_conf):
+def associate_common_models(mc, model_object, model_name, model_conf):
+    """ Check if the name of the star has been specified in the configuration modelling.
+    If not we assume that the star is the primary one.
+    If the name is different form those assigned to the primary star in model_definitions:primary_model_names
+    then it means that common models have been included under a star label and hence renamed"""
+    star_name = model_conf.get('star', 'star')
+
+    """ Associate limb darkening coefficients for those models that can have different parametrization """
+    if model_object.model_class in model_requires_limb_darkening:
+
+        common_name = model_conf.get('limb_darkening', 'limb_darkening')
+        common_name = associate_models_to_stars(mc, star_name, common_name, model_name)
+
+        model_object.model_conf['limb_darkening_model'] = \
+            mc.common_models[common_name].ld_type
+
+        model_object.model_conf['limb_darkening_ncoeff'] = \
+            mc.common_models[common_name].ld_ncoeff
+
+        model_object.common_ref.append(common_name)
+
+    """ Adding the star by default, even if the model is not listed in model_requires_star,
+    because some models may require the stellar parameters for internal computations"""
+    if model_object.model_class in model_requires_star +  model_requires_planets:
+
+        common_name = model_conf.get('star_parameters', 'star_parameters')
+        common_name = associate_models_to_stars(mc, star_name, common_name, model_name)
+
+        model_object.common_ref.append(common_name)
+        model_object.stellar_ref = common_name
+
+    """ Adding the associated spectrograph common model if required by the model class"""
+    if model_object.model_class in model_requires_spectrograph:
+        common_name = model_conf.get('spectrograph', 'spectrograph')
+        common_name = associate_models_to_stars(mc, star_name, common_name, model_name)
+
+        model_object.common_ref.append(common_name)
+        model_object.spectrograph_ref = common_name
+
+
+    """ Adding the associated exomoon common model if required by the model class"""
+    if model_object.model_class in model_requires_exomoon:
+        common_name = model_conf.get('exomoon', 'exomoon')
+        common_name = associate_models_to_stars(mc, star_name, common_name, model_name)
+
+        model_object.common_ref.append(common_name)
+        model_object.exomoon_ref = common_name
+
+
+def associate_common_models_deprecated(mc, model_name, model_conf):
     """ Check if the name of the star has been specified in the configuration modelling.
     If not we assume that the star is the primary one.
     If the name is different form those assigned to the primary star in model_definitions:primary_model_names
@@ -567,7 +616,6 @@ def pars_input(config_in, mc, input_datasets=None, reload_emcee=False, reload_af
 
         model_type = get_model_type(model_conf, model_name)
 
-        print(model_name, model_type, model_conf)
         try:
             temporary_model = define_type_to_class[model_type](model_name, None)
         except TypeError:
@@ -644,16 +692,21 @@ def pars_input(config_in, mc, input_datasets=None, reload_emcee=False, reload_af
                     mc.models[model_name_exp].model_conf = model_conf.copy()
 
                     if getattr(mc.models[model_name_exp], 'accepts_multiple_planets', False):
+
                         if model_name_org not in mc.parent_models:
                             mc.parent_models[model_name_org] = \
                                 define_type_to_class[model_type](model_name_org, None)
                             mc.parent_models[model_name_org].model_conf = model_conf.copy()
                             mc.parent_models[model_name_org].planet_list = planets_in_model[model_name_org]
 
+                        associate_common_models(mc, mc.parent_models[model_name_org], model_name_org, model_conf)
+
+
                         mc.models[model_name_exp].skip_print_info = True
                         mc.models[model_name_exp].parent_model = model_name_org
                     #else:
                     #    mc.models[model_name_exp].print_warning()
+
 
                 if model_type in dynamical_timing_models:
 
@@ -667,7 +720,7 @@ def pars_input(config_in, mc, input_datasets=None, reload_emcee=False, reload_af
 
 
                 #TODO: added in PyORBIT version 12 beta
-                associate_common_models(mc, model_name_exp, model_conf)
+                associate_common_models(mc, mc.models[model_name_exp], model_name_exp, model_conf)
                 common_ref = associate_default_common(mc, model_name_exp, model_type, model_conf)
 
 
@@ -699,7 +752,7 @@ def pars_input(config_in, mc, input_datasets=None, reload_emcee=False, reload_af
             mc.models[model_name].print_warning()
 
             #TODO added in PyORBIT version 12 beta
-            associate_common_models(mc, model_name, model_conf)
+            associate_common_models(mc, mc.models[model_name], model_name, model_conf)
 
 
             """ A model can be exclusively unitary, additive, multiplicative, or acting as a normalization factor.
