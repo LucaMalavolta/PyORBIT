@@ -3,10 +3,15 @@
 # AND touches the stellar limb at the same time (three circles together).
 from pyorbit.models.rossitermclaughlin_bodycentricgrids_abstract import RossiterMcLaughlin_BodyCentricGrids_Abstract
 
+from pyorbit.subroutines.common import np, OrderedSet
+import pyorbit.subroutines.constants as constants
+import pyorbit.subroutines.kepler_exo as kepler_exo
 
 class RossiterMcLaughlin_Classic(RossiterMcLaughlin_BodyCentricGrids_Abstract):
 
     def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+
         # Must be moved here because it will updated depending on the selected limb darkening
         self.list_pams_common = OrderedSet([
             'P',  # Period, log-uniform prior

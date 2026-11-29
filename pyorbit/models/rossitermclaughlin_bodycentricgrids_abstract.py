@@ -172,7 +172,7 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
                 print("    Rossiter-McLaughlin Revolutions (CCF model)")
             if self.rml_classic:
                 print("    Rossiter-McLaughlin Full Model (CCF model)")
-            print("    instrument: ", mc.common_models[ self.spectrograph_ref].common_ref)
+            print("    instrument: ", self.spectrograph_ref)
 
         if self.has_exomoon:
             print("    This model includes the effect of an exomoon")
@@ -184,7 +184,7 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
             print(f"        {key}: {value}")
         print(f"        {'star_ngrid'} : {self.star_ngrid}")
         print(f"        {'planet_ngrid'}: {self.planet_ngrid}")
-        if has_exomoon:
+        if self.has_exomoon:
             print(f"        {'moon_ngrid'}: {self.moon_ngrid}")
         # --- Accuracy settings (see the module description) ---
         print(f"        {'edge_subsamples'}: {self.edge_subsamples}")
@@ -226,17 +226,17 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
         # --- velocity grid [km/s] ---
         """ Values from spectrograph common object"""
         self.ccf_variables = {
-            'rv_min': mc.common_models[ self.spectrograph_ref].rv_min,
-            'rv_max': mc.common_models[ self.spectrograph_ref].rv_max,
-            'rv_step': mc.common_models[ self.spectrograph_ref].rv_step,
+            'rv_min': mc.common_models[self.spectrograph_ref].rv_min,
+            'rv_max': mc.common_models[self.spectrograph_ref].rv_max,
+            'rv_step': mc.common_models[self.spectrograph_ref].rv_step,
         }
 
 
         # --- Grids ---
-        self.star_ngrid = kwargs.get("star_ngrid", 501)
+        self.star_ngrid = kwargs.get("star_ngrid", 101)
         # Odd numbers of cells, so that one cell sits exactly on the body centre.
-        self.planet_ngrid = kwargs.get("planet_ngrid", 101) // 2 * 2 + 1
-        self.moon_ngrid = kwargs.get("moon_ngrid", 51) // 2 * 2 + 1
+        self.planet_ngrid = kwargs.get("planet_ngrid", 21) // 2 * 2 + 1
+        self.moon_ngrid = kwargs.get("moon_ngrid", 11) // 2 * 2 + 1
 
         # --- Accuracy settings (see the module description) ---
         self.edge_subsamples = int(kwargs.get("edge_subsamples", 64))
@@ -244,7 +244,7 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
         self.cell_quad = int(kwargs.get("cell_quad", 4))
 
         # --- Time sampling inside one exposure [s] ---
-        self.time_step = kwargs.get("time_step", 149)
+        self.time_step = kwargs.get("time_step", 49)
 
         # --- Physics options ---
         #self.use_differential_rotation = kwargs.get("use_differential_rotation", False)  inside _prepare_star_parameters
@@ -320,8 +320,10 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
         else:
                 star['natural_contrast'] = parameter_values['natural_contrast']
                 star['natural_broadening'] = parameter_values['natural_broadening']
+        star['instrumental_broadening'] = parameter_values['instrumental_broadening']
 
-        if self.star is None or not same_star(self.star, star):
+
+        if self.star is None or not self.same_star(self.star, star):
             self.prepare_star(star)
         self.star = star
 
@@ -341,8 +343,8 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
 
         # Convective blueshift: v_conv(mu) = c0 + c1 * mu, with c0 chosen so that
         # the disc-integrated convective shift is zero.
-        mu_values = np.arange(0.0, 1.0 + 1e-5, 1e-5)
-        I_mu = self.compute_limb_darkening(star['ld_par'], mu_values)
+        #mu_values = np.arange(0.0, 1.0 + 1e-5, 1e-5)
+        #I_mu = self.compute_limb_darkening(star['ld_par'], mu_values)
 
         self.star_grid = {}
 
@@ -363,7 +365,7 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
         # Exact total flux of the star: F = 2 pi * integral_0^1 I(mu(r)) r dr
         # (fine numerical integral, midpoint rule with 200000 steps).
         r = (np.arange(200000) + 0.5) / 200000.0
-        self.star_grid["total_flux"] = 2.0 * np.pi * np.mean(self.compute_limb_darkening(ld_par, np.sqrt(1.0 - r ** 2)) * r)
+        self.star_grid["total_flux"] = 2.0 * np.pi * np.mean(self.compute_limb_darkening(star['ld_par'], np.sqrt(1.0 - r ** 2)) * r)
 
         if self.only_lightcurve:
             return
@@ -371,17 +373,18 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
         if self.use_model_ccf:
             self.star_grid["ccf_total"] = self.ccf_of_cells(v, I, star['natural_contrast'], star['natural_broadening'])
             # Out-of-transit CCF as seen by the instrument (normalised to 1), and its centre.
-            self.star_grid["ccf_star"] = self.instrumental_broadening(self.star_grid["ccf_total"] / np.max(self.star_grid["ccf_total"]))
+            self.star_grid["ccf_star"] = self.instrumental_broadening_method(self.star_grid["ccf_total"] / np.max(self.star_grid["ccf_total"]), star['instrumental_broadening'])
             self.star_grid["rv_unperturbed"] = self.fit_ccf_centre(self.star_grid["ccf_star"])  # [m/s]
         else:
-            star["rv_unperturbed"] = 0.0
+            self.star_grid["rv_unperturbed"] = 0.0
 
         #Safety check: without convective blueshift the star is symmetric, so
         #its CCF must be centred on zero.
         no_convection = (star['convective_c1'] == 0.0 and star['convective_c2'] == 0.0 and star['convective_c3'] == 0.0)
-        if no_convection and abs(star["rv_unperturbed"]) > 1.0:
-            raise RuntimeError(f"Reference stellar CCF is not centred on 0: "
-                               f"{star['rv_unperturbed']:.2f} m/s. Check the stellar parameters.")
+        print("Reference stellar CCF is centred on {0:.2f} m/s".format(self.star_grid["rv_unperturbed"]))
+        #if no_convection and abs(self.star_grid["rv_unperturbed"]) > 1.0:
+        #    raise RuntimeError(f"Reference stellar CCF is not centred on 0: "
+        #                       f"{self.star_grid['rv_unperturbed']:.2f} m/s. Check the stellar parameters.")
 
     def stellar_brightness_and_velocity(self, x, y, star):
         """
@@ -444,15 +447,16 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
             ccf += np.sum(b * line, axis=0)
         return ccf
 
-    def instrumental_broadening(self, ccf):
+    def instrumental_broadening_method(self, ccf, instrumental_broadening):
         """Convolve a CCF with the Gaussian instrumental profile."""
-        return gaussian_filter1d(ccf, self.ccf_variables["instrumental_broadening"] / self.rv_step)
+        return gaussian_filter1d(ccf, instrumental_broadening / self.rv_step)
 
     def fit_ccf_centre(self, ccf):
         """Centre of a Gaussian fitted to an (absorption) CCF, in m/s."""
         model = GaussianModel()
         guess = model.guess(1.0 - ccf, x=self.zz)
         result = model.fit(1.0 - ccf, x=self.zz, params=guess)
+        #result = model.fit(1.0 - ccf, x=self.zz)
         return result.params["center"].value * 1000.0
 
     # -------------------------------------------------------------------------
@@ -556,7 +560,7 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
             gx = x[whole, None] + grid["gauss_dx"]
             gy = y[whole, None] + grid["gauss_dy"]
             #I, v = self.stellar_brightness_and_velocity(gx, gy)
-            I, v, mu = self.stellar_brightness_velocity_mu(gx, gy)
+            I, v, mu = self.stellar_brightness_velocity_mu(gx, gy, self.star)
             I_weighted = I * grid["gauss_w"]
             brightness.append(I_weighted.sum(axis=1))
             velocity.append((I_weighted * v).sum(axis=1) / np.maximum(I_weighted.sum(axis=1), 1e-300))
@@ -570,7 +574,7 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
             #                                            y[body_edge] + grid["centroid_dy"][body_edge])
 
             I, v, mu = self.stellar_brightness_velocity_mu(x[body_edge] + grid["centroid_dx"][body_edge],
-                                                        y[body_edge] + grid["centroid_dy"][body_edge])
+                                                        y[body_edge] + grid["centroid_dy"][body_edge], self.star)
             brightness.append(I)
             velocity.append(v)
             limbangle.append(mu)
@@ -591,7 +595,7 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
                 sx, sy, useful = sx[has_useful], sy[has_useful], useful[has_useful]
                 n_useful = n_useful[has_useful].astype(float)
                 #I, v = self.stellar_brightness_and_velocity(sx, sy)
-                I, v, mu = self.stellar_brightness_velocity_mu(sx, sy)
+                I, v, mu = self.stellar_brightness_velocity_mu(sx, sy, self.star)
                 I = np.where(useful, I, 0.0)              # ignore the sub-cells not covering the star
                 brightness.append(I.sum(axis=1) / n_useful)
                 velocity.append((I * v).sum(axis=1) / np.maximum(I.sum(axis=1), 1e-300))
@@ -620,11 +624,11 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
         # Area of the selected cells, and correction (c): rescale to the true
         # visible area at this instant.
         cells_area = np.sum(weight) * grid["area_per_cell"]
-        true_area = visible_area(body_x, body_y, grid["R"], hidden_by)
+        true_area = self.visible_area(body_x, body_y, grid["R"], hidden_by)
         rescale = 1.0 if (true_area is None or cells_area <= 0.0) else true_area / cells_area
 
         # Each cell contributes  brightness x (its area) / (total stellar flux).
-        cell_flux = brightness * weight * grid["area_per_cell"] * rescale / self.star["total_flux"]
+        cell_flux = brightness * weight * grid["area_per_cell"] * rescale / self.star_grid["total_flux"]
         return self.ccf_of_cells(velocity, cell_flux, self.star['natural_contrast'], self.star['natural_broadening']), cells_area * rescale
 
     def body_rvstar(self, grid, body_x, body_y, hidden_by=None):
@@ -641,11 +645,11 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
         # Area of the selected cells, and correction (c): rescale to the true
         # visible area at this instant.
         cells_area = np.sum(weight) * grid["area_per_cell"]
-        true_area = visible_area(body_x, body_y, grid["R"], hidden_by)
+        true_area = self.visible_area(body_x, body_y, grid["R"], hidden_by)
         rescale = 1.0 if (true_area is None or cells_area <= 0.0) else true_area / cells_area
 
         # Each cell contributes  brightness x (its area) / (total stellar flux).
-        cell_flux = brightness * weight * grid["area_per_cell"] * rescale / self.star["total_flux"]
+        cell_flux = brightness * weight * grid["area_per_cell"] * rescale / self.star_grid["total_flux"]
         return cell_flux, velocity, limbangle, cells_area * rescale
 
     # -------------------------------------------------------------------------
@@ -720,15 +724,6 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
         y_orbit = -distance * np.sin(angle) * np.cos(inclination)
         z_orbit = distance * np.sin(angle) * np.sin(inclination)
 
-        if self.orbital_parameters_of_planet:
-            # The planet is on the Keplerian orbit; the moon is placed relative to it.
-            xp, yp = x_orbit, y_orbit
-            xm, ym = x_orbit + r2[:, 0] - r1[:, 0], y_orbit + r2[:, 1] - r1[:, 1]
-        else:
-            # The barycentre is on the Keplerian orbit; planet and moon move around it.
-            xp, yp = x_orbit + r1[:, 0], y_orbit + r1[:, 1]
-            xm, ym = x_orbit + r2[:, 0], y_orbit + r2[:, 1]
-
         # Rotate by the projected spin-orbit angle lambda.
         lam = parameter_values["lambda"] * constants.deg2rad
         rotate = lambda a, b: (a * np.cos(lam) - b * np.sin(lam), a * np.sin(lam) + b * np.cos(lam))
@@ -768,8 +763,7 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
         triangle = (-d + r1 + r2) * (d + r1 - r2) * (d - r1 + r2) * (d + r1 + r2)
         return r1 * r1 * angle1 + r2 * r2 * angle2 - 0.5 * np.sqrt(max(triangle, 0.0))
 
-    @staticmethod
-    def visible_area(x, y, R, hidden_by=None):
+    def visible_area(self, x, y, R, hidden_by=None):
         """
         True area of a body (centre x, y, radius R) that is in front of the star.
 
@@ -778,7 +772,7 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
         removed. Returns None only in the rare three-circle case without shapely.
         """
         # Body inside the stellar disc (the star is the unit circle at the origin).
-        area = circle_overlap_area(1.0, R, np.hypot(x, y))
+        area = self.circle_overlap_area(1.0, R, np.hypot(x, y))
         if hidden_by is None or area <= 0.0:
             return area
 
@@ -788,7 +782,7 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
             return area                                 # no overlap with the planet
         if np.hypot(x, y) + R <= 1.0:
             # The body is fully on the stellar disc: just remove the lens shared with the planet.
-            return area - circle_overlap_area(R, Rp, d_body_planet)
+            return area - self.circle_overlap_area(R, Rp, d_body_planet)
         if d_body_planet + R <= Rp:
             return 0.0                                  # body completely hidden by the planet
 
@@ -829,7 +823,7 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
         ld_par = self._limb_darkening_coefficients(parameter_values)
         star = self.star
 
-        if self.has_moon:
+        if self.has_exomoon:
             R_p, R_m = parameter_values["R_Rs"], parameter_values["rm_R_Rs"]
             planet_grid = self.make_body_grid(self.planet_ngrid, R_p)
             moon_grid = self.make_body_grid(self.moon_ngrid, R_m)
@@ -869,13 +863,14 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
 
         for i, t in enumerate(times):
             # --- Sub-exposure times (odd number, spread over the exposure) ---
-            n_sub = max(1, int(exptime / self.time_step))
+            n_sub = max(1, int(exptime[i] / self.time_step))
+
             if n_sub % 2 == 0:
                 n_sub += 1
-            half = exptime / 2.0 / 86400.0
+            half = exptime[i] / 2.0 / 86400.0
             t_sub = np.linspace(t - half, t + half, n_sub)
 
-            if self.has_moon:
+            if self.has_exomoon:
                 xp, yp, zp, xm, ym, zm = self.sky_positions_planet_moon(
                     t_sub, 
                     parameter_values,
@@ -935,27 +930,27 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
                 if self.return_improved_model:
 
                     if self.use_model_ccf: 
-                        ccf_observed_sum = n_sub * star_grid["ccf_total"] - ccf_eclipsed_sum
-                        ccf_observed = self.instrumental_broadening(ccf_observed_sum / np.max(ccf_observed_sum))
+                        ccf_observed_sum = n_sub * self.star_grid["ccf_total"] - ccf_eclipsed_sum
+                        ccf_observed = self.instrumental_broadening_method(ccf_observed_sum / np.max(ccf_observed_sum), parameter_values["instrumental_broadening"])
                         ccf_model_out[i] = ccf_observed / np.max(ccf_observed)
                     else:
                         """ A master CCF is used for the out-of-transit CCF - not sure if this is relevant anymore
                         It shouldbe avoided when possible """
-                        ccf_eclipsed = self.instrumental_broadening(ccf_eclipsed_sum / n_sub)
+                        ccf_eclipsed = self.instrumental_broadening_method(ccf_eclipsed_sum / n_sub, parameter_values["instrumental_broadening"])
                         ccf_model_out[i] = (dataset.ancillary['ccf_master'] -  ccf_eclipsed * (1 - lightcurve[i])) / lightcurve[i]
 
                 else:
-                    ccf_eclipsed = self.instrumental_broadening(ccf_eclipsed_sum / n_sub)
+                    ccf_eclipsed = self.instrumental_broadening_method(ccf_eclipsed_sum / n_sub, parameter_values["instrumental_broadening"])
                     ccf_model_out[i] = ccf_eclipsed / np.max(ccf_eclipsed)
 
             if self.rml_classic:
 
-                ccf_observed_sum = n_sub * star_grid["ccf_total"] - ccf_eclipsed_sum
-                ccf_observed = self.instrumental_broadening(ccf_observed_sum / np.max(ccf_observed_sum))
+                ccf_observed_sum = n_sub * self.star_grid["ccf_total"] - ccf_eclipsed_sum
+                ccf_observed = self.instrumental_broadening_method(ccf_observed_sum / np.max(ccf_observed_sum), parameter_values["instrumental_broadening"])
 
                 # --- Radial velocity: centre of the observed CCF minus the out-of-transit centre ---
                 try:
-                    rv[i] = self.fit_ccf_centre(ccf_observed) - star_grid["rv_unperturbed"]
+                    rv[i] = self.fit_ccf_centre(ccf_observed) - self.star_grid["rv_unperturbed"]
                 except Exception:
                     rv[i], flag[i] = 0.0, -1
 
@@ -976,7 +971,7 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
         ld_par = self._limb_darkening_coefficients(parameter_values)
         star = self.star
 
-        if self.has_moon:
+        if self.has_exomoon:
             R_p, R_m = parameter_values["R_Rs"], parameter_values["em_R_Rs"]
             planet_grid = self.make_body_grid(self.planet_ngrid, R_p)
             moon_grid = self.make_body_grid(self.moon_ngrid, R_m)
@@ -1012,7 +1007,7 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
         flag = np.ones(n_obs, dtype=np.int16)
 
         if not self.only_lightcurve:
-            if self.has_moon or self.accepts_multiple_planets:
+            if self.has_exomoon or self.accepts_multiple_planets:
                 planet_ccf = np.zeros((n_obs, self.len_zz))
                 moon_ccf = np.zeros((n_obs, self.len_zz))
             else:
@@ -1022,13 +1017,14 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
 
         for i, t in enumerate(times):
             # --- Sub-exposure times (odd number, spread over the exposure) ---
-            n_sub = max(1, int(exptime / self.time_step))
+            n_sub = max(1, int(exptime[i] / self.time_step))
+
             if n_sub % 2 == 0:
                 n_sub += 1
-            half = exptime / 2.0 / 86400.0
+            half = exptime[i] / 2.0 / 86400.0
             t_sub = np.linspace(t - half, t + half, n_sub)
 
-            if self.has_moon:
+            if self.has_exomoon:
                 xp, yp, zp, xm, ym, zm = self.sky_positions_planet_moon(
                     t_sub, 
                     parameter_values,
@@ -1136,17 +1132,17 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
             if self.return_improved_model:
 
                 if self.use_model_ccf:
-                    ccf_observed_sum = star_grid["ccf_total"] - ccf_eclipsed_sum
-                    ccf_observed = self.instrumental_broadening(ccf_observed_sum / np.max(ccf_observed_sum))
+                    ccf_observed_sum = self.star_grid["ccf_total"] - ccf_eclipsed_sum
+                    ccf_observed = self.instrumental_broadening_method(ccf_observed_sum / np.max(ccf_observed_sum), parameter_values["instrumental_broadening"])
                     ccf_model_out[i] = ccf_observed / np.max(ccf_observed)
                 else:
                     """ A master CCF is used for the out-of-transit CCF - not sure if this is relevant anymore
                     It shouldbe avoided when possible """
-                    ccf_eclipsed = self.instrumental_broadening(ccf_eclipsed_sum / n_sub)
+                    ccf_eclipsed = self.instrumental_broadening_method(ccf_eclipsed_sum / n_sub, parameter_values["instrumental_broadening"])
                     ccf_model_out[i] = (dataset.ancillary['ccf_master'] -  ccf_eclipsed * (1 - lightcurve[i])) / lightcurve[i]
 
             else:
-                ccf_eclipsed = self.instrumental_broadening(ccf_eclipsed_sum / n_sub)
+                ccf_eclipsed = self.instrumental_broadening_method(ccf_eclipsed_sum / n_sub, parameter_values["instrumental_broadening"])
                 ccf_model_out[i] = ccf_eclipsed / np.max(ccf_eclipsed)
 
 

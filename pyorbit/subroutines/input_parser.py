@@ -567,6 +567,7 @@ def pars_input(config_in, mc, input_datasets=None, reload_emcee=False, reload_af
 
         model_type = get_model_type(model_conf, model_name)
 
+        print(model_name, model_type, model_conf)
         try:
             temporary_model = define_type_to_class[model_type](model_name, None)
         except TypeError:
