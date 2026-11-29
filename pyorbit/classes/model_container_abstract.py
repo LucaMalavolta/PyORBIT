@@ -321,7 +321,7 @@ class ModelContainer(object):
         else:
             return log_likelihood
 
-    def log_priors_likelihood(self, theta, return_priors=True, *, rv_only=False):
+    def log_priors_likelihood(self, theta, return_priors=True, *, rv_only=False, rv_statistics=None):
 
         log_priors = 0.00
         log_likelihood = 0.00
@@ -361,6 +361,8 @@ class ModelContainer(object):
                 if self._is_active_rv_dataset(dataset)
             }
             required_datasets = rv_datasets.copy()
+            if rv_statistics is not None:
+                required_datasets.update(rv_statistics.conditioning_datasets)
             regression_gps = set()
             for model in self.models.values():
                 if getattr(model, "residuals_analysis", False):
@@ -624,7 +626,12 @@ class ModelContainer(object):
                     analysis[residuals_dataset_label + "_gp_parameters"] = parameter_values
                     analysis[residuals_dataset_label + "_predict_gp"] = compute_gp_residuals
                 elif contributes and not delayed and not skip_loglikelihood:
-                    log_likelihood += gp_model.lnlk_compute(parameter_values, dataset)
+                    if rv_only and rv_statistics is not None:
+                        log_likelihood += rv_statistics.independent_gp(
+                            gp_model, parameter_values, dataset
+                        )
+                    else:
+                        log_likelihood += gp_model.lnlk_compute(parameter_values, dataset)
 
             elif contributes and not skip_loglikelihood:
                 log_likelihood += dataset.model_logchi2()
@@ -673,10 +680,12 @@ class ModelContainer(object):
 
         for model_name, dataset_names in delayed_lnlk_computation.items():
             gp_model = self.models[model_name]
-            if rv_only:
+            if not rv_only:
+                log_likelihood += gp_model.lnlk_compute()
+            elif rv_statistics is None:
                 log_likelihood += gp_model.lnlk_rvonly_compute(dataset_names)
             else:
-                log_likelihood += gp_model.lnlk_compute()
+                log_likelihood += rv_statistics.shared_gp(gp_model, dataset_names)
 
         """ check for finite log_priors and log_likelihood"""
         if np.isnan(log_priors) or np.isnan(log_likelihood):
@@ -1013,13 +1022,17 @@ class ModelContainer(object):
         )
 
     def rv_count_ndata_ndim(self):
+        return self._count_dataset_ndata_ndim(
+            name for name, dataset in self.dataset_dict.items()
+            if self._is_active_rv_dataset(dataset)
+        )
+
+    def _count_dataset_ndata_ndim(self, dataset_names):
         ndata = 0
         theta_flag = np.zeros(self.ndim, dtype=bool)
 
-        for dataset_name, dataset in self.dataset_dict.items():
-            if not self._is_active_rv_dataset(dataset):
-                continue
-
+        for dataset_name in dataset_names:
+            dataset = self.dataset_dict[dataset_name]
             ndata += dataset.n
             dataset.check_theta_flag(theta_flag)
 

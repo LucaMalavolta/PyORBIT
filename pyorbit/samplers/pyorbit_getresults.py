@@ -30,6 +30,8 @@ import threading
 from tqdm import tqdm
 
 
+_DEFAULT_RV_POSTERIOR_SAMPLES = 5000
+
 _results_worker_mc = None
 _results_worker_operation = None
 _results_worker_payload = None
@@ -80,8 +82,10 @@ def _results_worker_evaluate(item):
         return _results_worker_mc.nautilus_call(item)
     if _results_worker_operation == "ultranest":
         return _results_worker_mc.ultranest_call(item)
-    if _results_worker_operation == "rv_log_likelihood":
-        return _results_worker_mc.rv_log_likelihood(item)
+    if _results_worker_operation == "rv_conditional_likelihood":
+        return _results_worker_payload.evaluate(_results_worker_mc, item)[0]
+    if _results_worker_operation == "rv_mgic":
+        return _results_worker_payload.evaluate(_results_worker_mc, item)
     if _results_worker_operation == "log_priors":
         return _results_worker_mc.log_priors(item)
     if _results_worker_operation == "get_model":
@@ -561,6 +565,141 @@ __all__ = ["pyorbit_getresults"]
 # if Version(mc.pyorbit_version) <= Version("11.1.0"):
 
 
+def _checked_rv_sample_count(samplings, keyword):
+    if (
+        isinstance(samplings, (bool, np.bool_))
+        or not isinstance(samplings, (int, np.integer))
+        or samplings < 1
+    ):
+        raise ValueError(f"{keyword} must be a positive integer.")
+    return samplings
+
+
+def _rv_sample_indices(n_samples, samplings):
+    if samplings >= n_samples:
+        return np.arange(n_samples)
+    return np.random.default_rng().choice(n_samples, size=samplings, replace=False)
+
+
+def _rv_sample_match(samples, theta):
+    matches = np.flatnonzero(np.all(samples == theta, axis=1))
+    return matches[0] if matches.size else None
+
+
+def _get_rv_mgic(mc, flat_chain, flat_lnlike, samplings, num_processes, mp_method):
+    from pyorbit.subroutines.rv_mgic import RvMgic
+
+    try:
+        criterion = RvMgic(mc)
+    except ValueError as error:
+        print(f"RV MGIC is unavailable for this fit ({error}).")
+        return None
+
+    selection = _rv_sample_indices(len(flat_chain), samplings)
+    samples = flat_chain[selection]
+
+    print()
+    print(f"Computing RV MGIC for {len(selection)} posterior samples...")
+    conditional_lnlike, ks = np.asarray(
+        _results_parallel_map(
+            mc, "rv_mgic", samples, num_processes, mp_method,
+            progress=True, payload=criterion,
+        )
+    ).T
+    mgic = -2.0 * conditional_lnlike + 2.0 * (criterion.kp + ks)
+
+    finite = np.isfinite(mgic)
+    if not finite.all():
+        print(f"WARNING: Excluded {np.count_nonzero(~finite)} non-finite samples from the MGIC summary.")
+    summary = common.compute_value_sigma(mgic[finite]) if finite.any() else np.full(3, np.nan)
+    if finite.any():
+        median, upper, lower = summary
+        print(f"RV MGIC distribution: {median:.2f}   {lower:+.2f} {upper:+.2f} (15-84 p)")
+
+    # The paper evaluates MGIC at best-fitting parameters. Use the sample
+    # with the highest joint likelihood, independently of the random draw.
+    best_fit = None
+    candidates = np.flatnonzero(np.isfinite(flat_lnlike))
+    if candidates.size:
+        index = candidates[np.argmax(flat_lnlike[candidates])]
+        theta = flat_chain[index]
+        match = _rv_sample_match(samples, theta)
+        if match is None:
+            best_lnlike, best_ks = criterion.evaluate(mc, theta)
+        else:
+            best_lnlike, best_ks = conditional_lnlike[match], ks[match]
+        best_mgic = -2.0 * best_lnlike + 2.0 * (criterion.kp + best_ks)
+        best_fit = dict(index=index, mgic=best_mgic, lnlike_conditional=best_lnlike, ks=best_ks)
+        print(
+            f"RV MGIC at highest joint likelihood: {best_mgic:.2f} "
+            f"(conditional lnlike {best_lnlike:.2f}, Kp {criterion.kp}, Ks {best_ks:.2f})"
+        )
+
+    return dict(
+        index=selection, mgic=mgic, lnlike_conditional=conditional_lnlike,
+        kp=criterion.kp, ks=ks, distribution=summary, best_fit=best_fit,
+    )
+
+
+def _get_rv_posteriors(
+    mc, flat_chain, flat_lnlike, parameters, plot_parameters, plot_options,
+    num_processes, mp_method,
+):
+    rv_statistics = None
+    rv_samplings = _DEFAULT_RV_POSTERIOR_SAMPLES
+    if plot_options["compute_rv_like"]:
+        from pyorbit.subroutines.rv_mgic import RvStatistics
+
+        try:
+            rv_statistics = RvStatistics(mc)
+        except ValueError as error:
+            print(f"Conditional RV log-likelihood is unavailable for this fit ({error}).")
+        else:
+            for settings in (parameters, plot_parameters):
+                for key in ("rv_loglike_samplings", "rv_lnlike_samplings", "rv_like_samplings"):
+                    rv_samplings = settings.get(key, rv_samplings)
+            rv_samplings = _checked_rv_sample_count(rv_samplings, "rv_lnlike_samplings")
+
+    mgic_results = None
+    if plot_options.get("compute_mgic", True) and any(
+        dataset.n and mc._is_active_rv_dataset(dataset)
+        for dataset in mc.dataset_dict.values()
+    ):
+        mgic_samplings = plot_parameters.get(
+            "mgic_samplings", parameters.get("mgic_samplings", _DEFAULT_RV_POSTERIOR_SAMPLES)
+        )
+        mgic_samplings = _checked_rv_sample_count(mgic_samplings, "mgic_samplings")
+        if rv_statistics is not None:
+            mgic_samplings = min(mgic_samplings, rv_samplings)
+        mgic_results = _get_rv_mgic(
+            mc, flat_chain, flat_lnlike, mgic_samplings, num_processes, mp_method
+        )
+
+    if rv_statistics is None:
+        return None, None, np.empty(0), mgic_results
+    if mgic_results is not None:
+        selection = mgic_results["index"]
+        print(f"Reusing conditional RV log-likelihoods for the {selection.size} MGIC samples.")
+        return rv_statistics, selection, mgic_results["lnlike_conditional"], mgic_results
+
+    n_samples = len(flat_chain)
+    if rv_samplings > n_samples:
+        print(f"WARNING: Requested {rv_samplings} RV samples; using all {n_samples} available samples.")
+    selection = _rv_sample_indices(n_samples, rv_samplings)
+    print()
+    print(
+        f"Computing conditional RV log-likelihood for {selection.size} posterior samples "
+        "[rv_lnlike_samplings keyword]..."
+    )
+    conditional_lnlike = np.asarray(
+        _results_parallel_map(
+            mc, "rv_conditional_likelihood", flat_chain[selection], num_processes, mp_method,
+            progress=True, payload=rv_statistics,
+        )
+    )
+    return rv_statistics, selection, conditional_lnlike, mgic_results
+
+
 def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
     default_mpl_backend = mpl.get_backend()
 
@@ -641,7 +780,6 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
     oversampled_models = plot_dictionary["oversampled_models"]
     transit_oversampled_models = plot_dictionary["transit_oversampled_models"]
     eclipse_oversampled_models = plot_dictionary["eclipse_oversampled_models"]
-    skip_rv_like = not plot_dictionary["compute_rv_like"]
 
     if sampler_name[:5] == "emcee":
         if sampler_name == "emcee_legacy":
@@ -1359,60 +1497,6 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
     print()
     print("Number of samplings:", n_samplings)
 
-    flat_rv_lnlike = np.empty(0)
-    selection = None
-
-    if not skip_rv_like:
-        if not hasattr(mc, "rv_log_likelihood"):
-            print("RV-only log-likelihood is unavailable for this fit.")
-        else:
-            rv_ndata, rv_ndim, _ = mc.rv_count_ndata_ndim()
-            if rv_ndata:
-                rv_like_samplings = n_samplings
-                for settings in (config_in["parameters"], plot_config_parameters):
-                    for key in ("rv_loglike_samplings", "rv_lnlike_samplings", "rv_like_samplings"):
-                        rv_like_samplings = settings.get(key, rv_like_samplings)
-                if (
-                    isinstance(rv_like_samplings, (bool, np.bool_))
-                    or not isinstance(rv_like_samplings, (int, np.integer))
-                    or rv_like_samplings < 1
-                ):
-                    raise ValueError("rv_lnlike_samplings must be a positive integer.")
-                if rv_like_samplings > n_samplings:
-                    print(
-                        "WARNING: Requested {0} RV samples; using all {1} available samples.".format(
-                            rv_like_samplings, n_samplings
-                        )
-                    )
-                    rv_like_samplings = n_samplings
-
-                print()
-                print(
-                    "Number of samplings for RV-loglikelihood calculation [rv_lnlike_samplings keyword]:",
-                    rv_like_samplings,
-                )
-                print("Recomputing RV-loglikelihood, it may take a while...")
-
-                if n_samplings == rv_like_samplings:
-                    selection = np.arange(n_samplings)
-                else:
-                    selection = np.random.default_rng().choice(
-                        n_samplings, size=rv_like_samplings, replace=False
-                    )
-
-                flat_rv_lnlike = np.asarray(
-                    _results_parallel_map(
-                        mc,
-                        "rv_log_likelihood",
-                        flat_chain[selection, :],
-                        results_cpu_threads,
-                        results_mp_method,
-                        progress=True,
-                    )
-                )
-                med_rv_ln_likelihood = mc.rv_log_likelihood(chain_med[:, 0])
-                MAP_rv_ln_likelihood = mc.rv_log_likelihood(chain_MAP)
-
     if mc.include_priors:
         if sampler_lnprior is None:
             print()
@@ -1432,8 +1516,8 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
                 print("log-prior recomputation failed, using the average value")
                 flat_lnprior = np.ones_like(flat_lnprob) * med_ln_priors
         else:
-            flat_lnprior, sampler_lnprior = emcee_flatlnprob(
-                sampler_lnprior, nburnin, nthin, population, nwalkers
+            flat_lnprior, sampler_lnprior = emcee_flatlnprior(
+                sampler_lnprior, sampler_chain, nburnin, nthin
             )
         lnprior_med = common.compute_value_sigma(flat_lnprior)
 
@@ -1448,7 +1532,34 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
 
     lnlike_med = common.compute_value_sigma(flat_lnlike)
 
+    rv_statistics, selection, flat_rv_lnlike, mgic_results = _get_rv_posteriors(
+        mc, flat_chain, flat_lnlike, config_in["parameters"], plot_config_parameters,
+        plot_dictionary, results_cpu_threads, results_mp_method,
+    )
+
     if selection is not None:
+        rv_ndata, rv_ndim = rv_statistics.ndata, rv_statistics.kp
+        evaluated_samples = flat_chain[selection]
+        evaluated_lnlike = flat_rv_lnlike
+        best_fit = mgic_results["best_fit"] if mgic_results is not None else None
+        if best_fit is not None and best_fit["index"] not in selection:
+            evaluated_samples = np.vstack((evaluated_samples, flat_chain[best_fit["index"]]))
+            evaluated_lnlike = np.append(evaluated_lnlike, best_fit["lnlike_conditional"])
+
+        median_theta = chain_med[:, 0]
+        median_match = _rv_sample_match(evaluated_samples, median_theta)
+        med_rv_ln_likelihood = (
+            rv_statistics.evaluate(mc, median_theta)[0]
+            if median_match is None else evaluated_lnlike[median_match]
+        )
+        map_match = _rv_sample_match(evaluated_samples, chain_MAP)
+        if map_match is not None:
+            MAP_rv_ln_likelihood = evaluated_lnlike[map_match]
+        elif np.array_equal(median_theta, chain_MAP):
+            MAP_rv_ln_likelihood = med_rv_ln_likelihood
+        else:
+            MAP_rv_ln_likelihood = rv_statistics.evaluate(mc, chain_MAP)[0]
+
         rv_finite = np.isfinite(flat_rv_lnlike)
         rv_finite_count = np.count_nonzero(rv_finite)
         if rv_finite_count < flat_rv_lnlike.size:
@@ -1469,6 +1580,9 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
     dict_sampler_posteriors["lnlike"] = flat_lnlike
     dict_sampler_posteriors["lnlike_rv"] = flat_rv_lnlike
     dict_sampler_posteriors["lnlike_rv_index"] = selection
+
+    if mgic_results is not None:
+        dict_sampler_posteriors["mgic_rv"] = mgic_results
 
     generic_save_to_cpickle(
         dir_dictionaries, "sampler_posteriors", dict_sampler_posteriors
@@ -1520,7 +1634,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
     )
     if selection is not None and rv_finite_count:
         print(
-            "RV ln-likelihood distribution: {0:9.2f}   {1:9.2f} {2:9.2f} (15-84 p) ".format(
+            "Conditional RV ln-likelihood distribution: {0:9.2f}   {1:9.2f} {2:9.2f} (15-84 p) ".format(
                 rv_lnlike_med[0], rv_lnlike_med[2], rv_lnlike_med[1]
             )
         )
@@ -1669,7 +1783,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
     if selection is not None:
         print()
         print()
-        print("### Information criteria using the RV ln_likelihood -- EXPERIMENTAL")
+        print("### Information criteria using the conditional RV log-likelihood (experimental)")
 
         dict_basic_statistics_rvonly = {}
 
@@ -1708,7 +1822,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
 
         print()
         print(
-            " RV ln-likelihood distribution: {0:9.2f}   {1:9.2f} {2:9.2f} (15-84 p) ".format(
+            " Conditional RV ln-likelihood distribution: {0:9.2f}   {1:9.2f} {2:9.2f} (15-84 p) ".format(
                 rv_lnlike_med[0], rv_lnlike_med[2], rv_lnlike_med[1]
             )
         )

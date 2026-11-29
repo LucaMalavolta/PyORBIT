@@ -30,7 +30,13 @@ def pyorbit_results():
     parser.add_argument('-noacf', type=str, nargs='?', default=False, help='Skip ACF, even when all the flags are active')
     parser.add_argument('-dfm_corner', type=str, nargs='?', default=False, help='Use DFM corner script for corner plots')
     parser.add_argument('-getdist_corner', type=str, nargs='?', default=False, help='Use getdist script for corner plots')
-    parser.add_argument('-compute_rv_like', type=str, nargs='?', default=False, help='Compute RV likelihood calculation')
+    parser.add_argument('-compute_rv_like', type=str, nargs='?', default=False, help='Compute the conditional RV log-likelihood on posterior samples')
+    mgic_group = parser.add_mutually_exclusive_group()
+    mgic_group.add_argument('-compute_mgic', dest='compute_mgic', action='store_true',
+                            help='Compute the RV MGIC on posterior samples (default)')
+    mgic_group.add_argument('-no_mgic', dest='compute_mgic', action='store_false',
+                            help='Skip the RV MGIC calculation')
+    parser.set_defaults(compute_mgic=True)
 
 
     plot_dictionary = {
@@ -165,6 +171,7 @@ def pyorbit_results():
 
     if args.compute_rv_like is not False:
         plot_dictionary['compute_rv_like'] = True
+    plot_dictionary['compute_mgic'] = args.compute_mgic
 
 
     """

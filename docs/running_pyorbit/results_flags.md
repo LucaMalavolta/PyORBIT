@@ -2,14 +2,16 @@
 
 # `results` flags
 
-This is a stub
+`pyorbit_results sampler configuration_file.yaml` computes the RV MGIC whenever the fit has active RV observations, including fits with RV data alone. Use `-no_mgic` to skip the calculation. Compare scores across fits that use the same RV observations and different combinations of activity indicators. Lower scores are preferred.
+
+Use `-compute_rv_like` to evaluate the RV log-likelihood conditioned on the other time series in the shared GP. Each diagnostic defaults to up to 5000 posterior draws. Set `mgic_samplings` or `rv_lnlike_samplings` in {ref}`plot_parameters` to change the respective sample count. When both diagnostics are enabled, they share one subset capped by the smaller setting and reuse the conditional log-likelihood for each draw.
 
 ```bash
 
 (base) [~]$ pyorbit_results -h
 
 usage: PyORBIT_GetResults.py [-h] [-p [P]] [-w [W]] [-wp [WP]] [-ws [WS]] [-c [C]] [-ln [LN]] [-t [T]] [-fc [FC]] [-cc [CC]] [-dc [DC]] [-v [V]] [-all_corners [ALL_CORNERS]] [-all [ALL]] [-dfm_corner [DFM_CORNER]]
-                             [-getdist_corner [GETDIST_CORNER]]
+                             [-getdist_corner [GETDIST_CORNER]] [-compute_rv_like [COMPUTE_RV_LIKE]] [-compute_mgic | -no_mgic]
                              sampler config_file
 
 positional arguments:
@@ -36,6 +38,10 @@ optional arguments:
                         Use DFM corner script for corner plots
   -getdist_corner [GETDIST_CORNER]
                         Use getdist script for corner plots
+  -compute_rv_like [COMPUTE_RV_LIKE]
+                        Compute the conditional RV log-likelihood on posterior samples
+  -compute_mgic         Compute the RV MGIC on posterior samples (default)
+  -no_mgic              Skip the RV MGIC calculation
 
 ```
 

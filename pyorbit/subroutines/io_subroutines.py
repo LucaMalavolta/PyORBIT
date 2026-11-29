@@ -289,6 +289,14 @@ def emcee_flatlnprob(lnprob, nburnin, nthin, population, nwalkers):
 
 
 
+def emcee_flatlnprior(lnprior, chain, nburnin, nthin):
+    # Prior blobs from emcee are step-major, including for a square chain.
+    # Older walker-major arrays keep their original orientation.
+    if np.shape(lnprior) == chain.shape[:2][::-1]:
+        lnprior = np.transpose(lnprior)
+    return emcee_flatlnprob(lnprior, nburnin, nthin, None, chain.shape[0])
+
+
 def GelmanRubin(chains_T):
     # Courtesy of Luca "Sbuffo" Borsato
     n, M = np.shape(chains_T)

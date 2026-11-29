@@ -31,10 +31,17 @@ The default keyword (i.e., the value used by `PyORBIT` if not provided in the `y
 Plots have been generated with matplotlib using `figure.figsize=(9,9)` and the Arial font family. Some codes may override these settings. 
 
 **rv_lnlike_samplings**
-* Accepted values are positive integers. The default is the number of available samples.
+* Accepted values are positive integers. The default is **5000**.
 * Aliases are `rv_loglike_samplings` and `rv_like_samplings`.
-* With `-compute_rv_like`, GetResults evaluates the RV log-likelihood on a random subset of these posterior samples, drawn without replacement. A request larger than the chain uses all available samples.
-* For a multidimensional Gaussian process, GetResults evaluates the marginal likelihood on the RV observations using the RV covariance submatrix, including the measurement errors and jitter. The parameter vectors come from the original fit.
+* With `-compute_rv_like`, PyORBIT draws up to this many posterior samples without replacement. A request larger than the chain uses all available samples.
+* For a multidimensional Gaussian process, `lnlike_rv` in `dictionaries/sampler_posteriors.p` stores the RV log-likelihood conditioned on the other time series in the shared GP. The experimental RV information criteria count the free parameters of the RV datasets and the datasets used for conditioning.
+
+**mgic_samplings**
+* Accepted values are positive integers. The default is **5000**.
+* `pyorbit_results` computes the MGIC by default for fits with active RV observations, including RV-only fits. It draws up to this many posterior samples without replacement and also evaluates the sample with the highest joint log-likelihood. Use `-no_mgic` to skip it.
+* When both diagnostics are enabled, PyORBIT uses one subset capped by the smaller of `mgic_samplings` and `rv_lnlike_samplings`. The conditional RV log-likelihood computed for MGIC is reused for those same samples.
+* The MGIC uses the conditional RV likelihood and the RV GP smoother trace from [Barragán (2026)](https://doi.org/10.1093/mnras/stag1054). The explicit parameter count includes free parameters of the RV datasets and any datasets connected to them by a shared GP. Shared parameters are counted once.
+* The terminal reports the posterior median and percentile interval, plus the score at the highest joint log-likelihood. The `mgic_rv` entry of `dictionaries/sampler_posteriors.p` stores the sample indices, the scores, the conditional RV log-likelihoods, `kp`, `ks`, and the best-fit result.
 
 **correlation_plot**
 * accepted values: **`pygtc`** | `corner` | `getdist`
