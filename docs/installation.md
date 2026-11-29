@@ -18,7 +18,11 @@ Create a dedicated **Python 3.14** environment for PyORBIT with Conda.
 conda create --name pyorbit python=3.14 pip
 ```
 
-On Apple silicon, use a native ARM64 Conda installation.
+On Apple silicon, use a native ARM64 Conda installation. Alternatively, the following command should force conda to install x86_64 versions of Python and all packages (many thanks to Jinglin Zhao for the tip):
+
+```{code} bash
+CONDA_SUBDIR=osx-64 conda create -n pyorbit python=3.14
+```
 
 To list the available environments do:
 
@@ -36,13 +40,47 @@ conda activate pyorbit
 
 (install-using-pip)=
 
+## Install using pip
+
+You can then install `PyORBIT` by using `pip`:
+
+```{code} bash
+ pip install pyorbit-package
+```
+
+Note that the name is `pyorbit-package` and not `pyorbit`, as the former was already taken by another package in PyPI (although not installable). The name for package importation will still be `pyorbit`:
+
+```{code} bash
+ python -c "import pyorbit"
+```
+
+In a few cases, I created a GitHub fork of those packages that have incompatibility issues with Python 3.14 or Numpy 2. GitHub forks cannot be installed through PyPI, so it is necessary to proceed manually.
+
+```{code} bash
+wget https://raw.githubusercontent.com/LucaMalavolta/PyORBIT/main/extra_requirements.txt
+pip install -r extra_requirements.txt
+```
+
+%```{tip}
+%The requirement file has weaker constraints on package versioning (see below), so remember to install `PyORBIT` first  to avoid version incompatibilities
+%```
+
+
 ## Install from the repository
 
 (full-checkout-installation)=
 
-### Full installation from a local checkout
+Installation from the repository can be useful if you want to try a new feature that has not been released yet. Depending on the development status, new features may reside in the `development` branch or in the `main` branch already
 
-For Python 3.14, use a PyORBIT development checkout that includes the updated `requirements.txt`. Run the following commands from its root in the active `pyorbit` environment. [PyORBIT repository]
+```{code} bash
+git clone https://github.com/LucaMalavolta/PyORBIT.git
+cd PyORBIT 
+git checkout development 
+```
+
+If you get an error at the checkout stage, it means that there is no development version on GitHub - it usually happens when I'm more focused on small bugfixes or introducing secondary features.
+
+Install `PyORBIT` by running these commands:
 
 ```{code} bash
 python -m pip install -r requirements.txt
@@ -51,18 +89,70 @@ python -c "import pyorbit"
 
 This installs PyORBIT and the BATMAN and PyDE forks listed in `extra_requirements.txt`. For dynamical or photodynamical modelling, see the {ref}`TRADES installation guide <pyorbit_trades_integration>`.
 
-To update the development checkout, pull the changes and run the same installation command again.
-
-Keep in mind that you can still run PyORBIT by specifying the full path of the code. For example, if you cloned the repository in the folder ``~/CODE/PyORBIT``, you can run the analysis and explore the results with these scripts:
+Keep in mind that you can still run PyORBIT by specifying the full path of the code, without installing it. For example, if you cloned the repository in the folder ``~/CODE/PyORBIT``, you can run the analysis and explore the results with these scripts:
 
 ```{code} bash
 python ~/CODE/PyORBIT/PyORBIT_Run.py emcee configuration_file.yaml
 python ~/CODE/PyORBIT/PyORBIT_Results.py emcee configuration_file.yaml -all
 ```
 
+## TRADES installation for (photo)dynamical analysis
+
+`TRADES` is freely available on [this GitHub repository](https://github.com/lucaborsato/trades) by Luca Borsato; however, it is not pip-installable due to the Fortran compilation.
+Momentarily, the version on GitHub is not compatible with Python 3.14 and Numpy 2, so I made a fixed version available on [my GitHub fork:](https://github.com/LucaMalavolta/trades)
+
+
+The following installation instructions come from the official `TRADES` repository, but they have been adapted and shortened to take into account the packages already installed by `PyORBIT`.
+
+First, make sure you have a Fortran 90 compiler installed on your Linux box, for example, by running `gfortran --version`. 
+
+```{code} bash
+gfortran --version
+> GNU Fortran (Ubuntu 11.4.0-1ubuntu1\~22.04.2) 11.4.0
+> Copyright (C) 2021 Free Software Foundation, Inc.
+```
+
+If it isn't already preinstalled on your Linux distribution, it can usually be installed with a single command via your distribution's repository manager.
+Remember to also install the other tools needed to build the Fortran extension.
+
+```{code} bash
+sudo apt install gcc gfortran make git
+```
+
+Download the `TRADES` repository in a folder of your choice:
+
+```{code} bash
+git clone https://github.com/LucaMalavolta/trades.git
+```
+
+Enter the `src` directory inside the repository and execute the installation command to
+
+```{code} bash
+cd trades/src
+make cleanall
+make full_parallel_release
+```
+
+Ignore the following warning if you get it:
+
+```{code} bash
+WARN: Could not locate executable armflang
+```
+
+Finally, you need to install the Python wrapper of the code, of course within `pyorbit` environment:
+
+```{code} bash
+conda activate pyorbit
+cd ..
+pip install .
+```
+
+If you update `TRADES`, remeber to reinstall the Python wrapper as well.
+
+
 ## ARoME and PyARoME installation
 
-PyORBIT uses PyARoME, Andres Jordan's Python interface to the C library ARoME, to model the Rossiter–McLaughlin effect. [Boué et al. 2013](https://ui.adsabs.harvard.edu/abs/2013A%26A...550A..53B/abstract)
+PyORBIT can use PyARoME, Andres Jordan's Python interface to the C library ARoME, to model the Rossiter–McLaughlin effect. [Boué et al. 2013](https://ui.adsabs.harvard.edu/abs/2013A%26A...550A..53B/abstract)
 
 ### Install the ARoME library
 
@@ -93,13 +183,49 @@ python -m pip install "PyARoME @ git+https://github.com/LucaMalavolta/PyARoME.gi
 python -c "import pyarome; print(pyarome.__file__)"
 ```
 
-## Annoying `findfont` problem **updated**
 
-You may get this problem, caused by the fact that Matplotlib is trying to use MicroSoft fonts not installed on your computer.
+## Installation troubleshooting
+
+### Missing `gfortran`, `g++`, or C compiler 
+
+In order to work, some packages require `g++` (available through `gcc`), while `blas` libraries are optional.
+It may be possible that you already have `g++` installed; in this case, you should get a  `fatal error` when trying to run iot without an input file
+```{code} bash
+g++
+   g++: fatal error: no input files
+   compilation terminated.
+```
+
+On Ubuntu 24.04 and newer versions, the installation is quite straightforward.
+```{code} bash
+sudo apt install gcc gfortran
+sudo apt install build-essential libopenblas-dev
+```
+
+On older Ubuntu versions, I managed to install `g++` and `blas` libraries only after installing `aptitude`.
+```{code} bash
+sudo apt install gcc gfortran
+sudo apt install build-essential manpages-dev software-properties-common
+sudo apt install aptitude
+sudo aptitude install g++
+sudo aptitude install libopenblas-dev
+```
+In the case of `g++`, I had to take a step further by checking the proposed solutions to resolve conflicts.
+
+Installation on Fedora was much more straightforward.
+
+```{code} bash
+sudo yum install gcc-c++
+sudo yum install blas blas-devel
+```
+
+### Annoying `findfont` problem
+
+You may get this problem because Matplotlib is trying to use Microsoft fonts that aren't installed on your computer.
 ```{code} bash
 findfont: Font family 'Arial' not found.
 ```
-I found several solutions around, the only ones that worked for me are
+I found several solutions around; the only ones that worked for me are
 [Alexander Lab @ WHOI](https://alexanderlabwhoi.github.io/post/2021-03-missingfont/) and on [StackOverflow](https://stackoverflow.com/questions/42097053/matplotlib-cannot-find-basic-fonts)
 
 In the first solution, you install the fonts through `conda`:
@@ -108,13 +234,13 @@ conda activate pyorbit
 conda install -c conda-forge mscorefonts
 rm ~/.cache/matplotlib -rf
 ```
-In my WSL2 Ubuntu 22.04, this solution did not work, so I tried the one suggested in StackOverflow:
+In my WSL2 Ubuntu 22.04, this solution did not work, so I tried the one suggested on Stack Overflow:
 
 ```{code} bash
 sudo apt install msttcorefonts -qq
 rm ~/.cache/matplotlib -rf           # remove cache
 ```
-One of the comments suggested reinstalling `findfont`, but it wasn't needed in my case.
+One comment suggested reinstalling `findfont`, but it wasn't needed in my case.
 
 Note that this one will only work on Ubuntu or systems using Ubuntu's *Advanced Packaging Tool* (APT)
 
@@ -229,18 +355,15 @@ These packages are installed automatically when using pip.
 - `pygtc`: Make a publication-ready giant-triangle-confusogram (GTC) ([pygtc home page])
 - `tqdm`: A Fast, Extensible Progress Bar for Python and CLI ([tqdm home page])
 
-Basic analysis can be performed using the `scipy.optimize` package, however to fully unwind the power of `PyORBIT` these two packages should be installed:
+Basic analysis can be performed using the `scipy.optimize` package, however to fully unwind the power of `PyORBIT` these packages are required:
 
 - `pyDE`: global optimization package ([PyDE home page])
 - `emcee`: ensemble sampling toolkit for affine-invariant MCMC ([emcee home page]).
+- `dynesty`: a pure Python Dynamic Nested Sampling package for estimating Bayesian posteriors and evidence ([dynesty home page])
+- `UltraNest`: fit and compare complex models reliably and rapidly with advanced sampling techniques ([UltraNest home page])
 
-`emcee` and the alternative ensemble slice sampler `zeus` ([zeus home page]) are installed automatically. Install the PyDE fork using the full checkout installation above, or run the following command from the checkout after installing PyORBIT.
 
-```{code} bash
-python -m pip install -r extra_requirements.txt
-```
-
-## Additional requirements
+### Additional requirements
 
 <!---
 Simply speaking, `PyDE` searches for the best global solution and passes it to `emcee`, ensuring that the MCMC will not be stuck around a local minimum of the chi-square. The `PyDE` + `emcee` combination is the easiest to install and set up, but it is possible to specify the starting point of `emcee` instead of using the outcome of `PyDE`.
@@ -248,17 +371,31 @@ It is possible to use other samplers as well, such as:
 
 - `MultiNEST` ([MultiNest home page] and [PyMultiNest home page])
 - `PolyChordLite`, previously known as just `PolyChord` ([PolyChordLite home page])
-- `dynesty` ([dynesty home page])
 
 Additional packages may be required to perform certain types of analysis:
 
 - `batman`: Bad-Ass Transit Model cAlculatioN ([BATMAN home page])
 - `george` : Fast and flexible Gaussian Process regression in Python ([george home page])
 - `celerite` : scalable 1D Gaussian Processes ([celerite home page])
-- `TRADES` : dynamical simulation of exoplanetary systems ([TRADES home page])
 - `TTVfast` : transit times for and radial velocities for n-planet systems ([TTVfast home page])
 - `cython` : C extension for Python ([Cython home page])
 - `getdist`: For the analysis of MCMC chains ([getdist home page])
+
+
+Other models:
+
+- `PyAstronomy`: a collection of astronomy-related packages ([PyAstronomy home page])
+- `spiderman`: A fast code to simulate secondary transits and phase curves ([spiderman home page])
+
+````{warning}
+ `spiderman` installation with recent version of matplotlib will fail, a working version can be found [at this repository] and can be installed directly from terminal with this comand:
+
+```{code} bash
+pip install git+https://github.com/LucaMalavolta/SPIDERMAN.git
+```
+
+as the installation of this package may result problematic for its many dependencies, it has been excluded from the `extra_requirements.txt` file.
+
 -->
 Depending on the kind of analysis you want to perform, you may need the following packages:
 
@@ -271,26 +408,23 @@ Gaussian Process Regression:
 
 - `george`: a fast and flexible Python library for Gaussian process regression ([george home page])
 - `celerite` or `celerite2`: an algorithm for fast and scalable Gaussian process regression ([celerite home page], [celerite2 home page])
+- `tinygp': The tiniest of Gaussian Process libraries ([tinygp home page])
+- 'S+LEAF': Semiseparable + leaf matrix ([spleaf home page])
 
-Nersted Sampling:
 
-- `dynesty`: a pure Python Dynamic Nested Sampling package for estimating Bayesian posteriors and evidence ([dynesty home page])
-- `UltraNest`: fit and compare complex models reliably and rapidly with advanced sampling techniques ([UltraNest home page])
+Photodynamical modelling:
 
-Other models:
+- `TRADES` : dynamical simulation of exoplanetary systems ([TRADES home page])
 
-- `PyAstronomy`: a collection of astronomy-related packages ([PyAstronomy home page])
-- `starry`: a suite of tools for mapping stars and exoplanets based on timeseries data ([starry home page])
-- `spiderman`: A fast code to simulate secondary transits and phase curves ([spiderman home page])
 
-````{warning}
- `spiderman` installation with recent version of matplotlib will fail, a working version can be found [at this repository] and can be installed directly from terminal with this comand:
+
+Install the `PyDE` and `batman` fork using the full checkout installation above, or run the following command from the checkout after installing PyORBIT.
 
 ```{code} bash
-pip install git+https://github.com/LucaMalavolta/SPIDERMAN.git
+python -m pip install -r extra_requirements.txt
 ```
 
-as the installation of this package may result problematic for its many dependencies, it has been excluded from the `extra_requirements.txt` file.
+
 ````
 
 [PyORBIT repository]: https://github.com/LucaMalavolta/PyORBIT
@@ -316,3 +450,6 @@ as the installation of this package may result problematic for its many dependen
 [starry home page]: https://starry.readthedocs.io/
 [spiderman home page]: https://spiderman.readthedocs.io/en/latest/
 [at this repository]: https://github.com/LucaMalavolta/SPIDERMAN
+[UltraNest home page]: https://johannesbuchner.github.io/UltraNest/
+[tinygp home page]: https://tinygp.readthedocs.io/en/stable/
+[spleaf home page]: https://delisle.frama.io/doc/spleaf
