@@ -8,7 +8,13 @@ In this example we will model the planetary system around TOI-1130 ([Huang et al
 Both `PyORBIT` and `TRADES` measure and predict the *times of inferior cinjunction $T_c$* , which may differ from the *central times of transit* for eccentric orbits. For short, we will call the former **transit times**
 ```
 
-## Preparing the datasets 
+## Model definition and requirements
+
+- requires the [TRADES integration](pyorbit_trades_integration.md) and planet
+  objects with `orbit: dynamical`. Declare `transit_time` and `RV` datasets
+  for the same planetary system.
+
+### Preparing the datasets
 
 The dataset must be prepared following the instructions in <project:../prepare_datasets.md#times-of-inferior-conjunction-transit-time> for the TTV files, and <project:../prepare_datasets.md#how-to-properly-format-a-dataset> for the RV files.
 
@@ -17,6 +23,53 @@ Keep in mind the following facts when preparing the dataset files:
 - You cannot include in the same file two $T_c$ measurements referring to the same transits, e.g. from two different instruments.
 
 Each dataset will have its corresponding jitter parameter. To use the same jitter parameter across different datasets, use the `common_jitter` model.
+
+## Model parameters
+
+### The planet model
+
+When modelling the radial velocities or the transit of non-interacting planets, the relative geometry of the orbits (how the orbital planes are positioned with respect to each other) is not relevant, and that allows us to fix several orbital parameters without affecting the final outcome. For example, it is customary to fix the longitude of the ascending note $\Omega$ (either to $0^{\circ}$ or $180^{\circ}$) and set the eccentricity to zero (circular orbit). For the modelling of radial velocity, we don't even need to know the orbital inclination or the mass of the planets.
+
+Dynamical modelling works differently. First of all, we need to include the true masses of the planets (and therefore also the mass of the star) to properly compute how they interact with each other. We must also know how the orbits are oriented with each other, using one of the planet as reference. These are the orbital parameter we have to include for each planet:
+
+| Name        | Symbol | Parameter | Unit     |
+| :---        | :-- | :----     | :---     |
+| P      | $P$ | Orbital period of the planet                      | days     |
+| mean_long | $L_0$ | Mean longitude of the orbit at $T_{\rm ref}$  | degrees |
+| e      | $e$ | eccentricity of the orbit | adimensional |
+| omega  | $\omega_p$ | argument of periastron of the *planet*  | degrees |
+| M_Me | $M_{\rm p}$ | planet mass in Earth masses | $M_\oplus$ |
+| i | $i$ | orbital inclination with respect to the plane of the sky | degrees |
+| Omega  | $\Omega$ | longitude of the ascending note | degrees |
+%| R_Rs | $k$ | planet radius in stellar radii | $R_\star$ |
+
+In transit fitting, the maximum value allowed for the inclination is set to $90^{\circ}$, as two inclinations equidistant from $90^{\circ}$ would produce the same signal. For the same reason, the impact parameter $b$ is forced to be positive.
+
+In dynamical modelling, mutual inclinations play a role: two planets $i_b=87^{\circ}$ and $i_c=93^{\circ}$ would produce the same transit signal of two planets with $i_b=i_c=87^{\circ}$, but different dynamical signature.
+
+After fixing the quadrant of the reference planet by forcing its inclination below $90^{\circ}$, we must allow for the other planets to expler both quadrants. If we are using the impact parameter $b$, we have to allow for negative values for all the planets except the first one.
+
+For similar reasons, we fix the longitude of the ascending node the first planet $\Omega$ to $180^{\circ}$, and leave it free for the other planets.
+
+## Keywords
+
+Set the following keywords on each object under `common.planets`.
+
+**orbit**
+* accepted value for this fit: `dynamical`
+* computes the planets' orbital motion and transit times with TRADES.
+
+**use_mass**
+* accepted values: `True` | **`False`**
+* set to `True` to use `M_Me` for the planet mass.
+
+**use_inclination**
+* accepted values: `True` | **`False`**
+* set to `True` to use orbital inclination `i` directly.
+
+## Examples
+
+The TOI-1130 configuration uses two transit-time datasets and two RV datasets.
 
 ```{eval-rst}
 .. code-block:: yaml
@@ -42,40 +95,6 @@ Each dataset will have its corresponding jitter parameter. To use the same jitte
       models:
         - radial_velocities
 ```
-
-## The planet model
-
-When modelling the radial velocities or the transit of non-interacting planets, the relative geometry of the orbits (how the orbital planes are positioned with respect to each other) is not relevant, and that allows us to fix several orbital parameters without affecting the final outcome. For example, it is customary to fix the longitude of the ascending note $\Omega$ (either to $0^{\circ}$ or $180^{\circ}$) and set the eccentricity to zero (circular orbit). For the modelling of radial velocity, we don't even need to know the orbital inclination or the mass of the planets.
-
-Dynamical modelling works differently. First of all, we need to include the true masses of the planets (and therefore also the mass of the star) to properly compute how they interact with each other. We must also know how the orbits are oriented with each other, using one of the planet as reference. These are the orbital parameter we have to include for each planet:
-
-| Name        | Symbol | Parameter | Unit     |
-| :---        | :-- | :----     | :---     |
-| P      | $P$ | Orbital period of the planet                      | days     |
-| mean_long | $L_0$ | Mean longitude of the orbit at $T_{\rm ref}$  | degrees |
-| e      | $e$ | eccentricity of the orbit | adimensional |
-| omega  | $\omega_p$ | argument of periastron of the *planet*  | degrees |
-| M_Me | $M_{\rm p}$ | planet mass in Earth masses | $M_\oplus$ |
-| i | $i$ | orbital inclination with respect to the plane of the sky | degrees |
-| Omega  | $\Omega$ | longitude of the ascending note | degrees |
-%| R_Rs | $k$ | planet radius in stellar radii | $R_\star$ |
-
-To force the use of the mass and the orbital inclination, we have to activate the corresponding flags in the  `planet` model:
-
-```{code-block} yaml
-    planets:
-      b:
-        use_mass: True
-        use_inclination: True
-```
-
-In transit fitting, the maximum value allowed for the inclination is set to $90^{\circ}$, as two inclinations equidistant from $90^{\circ}$ would produce the same signal. For the same reason, the impact parameter $b$ is forced to be positive.
-
-In dynamical modelling, mutual inclinations play a role: two planets $i_b=87^{\circ}$ and $i_c=93^{\circ}$ would produce the same transit signal of two planets with $i_b=i_c=87^{\circ}$, but different dynamical signature.
-
-After fixing the quadrant of the reference planet by forcing its inclination below $90^{\circ}$, we must allow for the other planets to expler both quadrants. If we are using the impact parameter $b$, we have to allow for negative values for all the planets except the first one.
-
-For similar reasons, we fix the longitude of the ascending node the first planet $\Omega$ to $180^{\circ}$, and leave it free for the other planets. 
 
 In the example below, planet $b$ acts as the reference planet. For planet $c$, we constrained $\Omega$ to avoid retrograde orbits.
 

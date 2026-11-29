@@ -62,6 +62,6 @@ models:
     time_step: 120
 ```
 
-No dedicated multi-planet RM configuration is currently present in the
-[PyORBIT examples repository](https://github.com/LucaMalavolta/PyORBIT_examples);
-the excerpt is a minimal configuration sketch.
+The TOI-837 example provides a multi-planet configuration with ESPRESSO
+data. On this branch, it stops during initialization of the shared
+multi-planet model. [TOI-837 multi-planet legacy RM configuration](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/rossiter_mclaughlin/example03_simplified_TOI837_legacyRML_multiplanets.yaml)

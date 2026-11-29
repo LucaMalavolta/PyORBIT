@@ -497,14 +497,21 @@ def get_planet_parameters(mc, theta, verbose=False, posterior_percentiles=None):
 
             try:
                 k = parameter_values['R_Rs']
+                e = parameter_values['e']
+                omega = np.radians(parameter_values['omega'])
 
-                parameter_values['T_41'] = parameter_values['P'] / np.pi \
+                # Approximate eccentric transit durations from Winn (2010),
+                # eqs. 14-16 (arXiv:1001.2010).
+                transit_speed_correction = np.sqrt(1. - e**2) / (1. + e * np.sin(omega))
+                duration_scale = parameter_values['P'] / np.pi * transit_speed_correction
+
+                parameter_values['T_41'] = duration_scale \
                     * np.arcsin(1./parameter_values['a_Rs'] *
                                 np.sqrt((1. + k)**2 - parameter_values['b']**2)
                                 / np.sin(parameter_values['i']*constants.deg2rad))
                 derived_parameters['T_41'] = True
 
-                parameter_values['T_32'] = parameter_values['P'] / np.pi \
+                parameter_values['T_32'] = duration_scale \
                     * np.arcsin(1./parameter_values['a_Rs'] *
                                 np.sqrt((1. - k)**2 - parameter_values['b']**2)
                                 / np.sin(parameter_values['i']*constants.deg2rad))

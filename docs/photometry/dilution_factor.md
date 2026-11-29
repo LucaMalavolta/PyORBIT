@@ -32,11 +32,10 @@ d = \frac{\sum_{i=1}^{N} 10^{(-0.4 * T_{i})}}{10^{(-0.4 * T_{\mathrm{target}})}}
 
 Generally speaking,  you should compute the fraction of light of the stellar Point Spread Function that falls into a given photometric aperture ($k$ parameter) for each star (target and contaminants), and then derive the dilution factor (and its associated error) following equation {eq}`dilution_factor_fluxes`, e.g., as done in [Mantovan et al. (2022)](https://ui.adsabs.harvard.edu/abs/2022MNRAS.516.4432M/abstract).
 
+## Model definition and requirements
 
-### Prior on the dilution factor
-
-It is not possible to determine the value of the dilution factor from the dataset alone. The dilution factor is indeed one of the main reasons why false positives as eclipsing binaries or transiting brown dwarfs may be mistaken as planets. If you don't include a prior on the dilution factor, likely you will get a strong degeneracy on the scaled planetary radius or the normalization factor, among other parameters.
-
+- model_name: ``dilution_factor`` or ``local_dilution_factor``
+- required common object: [dilution_factor](../common_objects/dilution_factor.md)
 
 ### Combined use of normalization and dilution factors
 
@@ -44,16 +43,15 @@ In `PyORBIT`, the dilution factor will be added to the planetary transit model, 
 If you flattened your lightcurve with a filtering algorithm or divided it by a value to bring its average value around one, the higher baseline model due to the presence of the dilution factor will not match anymore the baseline flux of your observations. This difference must be absorbed by including a normalization factor, which will multiply the model in order to match the data. For example, if you have a dilution factor equal to $d=0.25$, the baseline of the model will be equal to $1.25$ (in units of target flux), the normalization factor will be equal to $1./1.25=0.80$, so that the combination of transit model plus dilution, all multiplied by the normalization facto, will match the value of the flattened lightcurve (ideally centered around 1.).
 In conclusion, **it is strongly advised to always use a normalization factor in combination with the dilution factor**
 
-## Model definition and requirements
-
-- model_name: ``dilution_factor`` or ``local_dilution_factor``
-- required common object: [dilution_factor](../common_objects/dilution_factor.md)
-
 ## Model parameters
 
 The dilution parameter `d_factor` is common in `dilution_factor` and dataset-specific in `local_dilution_factor`.
 
 The boundaries of the dilution factor are automatically set to `[0.0, 1.0]`. While the dilution factor must be positive, it may be necessary to expand the upper boundaries for extreme cases when the integrated flux of the contaminants is similar or higher to the one of the target star.
+
+### Prior on the dilution factor
+
+It is not possible to determine the value of the dilution factor from the dataset alone. The dilution factor is indeed one of the main reasons why false positives as eclipsing binaries or transiting brown dwarfs may be mistaken as planets. If you don't include a prior on the dilution factor, likely you will get a strong degeneracy on the scaled planetary radius or the normalization factor, among other parameters.
 
 ## Keywords
 

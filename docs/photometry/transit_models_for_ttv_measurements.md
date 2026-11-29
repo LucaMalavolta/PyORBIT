@@ -110,6 +110,9 @@ lc_model:
 This is especially useful for simultaneous multi-instrument observations and for
 multi-planet configurations where each planet has its own transit-time list.
 
+For a complete example with shared times across two datasets, see the
+[Batman YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/ttv_measurement/ttv_measurement_batman_model007_tclist.yaml) and [PyTransit YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/ttv_measurement/ttv_measurement_pytransit_model007_tclist.yaml).
+
 ### One dataset per transit
 
 Use `batman_transit_ttv` or `pytransit_transit_ttv` when each input file contains
@@ -138,6 +141,9 @@ lc_model:
 
 Use this form when the light curves are already split by transit and no extra
 transit identifier column is needed.
+
+Complete configurations with one light-curve file per transit are available for
+[Batman YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/ttv_measurement/ttv_measurement_batman_model001_individual_transits.yaml) and [PyTransit YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/ttv_measurement/ttv_measurement_pytransit_model001_individual_transits.yaml).
 
 ### TTVs from dataset subsets
 
@@ -169,6 +175,12 @@ lc_model_inst0:
 
 This layout is convenient when different instruments observe the same sequence
 of transits and the fitted `Tc_N` values must be common to all of them.
+
+| Example configuration | Batman | PyTransit |
+| --- | --- | --- |
+| One dataset | [YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/ttv_measurement/ttv_measurement_batman_model002_subset_transits.yaml) | [YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/ttv_measurement/ttv_measurement_pytransit_model002_subset_transits.yaml) |
+| Two datasets with independent times | [YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/ttv_measurement/ttv_measurement_batman_model003_subset_transits.yaml) | [YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/ttv_measurement/ttv_measurement_pytransit_model003_subset_transits.yaml) |
+| Two datasets with shared times | [YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/ttv_measurement/ttv_measurement_batman_model004_subset_transits.yaml) | [YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/ttv_measurement/ttv_measurement_pytransit_model004_subset_transits.yaml) |
 
 ### TTVs from an external transit-time list
 
@@ -204,6 +216,12 @@ The model searches the dataset around each listed transit window and creates a
 fitted `Tc_N` parameter for the events with enough data points.  Increase
 `minimum_number_of_observations` to skip poorly covered windows.
 
+| Example configuration | Batman | PyTransit |
+| --- | --- | --- |
+| One planet, one dataset | [YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/ttv_measurement/ttv_measurement_batman_model005_tclist.yaml) | [YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/ttv_measurement/ttv_measurement_pytransit_model005_tclist.yaml) |
+| One planet, two datasets with independent times | [YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/ttv_measurement/ttv_measurement_batman_model006_tclist.yaml) | [YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/ttv_measurement/ttv_measurement_pytransit_model006_tclist.yaml) |
+| One planet, two datasets with shared times | [YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/ttv_measurement/ttv_measurement_batman_model007_tclist.yaml) | [YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/ttv_measurement/ttv_measurement_pytransit_model007_tclist.yaml) |
+
 For a multi-planet TTV fit, give each planet its own `TTV_Tc_list` and include
 all planets in the same model:
 
@@ -214,6 +232,12 @@ lc_model:
   limb_darkening: ld_quadratic
   use_shared_ttv: True
 ```
+
+| Example configuration | Batman | PyTransit |
+| --- | --- | --- |
+| Two planets, one dataset | [YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/ttv_measurement/ttv_twoplanets_batman_model011_tclist.yaml) | [YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/ttv_measurement/ttv_twoplanets_pytransit_model011_tclist.yaml) |
+| Two planets, two datasets with independent times | [YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/ttv_measurement/ttv_twoplanets_batman_model012_tclist.yaml) | [YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/ttv_measurement/ttv_twoplanets_pytransit_model012_tclist.yaml) |
+| Two planets, two datasets with shared times | [YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/ttv_measurement/ttv_twoplanets_batman_model013_tclist.yaml) | [YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/ttv_measurement/ttv_twoplanets_pytransit_model013_tclist.yaml) |
 
 ### TTVs from ancillary transit flags
 
@@ -244,3 +268,12 @@ lc_model:
 
 Rows with a negative flag are ignored; non-negative identifiers are mapped to
 the corresponding `Tc_N` parameter.
+
+| Example configuration | Batman | PyTransit |
+| --- | --- | --- |
+| One planet, one dataset | [YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/ttv_measurement/ttv_measurement_batman_model008_ancillary.yaml) | [YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/ttv_measurement/ttv_measurement_pytransit_model008_ancillary.yaml) |
+| One planet, two datasets with independent times | [YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/ttv_measurement/ttv_measurement_batman_model009_ancillary.yaml) | [YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/ttv_measurement/ttv_measurement_pytransit_model009_ancillary.yaml) |
+| One planet, two datasets with shared times | [YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/ttv_measurement/ttv_measurement_batman_model010_ancillary.yaml) | [YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/ttv_measurement/ttv_measurement_pytransit_model010_ancillary.yaml) |
+| Two planets, one dataset | [YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/ttv_measurement/ttv_twoplanets_batman_model014_ancillary.yaml) | [YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/ttv_measurement/ttv_twoplanets_pytransit_model014_ancillary.yaml) |
+| Two planets, two datasets with independent times | [YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/ttv_measurement/ttv_twoplanets_batman_model015_ancillary.yaml) | [YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/ttv_measurement/ttv_twoplanets_pytransit_model015_ancillary.yaml) |
+| Two planets, two datasets with shared times | [YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/ttv_measurement/ttv_twoplanets_batman_model016_ancillary.yaml) | [YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/ttv_measurement/ttv_twoplanets_pytransit_model016_ancillary.yaml) |

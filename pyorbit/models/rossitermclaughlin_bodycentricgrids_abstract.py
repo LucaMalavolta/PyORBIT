@@ -289,8 +289,9 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
 
     def _precompute(self, parameter_values, dataset):
 
-        #TODO check if this is supposed to go here
-        self.update_parameter_values(parameter_values)
+        # In a joint model, the planet-specific models already prepare the orbits.
+        if not self.accepts_multiple_planets:
+            self.update_parameter_values(parameter_values)
 
         for key, key_val in parameter_values.items():
             if np.isnan(key_val):
@@ -818,7 +819,8 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
             if np.isnan(key_val):
                 return 0.
 
-        self.update_parameter_values(parameter_values)
+        if not self.accepts_multiple_planets:
+            self.update_parameter_values(parameter_values)
 
         ld_par = self._limb_darkening_coefficients(parameter_values)
         star = self.star
@@ -835,9 +837,6 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
                                             w=parameter_values["em_omega"], e=parameter_values["em_e"], i=parameter_values["em_i"])
 
         elif self.accepts_multiple_planets:
-            n_planets = len(multiple_planets)
-            self.update_parameter_values(parameter_values, input_prepend=multiple_planets[0])
-            self.update_parameter_values(parameter_values, input_prepend=multiple_planets[1])
             R_p, R_m = parameter_values[multiple_planets[0] + '__'+'R_Rs'], parameter_values[multiple_planets[1] + '__'+'R_Rs']
             planet_grid = self.make_body_grid(self.planet_ngrid, R_p)
             moon_grid = self.make_body_grid(self.planet_ngrid, R_m)
@@ -966,7 +965,8 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
             if np.isnan(key_val):
                 return 0.
 
-        self.update_parameter_values(parameter_values)
+        if not self.accepts_multiple_planets:
+            self.update_parameter_values(parameter_values)
 
         ld_par = self._limb_darkening_coefficients(parameter_values)
         star = self.star
@@ -983,9 +983,6 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
                                             w=parameter_values["em_omega"], e=parameter_values["em_e"], i=parameter_values["em_i"])
 
         elif self.accepts_multiple_planets:
-            n_planets = len(multiple_planets)
-            self.update_parameter_values(parameter_values, input_prepend=multiple_planets[0])
-            self.update_parameter_values(parameter_values, input_prepend=multiple_planets[1])
             R_p, R_m = parameter_values[multiple_planets[0] + '__'+'R_Rs'], parameter_values[multiple_planets[1] + '__'+'R_Rs']
             planet_grid = self.make_body_grid(self.planet_ngrid, R_p)
             moon_grid = self.make_body_grid(self.planet_ngrid, R_m)

@@ -85,6 +85,5 @@ models:
     measurement_technique: ccf
 ```
 
-No configuration using the current registry name is present in the
-[PyORBIT examples repository](https://github.com/LucaMalavolta/PyORBIT_examples);
-the snippet is a minimal integration example.
+The TOI-837 example pairs `rossitermclaughlin_pyarome` with a polynomial RV
+trend. [TOI-837 PyARoME configuration](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/rossiter_mclaughlin/example00_simplified_TOI837_ARoME.yaml)

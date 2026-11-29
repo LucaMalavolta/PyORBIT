@@ -9,7 +9,8 @@
 This page follows the workflow in
 [`prepare_datasets_for_RMR_HARPS_G2.ipynb`](https://github.com/LucaMalavolta/RM_revolutions_example/blob/main/prepare_dataset/prepare_datasets_for_RMR_HARPS_G2.ipynb).
 The notebook is instrument-specific, but its output dictionary is the format
-expected by PyORBIT's expanded dataset reader.
+expected by PyORBIT's expanded dataset reader. The same preparation steps
+apply to the intended input for the [multi-planet Full Model](fullmodel_multiplanets.md).
 
 ## 1. Read and time-stamp the CCFs
 
@@ -50,6 +51,7 @@ and the master.
 
 For the improved model, retain the normalized in-transit CCFs as `data` and
 store one copy of the normalized master CCF per exposure in `ccf_master`.
+Use this representation when preparing data for the multi-planet Full Model.
 
 For the original formulation, the example uses a transit light curve $F(t)$
 to extract a local residual CCF,
@@ -113,8 +115,9 @@ by a trusted source, and do not treat pickle as a safe interchange format.
 
 ## 6. Connect the file to PyORBIT
 
-Declare the pickle as a two-dimensional dataset and keep the model switch
-consistent with its representation:
+Declare the pickle as a two-dimensional dataset with `dataset_2d: True`.
+For the implemented single-planet RM Revolutions model, select
+`use_improved_model` according to the data representation:
 
 ```yaml
 inputs:
