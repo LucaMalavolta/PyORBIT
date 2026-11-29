@@ -95,11 +95,6 @@ try:
         gp = _build_tinygp_multidimensional_matern32(params)
         return gp.log_probability(params['y'])
 
-    ### NEW Addded in PyORBIT v10.10
-    @jax.jit
-    def _condition_tinygp_matern32(params):
-        gp = _build_tinygp_multidimensional_matern32(params)
-        return gp.condition(params['y'], params['X'])
 
 except:
     pass
@@ -191,7 +186,7 @@ class TinyGP_Multidimensional_Matern32(AbstractModel, AbstractGaussianProcesses)
             return
 
         ## NEW Addded in PyORBIT v10.10
-        if (dataset.kind == 'RV' or dataset.kind == 'radial_velocity'):
+        if (dataset.kind in ('RV', 'radial_velocity')):
             #TODO remove option 'RV' in version PyORBIT version 12
             rv_flag = np.ones_like(dataset.x0, dtype=bool)
         else:
@@ -253,40 +248,24 @@ class TinyGP_Multidimensional_Matern32(AbstractModel, AbstractGaussianProcesses)
         self.internal_coeff_prime[d_ind] = parameter_values['matern32_multigp_sigma']
         self.internal_coeff_deriv[d_ind] = parameter_values['matern32_multigp_sigma_deriv']
 
-    def lnlk_compute(self):
+    def lnlk_compute(self, selection=slice(None)):
 
         theta_dict =  dict(
             scale=self.internal_parameter_values['matern32_scale'],
-            diag=self._dataset_ej2,
-            X=self._X,
-            y=self._dataset_res,
+            diag=self._dataset_ej2[selection],
+            X=tuple(coordinates[selection] for coordinates in self._X),
+            y=self._dataset_res[selection],
             coeff_prime=self.internal_coeff_prime,
             coeff_deriv=self.internal_coeff_deriv
         )
 
         return _loss_tinygp_multi_matern32(theta_dict)
 
-    ### NEW Addded in PyORBIT v10.10
-    def lnlk_rvonly_compute(self):
-
-        theta_dict =  dict(
-            scale=self.internal_parameter_values['matern32_scale'],
-            diag=self._dataset_ej2,
-            X=self._X,
-            y=self._dataset_res,
-            coeff_prime=self.internal_coeff_prime,
-            coeff_deriv=self.internal_coeff_deriv
-        )
-
-        _, cond_gp = _condition_tinygp_matern32(theta_dict)
-        gp_model = cond_gp.mean
-        residuals = (self._dataset_res - gp_model)[self._rv_dataset_flag]
-        env = 1.0 / self._dataset_ej2[self._rv_dataset_flag]
-        n = np.sum(self._rv_dataset_flag)
-
-        return -0.5 * (n * np.log(2 * np.pi) +
-                       np.sum(residuals ** 2 * env - np.log(env)))
-
+    def lnlk_rvonly_compute(self, dataset_names=None):
+        selection = self._rv_observation_mask(dataset_names)
+        if not np.any(selection):
+            return 0.0
+        return self.lnlk_compute(selection)
 
     def sample_predict(self, dataset, x0_input=None, return_covariance=False, return_variance=False):
 

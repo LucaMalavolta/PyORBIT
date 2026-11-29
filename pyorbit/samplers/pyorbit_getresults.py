@@ -1066,9 +1066,6 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
         # normalized weights
         weights = np.exp(results.logwt - results.logz[-1])
 
-        # Compute 5%-95% quantiles.
-        quantiles = dyfunc.quantile(samples, [0.05, 0.95])
-
         # Compute weighted mean and covariance.
         mean, cov = dyfunc.mean_and_cov(samples, weights)
         print()
@@ -1082,9 +1079,10 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
         print()
         print("From now on, all results are from weighted samples")
 
-        # Resample weighted samples.
-        flat_chain = dyfunc.resample_equal(samples, weights)
-        flat_lnprob = dyfunc.resample_equal(results.logl, weights)
+        # Keep each resampled point paired with its original score.
+        sample_indices = dyfunc.resample_equal(np.arange(len(samples)), weights)
+        flat_chain = samples[sample_indices]
+        flat_lnprob = np.asarray(results.logl)[sample_indices]
 
         n_samplings, n_pams = np.shape(flat_chain)
 
@@ -1361,80 +1359,59 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
     print()
     print("Number of samplings:", n_samplings)
 
-    rv_like_samplings = config_in["parameters"].get("rv_loglike_samplings", n_samplings)
-    rv_like_samplings = config_in["parameters"].get(
-        "rv_lnlike_samplings", rv_like_samplings
-    )
-    rv_like_samplings = config_in["parameters"].get(
-        "rv_like_samplings", rv_like_samplings
-    )
-
-    rv_like_samplings = plot_config_parameters.get(
-        "rv_loglike_samplings", rv_like_samplings
-    )
-    rv_like_samplings = plot_config_parameters.get(
-        "rv_lnlike_samplings", rv_like_samplings
-    )
-    rv_like_samplings = plot_config_parameters.get(
-        "rv_like_samplings", rv_like_samplings
-    )
-
-    flat_rv_lnlike = np.zeros(rv_like_samplings)
-    med_rv_ln_likelihood = med_ln_likelihood * 0.0
-    MAP_rv_ln_likelihood = 0.0
+    flat_rv_lnlike = np.empty(0)
     selection = None
-    rv_ln_likelihood_success = False
-
-    ### NEW in PyORBIT 10.10
-
-    data_are_rvs = False
-    for dataset_name, dataset in mc.dataset_dict.items():
-        # TODO remove option 'RV' in PyORBIT version 12
-        data_are_rvs = dataset.kind == "RV" or dataset.kind == "radial_velocity"
-        if data_are_rvs:
-            break
-    if not data_are_rvs:
-        skip_rv_like = True
 
     if not skip_rv_like:
-        if hasattr(mc, "rv_log_likelihood"):
-            print()
-            print(
-                "Number of samplings for RV-loglikelihood calculation [rv_lnlike_samplings keyword]:",
-                rv_like_samplings,
-            )
-            print("Recomputing RV-loglikelihood, it may take a while...")
-
-            if n_samplings == rv_like_samplings:
-                selection = np.arange(0, n_samplings, dtype=int)
-            else:
-                select = np.random.default_rng()
-                selection = select.choice(
-                    n_samplings, size=rv_like_samplings, replace=False
-                )
-
-            flat_rv_lnlike = np.asarray(
-                _results_parallel_map(
-                    mc,
-                    "rv_log_likelihood",
-                    flat_chain[selection, :],
-                    results_cpu_threads,
-                    results_mp_method,
-                    progress=True,
-                )
-            )
-
-            med_rv_ln_likelihood = mc.rv_log_likelihood(chain_med[:, 0])
-            MAP_rv_ln_likelihood = mc.rv_log_likelihood(chain_MAP)
-            rv_ln_likelihood_success = True
+        if not hasattr(mc, "rv_log_likelihood"):
+            print("RV-only log-likelihood is unavailable for this fit.")
         else:
-            print()
-            print(
-                "Analysis ran using PyORBIT version < 10.10, RV-only log_likelihood not available"
-            )
+            rv_ndata, rv_ndim, _ = mc.rv_count_ndata_ndim()
+            if rv_ndata:
+                rv_like_samplings = n_samplings
+                for settings in (config_in["parameters"], plot_config_parameters):
+                    for key in ("rv_loglike_samplings", "rv_lnlike_samplings", "rv_like_samplings"):
+                        rv_like_samplings = settings.get(key, rv_like_samplings)
+                if (
+                    isinstance(rv_like_samplings, (bool, np.bool_))
+                    or not isinstance(rv_like_samplings, (int, np.integer))
+                    or rv_like_samplings < 1
+                ):
+                    raise ValueError("rv_lnlike_samplings must be a positive integer.")
+                if rv_like_samplings > n_samplings:
+                    print(
+                        "WARNING: Requested {0} RV samples; using all {1} available samples.".format(
+                            rv_like_samplings, n_samplings
+                        )
+                    )
+                    rv_like_samplings = n_samplings
 
-    # print(' OUTCOME: ', rv_ln_likelihood_success)
-    # print(' some values:', flat_rv_lnlike)
+                print()
+                print(
+                    "Number of samplings for RV-loglikelihood calculation [rv_lnlike_samplings keyword]:",
+                    rv_like_samplings,
+                )
+                print("Recomputing RV-loglikelihood, it may take a while...")
+
+                if n_samplings == rv_like_samplings:
+                    selection = np.arange(n_samplings)
+                else:
+                    selection = np.random.default_rng().choice(
+                        n_samplings, size=rv_like_samplings, replace=False
+                    )
+
+                flat_rv_lnlike = np.asarray(
+                    _results_parallel_map(
+                        mc,
+                        "rv_log_likelihood",
+                        flat_chain[selection, :],
+                        results_cpu_threads,
+                        results_mp_method,
+                        progress=True,
+                    )
+                )
+                med_rv_ln_likelihood = mc.rv_log_likelihood(chain_med[:, 0])
+                MAP_rv_ln_likelihood = mc.rv_log_likelihood(chain_MAP)
 
     if mc.include_priors:
         if sampler_lnprior is None:
@@ -1471,11 +1448,18 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
 
     lnlike_med = common.compute_value_sigma(flat_lnlike)
 
-    """ not sure what would happen if the rv_lnlike is all zeros """
-    try:
-        rv_lnlike_med = common.compute_value_sigma(flat_rv_lnlike)
-    except:
-        rv_lnlike_med = np.zeros_like(lnlike_med)
+    if selection is not None:
+        rv_finite = np.isfinite(flat_rv_lnlike)
+        rv_finite_count = np.count_nonzero(rv_finite)
+        if rv_finite_count < flat_rv_lnlike.size:
+            print(
+                "WARNING: {0} non-finite RV log-likelihood samples were excluded from "
+                "the summary.".format(flat_rv_lnlike.size - rv_finite_count)
+            )
+        if rv_finite_count:
+            rv_lnlike_med = common.compute_value_sigma(flat_rv_lnlike[rv_finite])
+        else:
+            rv_lnlike_med = np.full(3, np.nan)
 
     generic_save_to_cpickle(dir_dictionaries, "theta_dictionary", theta_dictionary)
     generic_save_to_cpickle(dir_dictionaries, "theta_tree", theta_tree)
@@ -1518,14 +1502,6 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
         )
         flat_lnlike[~check_isifinite] = np.amin(flat_lnlike[check_isifinite])
 
-    check_isifinite = np.isfinite(flat_rv_lnlike)
-    if np.sum(~check_isifinite) > 0:
-        print()
-        print(
-            "WARNING: Some rv ln-likelihood values are not finite, replacing with lowest-value"
-        )
-        flat_rv_lnlike[~check_isifinite] = np.amin(flat_rv_lnlike[check_isifinite])
-
     print()
     print(
         "ln-probability   distribution: {0:9.2f}   {1:9.2f} {2:9.2f} (15-84 p) ".format(
@@ -1542,7 +1518,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
             lnlike_med[0], lnlike_med[2], lnlike_med[1]
         )
     )
-    if rv_ln_likelihood_success:
+    if selection is not None and rv_finite_count:
         print(
             "RV ln-likelihood distribution: {0:9.2f}   {1:9.2f} {2:9.2f} (15-84 p) ".format(
                 rv_lnlike_med[0], rv_lnlike_med[2], rv_lnlike_med[1]
@@ -1690,139 +1666,133 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
         )
         del dict_basic_statistics
 
-        if rv_ln_likelihood_success:
-            print()
-            print()
-            print("### Information criteria using the RV ln_likelihood -- EXPERIMENTAL")
+    if selection is not None:
+        print()
+        print()
+        print("### Information criteria using the RV ln_likelihood -- EXPERIMENTAL")
 
-            rv_ndata, rv_ndim, theta_flag = mc.rv_count_ndata_ndim()
+        dict_basic_statistics_rvonly = {}
 
-            dict_basic_statistics_rvonly = {}
+        dict_basic_statistics_rvonly["ndata"] = rv_ndata
+        dict_basic_statistics_rvonly["ndim"] = rv_ndim
 
-            dict_basic_statistics_rvonly["ndata"] = rv_ndata
-            dict_basic_statistics_rvonly["ndim"] = rv_ndim
+        aicc_correction = np.nan
+        if rv_ndata > rv_ndim + 1:
+            aicc_correction = 2.0 * rv_ndim * (rv_ndim + 1) / (rv_ndata - rv_ndim - 1)
+        else:
+            print("AICc is undefined for NDATA <= NDIM + 1.")
 
-            BIC = -2.0 * rv_lnlike_med[0] + np.log(rv_ndata) * rv_ndim
-            AIC = -2.0 * rv_lnlike_med[0] + 2.0 * rv_ndim
-            AICc = AIC + (2.0 + 2.0 * rv_ndim) * rv_ndim / (rv_ndata - rv_ndim - 1.0)
-            ICs_err = [-2 * rv_lnlike_med[1], -2 * rv_lnlike_med[2]]
+        BIC = -2.0 * rv_lnlike_med[0] + np.log(rv_ndata) * rv_ndim
+        AIC = -2.0 * rv_lnlike_med[0] + 2.0 * rv_ndim
+        AICc = AIC + aicc_correction
+        ICs_err = [-2 * rv_lnlike_med[1], -2 * rv_lnlike_med[2]]
 
-            dict_basic_statistics_rvonly["distribution_ln_likelihood"] = rv_lnlike_med
+        dict_basic_statistics_rvonly["distribution_ln_likelihood"] = rv_lnlike_med
 
-            dict_basic_statistics_rvonly["distribution_BIC"] = BIC
-            dict_basic_statistics_rvonly["distribution_AIC"] = AIC
-            dict_basic_statistics_rvonly["distribution_AICc"] = AICc
-            dict_basic_statistics_rvonly["distribution_ICs_error"] = ICs_err
+        dict_basic_statistics_rvonly["distribution_BIC"] = BIC
+        dict_basic_statistics_rvonly["distribution_AIC"] = AIC
+        dict_basic_statistics_rvonly["distribution_AICc"] = AICc
+        dict_basic_statistics_rvonly["distribution_ICs_error"] = ICs_err
 
-            dict_basic_statistics_rvonly["full_distribution_BIC"] = (
-                -2.0 * flat_rv_lnlike + np.log(rv_ndata) * rv_ndim
+        rv_deviance = np.where(rv_finite, -2.0 * flat_rv_lnlike, np.nan)
+        dict_basic_statistics_rvonly["full_distribution_BIC"] = (
+            rv_deviance + np.log(rv_ndata) * rv_ndim
+        )
+        dict_basic_statistics_rvonly["full_distribution_AIC"] = (
+            rv_deviance + 2.0 * rv_ndim
+        )
+        dict_basic_statistics_rvonly["full_distribution_AICc"] = (
+            dict_basic_statistics_rvonly["full_distribution_AIC"]
+            + aicc_correction
+        )
+
+        print()
+        print(
+            " RV ln-likelihood distribution: {0:9.2f}   {1:9.2f} {2:9.2f} (15-84 p) ".format(
+                rv_lnlike_med[0], rv_lnlike_med[2], rv_lnlike_med[1]
             )
-            dict_basic_statistics_rvonly["full_distribution_AIC"] = (
-                -2.0 * flat_rv_lnlike + 2.0 * rv_ndim
+        )
+        print()
+        print(
+            " BIC from distribution  (using RV likelihood)  = {0:9.2f}   {1:7.2f} {2:7.2f} (15-84 p)".format(
+                BIC, ICs_err[0], ICs_err[1]
             )
-            dict_basic_statistics_rvonly["full_distribution_AICc"] = (
-                dict_basic_statistics_rvonly["full_distribution_AIC"]
-                + (2.0 + 2.0 * rv_ndim) * rv_ndim / (rv_ndata - rv_ndim - 1.0)
+        )
+        print(
+            " AIC from distribution  (using RV likelihood)  = {0:9.2f}   {1:7.2f} {2:7.2f} (15-84 p)".format(
+                AIC, ICs_err[0], ICs_err[1]
             )
-
-            print()
-            print(
-                " RV ln-likelihood distribution: {0:9.2f}   {1:9.2f} {2:9.2f} (15-84 p) ".format(
-                    rv_lnlike_med[0], rv_lnlike_med[2], rv_lnlike_med[1]
-                )
+        )
+        print(
+            " AICc from distribution (using RV likelihood)  = {0:9.2f}   {1:7.2f} {2:7.2f} (15-84 p)".format(
+                AICc, ICs_err[0], ICs_err[1]
             )
-            print()
-            print(
-                " BIC from distribution  (using RV likelihood)  = {0:9.2f}   {1:7.2f} {2:7.2f} (15-84 p)".format(
-                    BIC, ICs_err[0], ICs_err[1]
-                )
+        )
+
+        print()
+        print()
+        print("### Information criteria using the median parameter set")
+
+        BIC = -2.0 * med_rv_ln_likelihood + np.log(rv_ndata) * rv_ndim
+        AIC = -2.0 * med_rv_ln_likelihood + 2.0 * rv_ndim
+        AICc = AIC + aicc_correction
+
+        # AICc for small sample
+        dict_basic_statistics_rvonly["median_ln_likelihood"] = med_rv_ln_likelihood
+        dict_basic_statistics_rvonly["median_BIC_likelihood"] = BIC
+        dict_basic_statistics_rvonly["median_AIC_likelihood"] = AIC
+        dict_basic_statistics_rvonly["median_AICc_likelihood"] = AICc
+
+        print()
+        print(
+            " RV ln_likelihood of Median solution  = {0:9.2f}".format(
+                med_rv_ln_likelihood
             )
-            print(
-                " AIC from distribution  (using RV likelihood)  = {0:9.2f}   {1:7.2f} {2:7.2f} (15-84 p)".format(
-                    AIC, ICs_err[0], ICs_err[1]
-                )
+        )
+
+        print()
+        print(" Median BIC  (using RV likelihood) = {0:9.2f}".format(BIC))
+        print(" Median AIC  (using RV likelihood) = {0:9.2f}".format(AIC))
+        print(" Median AICc (using RV likelihood) = {0:9.2f}".format(AICc))
+
+        print()
+        print()
+        print("### Information criteria using the MAP parameter set")
+
+        BIC = -2.0 * MAP_rv_ln_likelihood + np.log(rv_ndata) * rv_ndim
+        AIC = -2.0 * MAP_rv_ln_likelihood + 2.0 * rv_ndim
+        AICc = AIC + aicc_correction
+        # AICc for small sample
+
+        dict_basic_statistics_rvonly["MAP_ln_likelihood"] = MAP_rv_ln_likelihood
+        dict_basic_statistics_rvonly["MAP_BIC_likelihood"] = BIC
+        dict_basic_statistics_rvonly["MAP_AIC_likelihood"] = AIC
+        dict_basic_statistics_rvonly["MAP_AICc_likelihood"] = AICc
+
+        print()
+        print(
+            " RV ln_likelihood of MAP solution = {0:9.2f}".format(
+                MAP_rv_ln_likelihood
             )
-            print(
-                " AICc from distribution (using RV likelihood)  = {0:9.2f}   {1:7.2f} {2:7.2f} (15-84 p)".format(
-                    AICc, ICs_err[0], ICs_err[1]
-                )
-            )
+        )
+        print()
+        print(" MAP BIC  (using RV likelihood)    = {0:9.2f}".format(BIC))
+        print(" MAP AIC  (using RV likelihood)    = {0:9.2f}".format(AIC))
+        print(" MAP AICc (using RV likelihood)    = {0:9.2f}".format(AICc))
 
-            print()
-            print()
-            print("### Information criteria using the median parameter set")
+        if not rv_finite_count:
+            dict_basic_statistics_rvonly["suggested_AIC_criterion"] = None
+        elif np.isfinite(aicc_correction) and rv_ndata < 40 * rv_ndim:
+            dict_basic_statistics_rvonly["suggested_AIC_criterion"] = "AICc"
+        else:
+            dict_basic_statistics_rvonly["suggested_AIC_criterion"] = "AIC"
 
-            BIC = -2.0 * med_rv_ln_likelihood + np.log(rv_ndata) * rv_ndim
-            AIC = -2.0 * med_rv_ln_likelihood + 2.0 * rv_ndim
-            AICc = AIC + (2.0 + 2.0 * rv_ndim) * rv_ndim / (rv_ndata - rv_ndim - 1.0)
-
-            # AICc for small sample
-            dict_basic_statistics_rvonly["median_ln_likelihood"] = med_rv_ln_likelihood
-            dict_basic_statistics_rvonly["median_BIC_likelihood"] = BIC
-            dict_basic_statistics_rvonly["median_AIC_likelihood"] = AIC
-            dict_basic_statistics_rvonly["median_AICc_likelihood"] = AICc
-
-            print()
-            print(
-                " RV ln_likelihood of Median solution  = {0:9.2f}".format(
-                    med_rv_ln_likelihood
-                )
-            )
-
-            print()
-            print(" Median BIC  (using RV likelihood) = {0:9.2f}".format(BIC))
-            print(" Median AIC  (using RV likelihood) = {0:9.2f}".format(AIC))
-            print(" Median AICc (using RV likelihood) = {0:9.2f}".format(AICc))
-
-            print()
-            print()
-            print("### Information criteria using the MAP parameter set")
-
-            BIC = -2.0 * MAP_rv_ln_likelihood + np.log(rv_ndata) * rv_ndim
-            AIC = -2.0 * MAP_rv_ln_likelihood + 2.0 * rv_ndim
-            AICc = AIC + (2.0 + 2.0 * rv_ndim) * rv_ndim / (rv_ndata - rv_ndim - 1.0)
-            # AICc for small sample
-
-            dict_basic_statistics_rvonly["MAP_ln_likelihood"] = MAP_rv_ln_likelihood
-            dict_basic_statistics_rvonly["MAP_BIC_likelihood"] = BIC
-            dict_basic_statistics_rvonly["MAP_AIC_likelihood"] = AIC
-            dict_basic_statistics_rvonly["MAP_AICc_likelihood"] = AICc
-
-            print()
-            print(
-                " RV ln_likelihood of MAP solution = {0:9.2f}".format(
-                    MAP_rv_ln_likelihood
-                )
-            )
-            print()
-            print(" MAP BIC  (using RV likelihood)    = {0:9.2f}".format(BIC))
-            print(" MAP AIC  (using RV likelihood)    = {0:9.2f}".format(AIC))
-            print(" MAP AICc (using RV likelihood)    = {0:9.2f}".format(AICc))
-
-            if rv_ndata < 40 * rv_ndim:
-                print()
-                print(
-                    " AICc suggested over AIC because NDATA ( {0:.0f} ) < 40 * NDIM ( {1:.0f} )".format(
-                        rv_ndata, rv_ndim
-                    )
-                )
-                dict_basic_statistics_rvonly["suggested_AIC_criterion"] = "AICc"
-
-            else:
-                print()
-                print(
-                    " AIC suggested over AICs because NDATA ( {0:.0f} ) > 40 * NDIM ( {1:.0f} )".format(
-                        rv_ndata, rv_ndim
-                    )
-                )
-                dict_basic_statistics_rvonly["suggested_AIC_criterion"] = "AIC"
-
-            generic_save_to_cpickle(
-                dir_dictionaries,
-                "basic_statistics_rvonly",
-                dict_basic_statistics_rvonly,
-            )
-            del dict_basic_statistics_rvonly
+        generic_save_to_cpickle(
+            dir_dictionaries,
+            "basic_statistics_rvonly",
+            dict_basic_statistics_rvonly,
+        )
+        del dict_basic_statistics_rvonly
 
     print()
     print(

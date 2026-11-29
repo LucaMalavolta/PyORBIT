@@ -98,11 +98,6 @@ try:
         gp = _build_tinygp_multidimensional(params)
         return gp.log_probability(params['y'])
 
-    ### NEW Addded in PyORBIT v10.10
-    @jax.jit
-    def _condition_tinygp(params):
-        gp = _build_tinygp_multidimensional(params)
-        return gp.condition(params['y'], params['X'])
 
 
 except:
@@ -185,7 +180,7 @@ class TinyGP_Multidimensional_QuasiPeriodicActivity(AbstractModel, AbstractGauss
             return
 
         ## NEW Addded in PyORBIT v10.10
-        if (dataset.kind == 'radial_velocity'):
+        if (dataset.kind in ('RV', 'radial_velocity')):
             rv_flag = np.ones_like(dataset.x0, dtype=bool)
         else:
             rv_flag = np.zeros_like(dataset.x0, dtype=bool)
@@ -229,7 +224,7 @@ class TinyGP_Multidimensional_QuasiPeriodicActivity(AbstractModel, AbstractGauss
         self.internal_coeff_prime[d_ind] = parameter_values['con_amp']
         self.internal_coeff_deriv[d_ind] = parameter_values['rot_amp']
 
-    def lnlk_compute(self):
+    def lnlk_compute(self, selection=slice(None)):
 
         pass_conditions = self.check_hyperparameter_values(self.internal_parameter_values)
         if not pass_conditions:
@@ -239,39 +234,20 @@ class TinyGP_Multidimensional_QuasiPeriodicActivity(AbstractModel, AbstractGauss
             gamma=1. / (2.*self.internal_parameter_values['Oamp'] ** 2),
             Pdec=self.internal_parameter_values['Pdec'],
             Prot=self.internal_parameter_values['Prot'],
-            diag=self._dataset_ej2,
-            X=self._X,
-            y=self._dataset_res,
+            diag=self._dataset_ej2[selection],
+            X=tuple(coordinates[selection] for coordinates in self._X),
+            y=self._dataset_res[selection],
             coeff_prime=self.internal_coeff_prime,
             coeff_deriv=self.internal_coeff_deriv
         )
 
         return _loss_tinygp(theta_dict)
 
-    ## NEW Addded in PyORBIT v10.10
-    def lnlk_rvonly_compute(self):
-
-        theta_dict =  dict(
-            gamma=1. / (2.*self.internal_parameter_values['Oamp'] ** 2),
-            Pdec=self.internal_parameter_values['Pdec'],
-            Prot=self.internal_parameter_values['Prot'],
-            diag=self._dataset_ej2,
-            X=self._X,
-            y=self._dataset_res,
-            coeff_prime=self.internal_coeff_prime,
-            coeff_deriv=self.internal_coeff_deriv
-        )
-
-        _, cond_gp = _condition_tinygp(theta_dict)
-        gp_model = cond_gp.mean
-
-        residuals = (self._dataset_res - gp_model)[self._rv_dataset_flag]
-        env = 1.0 / self._dataset_ej2[self._rv_dataset_flag]
-        n = np.sum(self._rv_dataset_flag)
-
-        return -0.5 * (n * np.log(2 * np.pi) +
-                       np.sum(residuals ** 2 * env - np.log(env)))
-
+    def lnlk_rvonly_compute(self, dataset_names=None):
+        selection = self._rv_observation_mask(dataset_names)
+        if not np.any(selection):
+            return 0.0
+        return self.lnlk_compute(selection)
 
     def sample_predict(self, dataset, x0_input=None, return_covariance=False, return_variance=False):
 

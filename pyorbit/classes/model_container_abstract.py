@@ -321,7 +321,7 @@ class ModelContainer(object):
         else:
             return log_likelihood
 
-    def log_priors_likelihood(self, theta, return_priors=True):
+    def log_priors_likelihood(self, theta, return_priors=True, *, rv_only=False):
 
         log_priors = 0.00
         log_likelihood = 0.00
@@ -355,21 +355,50 @@ class ModelContainer(object):
                 else:
                     return -np.inf, -np.inf
 
-        for model_name, model in self.common_models.items():
-            log_priors += model.return_priors(theta)
+        if rv_only:
+            rv_datasets = {
+                name for name, dataset in self.dataset_dict.items()
+                if self._is_active_rv_dataset(dataset)
+            }
+            required_datasets = rv_datasets.copy()
+            regression_gps = set()
+            for model in self.models.values():
+                if getattr(model, "residuals_analysis", False):
+                    correlated_datasets = {model.x_dataset, model.y_dataset}
+                    if rv_datasets & correlated_datasets:
+                        required_datasets.update(correlated_datasets)
+                        if model.gp_before_correlation:
+                            for name in correlated_datasets:
+                                regression_gps.update(
+                                    gp_name for gp_name in self.dataset_dict[name].models
+                                    if hasattr(self.models.get(gp_name), "delayed_lnlk_computation")
+                                )
+            if regression_gps:
+                required_datasets.update(
+                    name for name, dataset in self.dataset_dict.items()
+                    if regression_gps.intersection(dataset.models)
+                )
+        else:
+            for model in self.common_models.values():
+                log_priors += model.return_priors(theta)
 
-        delayed_lnlk_computation = []
+        delayed_lnlk_computation = {}
         residuals_analysis = {}
 
         for dataset_name, dataset in self.dataset_dict.items():
+            if rv_only and dataset_name not in required_datasets:
+                continue
+            contributes = not rv_only or dataset_name in rv_datasets
             logchi2_gp_model = None
+            residuals_model_name = None
             compute_gp_residuals = False
 
             dataset.model_reset()
             parameter_values = dataset.convert(theta)
             dataset.compute(parameter_values)
 
-            log_priors += dataset.return_priors(theta)
+            if not rv_only:
+                log_priors += dataset.return_priors(theta)
 
             if "none" in dataset.models or "None" in dataset.models:
                 continue
@@ -381,7 +410,8 @@ class ModelContainer(object):
             skip_loglikelihood = False
 
             for model_name in dataset.models:
-                log_priors += self.models[model_name].return_priors(theta, dataset_name)
+                if not rv_only:
+                    log_priors += self.models[model_name].return_priors(theta, dataset_name)
 
                 parameter_values = {}
 
@@ -395,6 +425,11 @@ class ModelContainer(object):
                     binary_ref = self.models[model_name].binary_ref
                     parameter_values.update(
                         self.common_models[binary_ref].convert_with_name(theta, "bin")
+                    )
+
+                for planet_name in getattr(self.models[model_name], "multiple_planets", None) or ():
+                    parameter_values.update(
+                        self.common_models[planet_name].convert_with_name(theta, planet_name)
                     )
 
                 parameter_values.update(
@@ -434,15 +469,21 @@ class ModelContainer(object):
                     but only when multiple planets are not involved, otherwise the log-likelihood is computed at the parent model level"""
                 if getattr(self.models[model_name], "external_dataset", False):
                     skip_loglikelihood = True
-                    log_likelihood += self.models[model_name].compute_loglikelihood(
-                        parameter_values, dataset
-                    )
+                    if contributes:
+                        log_likelihood += self.models[model_name].compute_loglikelihood(
+                            parameter_values, dataset
+                        )
                     continue
 
                 """ residuals will be computed following the definition in Dataset class
                     This section has never been tested
                 """
                 if getattr(self.models[model_name], "residuals_analysis", False):
+                    if rv_only and not rv_datasets.intersection(
+                        (self.models[model_name].x_dataset, self.models[model_name].y_dataset)
+                    ):
+                        continue
+                    residuals_model_name = model_name
                     skip_loglikelihood = True
                     if self.models[model_name].gp_before_correlation:
                         compute_gp_residuals = True
@@ -462,9 +503,10 @@ class ModelContainer(object):
                         residuals_analysis[model_name]["x_gp_parameters"] = None
                     else:
                         # Subtract the priors previously added, to avoid including the priors twice
-                        log_priors -= self.models[model_name].return_priors(
-                            theta, dataset_name
-                        )
+                        if not rv_only:
+                            log_priors -= self.models[model_name].return_priors(
+                                theta, dataset_name
+                            )
 
                         residuals_dataset_label = "y"
                         residuals_analysis[model_name]["y_gp_model"] = None
@@ -525,9 +567,10 @@ class ModelContainer(object):
 
                 if getattr(self.parent_models[parent_model], "external_dataset", False):
                     skip_loglikelihood = True
-                    log_likelihood += self.parent_models[
-                        parent_model
-                    ].compute_loglikelihood(planet_list, dataset)
+                    if contributes:
+                        log_likelihood += self.parent_models[
+                            parent_model
+                        ].compute_loglikelihood(planet_list, dataset)
                     continue
 
                 model_out = self.parent_models[parent_model].compute(
@@ -566,72 +609,74 @@ class ModelContainer(object):
                     self.models[logchi2_gp_model].convert(theta, dataset_name)
                 )
 
-                """ GP Log-likelihood is not computed now because a single matrix must be
-                    computed with the joint dataset"""
-                if hasattr(self.models[logchi2_gp_model], "delayed_lnlk_computation"):
-                    self.models[logchi2_gp_model].add_internal_dataset(
-                        parameter_values, dataset
-                    )
-                    if logchi2_gp_model not in delayed_lnlk_computation:
-                        delayed_lnlk_computation.append(logchi2_gp_model)
-                elif skip_loglikelihood:
-                    residuals_analysis[model_name][
-                        residuals_dataset_label + "_gp_model"
-                    ] = logchi2_gp_model
-                    residuals_analysis[model_name][
-                        residuals_dataset_label + "_gp_parameters"
-                    ] = parameter_values
-                else:
-                    log_likelihood += self.models[logchi2_gp_model].lnlk_compute(
-                        parameter_values, dataset
-                    )
+                gp_model = self.models[logchi2_gp_model]
+                delayed = hasattr(gp_model, "delayed_lnlk_computation")
+                if delayed:
+                    gp_model.add_internal_dataset(parameter_values, dataset)
+                    if contributes:
+                        delayed_lnlk_computation.setdefault(logchi2_gp_model, []).append(
+                            dataset_name
+                        )
 
-                if compute_gp_residuals:
-                    dataset.residuals_for_regression -= self.models[
-                        logchi2_gp_model
-                    ].sample_predict(parameter_values, dataset)
-                    residuals_analysis[model_name][
-                        residuals_dataset_label + "_gp_model"
-                    ] = None
+                if residuals_model_name is not None:
+                    analysis = residuals_analysis[residuals_model_name]
+                    analysis[residuals_dataset_label + "_gp_model"] = logchi2_gp_model
+                    analysis[residuals_dataset_label + "_gp_parameters"] = parameter_values
+                    analysis[residuals_dataset_label + "_predict_gp"] = compute_gp_residuals
+                elif contributes and not delayed and not skip_loglikelihood:
+                    log_likelihood += gp_model.lnlk_compute(parameter_values, dataset)
 
-            elif not skip_loglikelihood:
+            elif contributes and not skip_loglikelihood:
                 log_likelihood += dataset.model_logchi2()
 
         """ Correlation between residuals of two datasets through orthogonal distance regression
             it must be coomputed after any other model has been removed from the
             independent variable, if not provided as ancillary dataset
         """
-        for model_name in residuals_analysis:
-            parameter_values = residuals_analysis[model_name]["parameter_values"]
-            x_dataset = self.dataset_dict[self.models[model_name].x_dataset]
-            y_dataset = self.dataset_dict[self.models[model_name].y_dataset]
-            modelout_xx, modelout_yy = self.models[model_name].compute(
-                parameter_values, x_dataset, y_dataset
+        for model_name, analysis in residuals_analysis.items():
+            model = self.models[model_name]
+            x_dataset = self.dataset_dict[model.x_dataset]
+            y_dataset = self.dataset_dict[model.y_dataset]
+            residuals = {}
+            for label, dataset in (("x", x_dataset), ("y", y_dataset)):
+                if analysis.get(label + "_predict_gp"):
+                    gp = self.models[analysis[label + "_gp_model"]]
+                    if hasattr(gp, "delayed_lnlk_computation"):
+                        prediction = gp.sample_predict(dataset)
+                    else:
+                        prediction = gp.sample_predict(
+                            analysis[label + "_gp_parameters"], dataset
+                        )
+                    residuals[label] = dataset.residuals
+                    dataset.residuals = dataset.residuals - prediction
+
+            modelout_x, modelout_y = model.compute(
+                analysis["parameter_values"], x_dataset, y_dataset
             )
+            for label, name, dataset, modelout in (
+                ("x", model.x_dataset, x_dataset, modelout_x),
+                ("y", model.y_dataset, y_dataset, modelout_y),
+            ):
+                dataset.residuals = residuals.get(label, dataset.residuals) - modelout
+                gp_name = analysis[label + "_gp_model"]
+                gp = self.models[gp_name] if gp_name else None
+                if gp is not None and hasattr(gp, "delayed_lnlk_computation"):
+                    gp.add_internal_dataset(analysis[label + "_gp_parameters"], dataset)
+                    continue
 
-            x_dataset.residuals -= modelout_xx
-            if residuals_analysis[model_name]["x_gp_model"]:
-                logchi2_gp_model = residuals_analysis[model_name]["x_gp_model"]
-                parameter_values = residuals_analysis[model_name]["x_gp_parameters"]
-                log_likelihood += self.models[logchi2_gp_model].lnlk_compute(
-                    parameter_values, x_dataset
-                )
+                if rv_only and name not in rv_datasets:
+                    continue
+                if gp is not None:
+                    log_likelihood += gp.lnlk_compute(analysis[label + "_gp_parameters"], dataset)
+                else:
+                    log_likelihood += dataset.model_logchi2()
+
+        for model_name, dataset_names in delayed_lnlk_computation.items():
+            gp_model = self.models[model_name]
+            if rv_only:
+                log_likelihood += gp_model.lnlk_rvonly_compute(dataset_names)
             else:
-                log_likelihood += x_dataset.model_logchi2()
-
-            y_dataset.residuals -= modelout_yy
-            if residuals_analysis[model_name]["y_gp_model"]:
-                logchi2_gp_model = residuals_analysis[model_name]["y_gp_model"]
-                parameter_values = residuals_analysis[model_name]["y_gp_parameters"]
-                log_likelihood += self.models[logchi2_gp_model].lnlk_compute(
-                    parameter_values, y_dataset
-                )
-            else:
-                log_likelihood += y_dataset.model_logchi2()
-
-        """ In case there is more than one GP model """
-        for logchi2_gp_model in delayed_lnlk_computation:
-            log_likelihood += self.models[logchi2_gp_model].lnlk_compute()
+                log_likelihood += gp_model.lnlk_compute()
 
         """ check for finite log_priors and log_likelihood"""
         if np.isnan(log_priors) or np.isnan(log_likelihood):
@@ -641,8 +686,8 @@ class ModelContainer(object):
         for model_name in self.models:
             self.models[model_name].reset_precompute()
 
-        for parent_model in multiple_planets_models:
-            self.parent_models[parent_model].reset_precompute()
+        for parent_model in getattr(self, "parent_models", {}).values():
+            parent_model.reset_precompute()
 
         # if self.dynamical_model is not None:
         #    if not (dynamical_output['stable'] and dynamical_output['pass']):
@@ -958,283 +1003,47 @@ class ModelContainer(object):
 
         return loglik
 
+    @staticmethod
+    def _is_active_rv_dataset(dataset):
+        return (
+            dataset.kind in ("RV", "radial_velocity")
+            and bool(dataset.models)
+            and "none" not in dataset.models
+            and "None" not in dataset.models
+        )
+
     def rv_count_ndata_ndim(self):
-
         ndata = 0
-        ndim = 0
-
         theta_flag = np.zeros(self.ndim, dtype=bool)
 
         for dataset_name, dataset in self.dataset_dict.items():
-            logchi2_gp_model = None
-
-            if not (dataset.kind == "RV" or dataset.kind == "radial_velocity"):
-                # TODO remove option 'RV' in PyORBIT version 12
-                continue
-
-            if "none" in dataset.models or "None" in dataset.models:
-                continue
-            if not dataset.models:
+            if not self._is_active_rv_dataset(dataset):
                 continue
 
             ndata += dataset.n
-            theta_flag = dataset.check_theta_flag(theta_flag)
+            dataset.check_theta_flag(theta_flag)
 
             for model_name in dataset.models:
-                for common_ref in self.models[model_name].common_ref:
-                    theta_flag = self.common_models[common_ref].check_theta_flag(
-                        theta_flag
-                    )
+                model = self.models[model_name]
+                common_refs = set(model.common_ref)
+                common_refs.update(getattr(model, "multiple_planets", None) or ())
+                if getattr(model, "accepts_multiple_planets", False):
+                    common_refs.add(model.planet_ref)
+                if getattr(model, "requires_secondary_star", False):
+                    common_refs.add(model.binary_ref)
 
-                # TODO: remove try-except starting from PyORBIT version 12 !!
-                try:
-                    for planet_name in self.models[model_name].multiple_planets:
-                        theta_flag = self.common_models[planet_name].check_theta_flag(
-                            theta_flag
-                        )
-                except TypeError:
-                    pass
+                for common_ref in common_refs:
+                    self.common_models[common_ref].check_theta_flag(theta_flag)
+                model.check_theta_flag(dataset_name, theta_flag)
 
-                theta_flag = self.models[model_name].check_theta_flag(
-                    dataset_name, theta_flag
-                )
-
-                if getattr(self.models[model_name], "internal_likelihood", False):
-                    logchi2_gp_model = model_name
-
-            """ Gaussian Process check MUST be the last one or the program will fail
-            that's because for the GP to work we need to know the _deterministic_ part of the model
-            (i.e. the theoretical values you get when you feed your model with the parameter values) """
-
-            if logchi2_gp_model:
-                for common_ref in self.models[logchi2_gp_model].common_ref:
-                    theta_flag = self.common_models[common_ref].check_theta_flag(
-                        theta_flag
-                    )
-
-                theta_flag = self.models[logchi2_gp_model].check_theta_flag(
-                    dataset_name, theta_flag
-                )
-
-        ndim = np.sum(theta_flag)
-
-        return ndata, ndim, theta_flag
+        return ndata, np.count_nonzero(theta_flag), theta_flag
 
     def rv_log_likelihood(self, theta):
+        """Evaluate the RV log-likelihood at the supplied model parameters.
 
-        log_likelihood = 0.00
-
-        if self.dynamical_model is not None:
-            """ check if any keyword ahas get the output model from the dynamical tool
-            we must do it here because all the planet are involved"""
-            dynamical_output = self.dynamical_model.compute(self, theta)
-
-        delayed_lnlk_computation = []
-        residuals_analysis = {}
-
-        for dataset_name, dataset in self.dataset_dict.items():
-            data_are_rvs = dataset.kind == "RV" or dataset.kind == "radial_velocity"
-            # TODO remove option 'RV' in PyORBIT version 12
-            logchi2_gp_model = None
-            compute_gp_residuals = False
-
-            dataset.model_reset()
-            parameter_values = dataset.convert(theta)
-            dataset.compute(parameter_values)
-
-            if "none" in dataset.models or "None" in dataset.models:
-                continue
-            if not dataset.models:
-                continue
-
-            skip_loglikelihood = False
-
-            for model_name in dataset.models:
-                parameter_values = {}
-                for common_ref in self.models[model_name].common_ref:
-                    parameter_values.update(
-                        self.common_models[common_ref].convert(theta)
-                    )
-
-                # TODO: remove try-except starting from PyORBIT version 12 !!
-                try:
-                    for planet_name in self.models[model_name].multiple_planets:
-                        parameter_values.update(
-                            self.common_models[planet_name].convert_with_name(
-                                theta, planet_name
-                            )
-                        )
-                except TypeError:
-                    pass
-
-                parameter_values.update(
-                    self.models[model_name].convert(theta, dataset_name)
-                )
-
-                """ residuals will be computed following the definition in Dataset class
-                    This section has never been tested
-                """
-                if getattr(self.models[model_name], "residuals_analysis", False):
-                    skip_loglikelihood = True
-                    if self.models[model_name].gp_before_correlation:
-                        compute_gp_residuals = True
-
-                    try:
-                        residuals_analysis[model_name]["parameter_values"] = (
-                            parameter_values
-                        )
-                    except:
-                        residuals_analysis[model_name] = {
-                            "parameter_values": parameter_values
-                        }
-
-                    if dataset_name == self.models[model_name].x_dataset:
-                        residuals_dataset_label = "x"
-                        residuals_analysis[model_name]["x_gp_model"] = None
-                        residuals_analysis[model_name]["x_gp_parameters"] = None
-                    else:
-                        residuals_dataset_label = "y"
-                        residuals_analysis[model_name]["y_gp_model"] = None
-                        residuals_analysis[model_name]["y_gp_parameters"] = None
-                    continue
-
-                if getattr(self.models[model_name], "internal_likelihood", False):
-                    logchi2_gp_model = model_name
-                    continue
-
-                # if getattr(self.models[model_name], 'model_class', None) is 'common_jitter':
-                if getattr(self.models[model_name], "jitter_model", False):
-                    dataset.jitter += self.models[model_name].compute(
-                        parameter_values, dataset
-                    )
-                    continue
-
-                if getattr(dataset, "dynamical", False) and getattr(
-                    self.models[model_name], "dynamical_model", False
-                ):
-                    if dataset.kind == "photometry":
-                        dataset.buffer_model = self.models[
-                            model_name
-                        ].compute_dynamical(
-                            parameter_values, dataset, dynamical_output[dataset_name]
-                        )
-                    else:
-                        dataset.external_model = dynamical_output[dataset_name]
-
-                if dataset.normalization_model is None and (
-                    self.models[model_name].unitary_model
-                    or self.models[model_name].normalization_model
-                ):
-                    dataset.normalization_model = np.ones(dataset.n, dtype=np.double)
-
-                if self.models[model_name].unitary_model:
-                    dataset.unitary_model += self.models[model_name].compute(
-                        parameter_values, dataset
-                    )
-                elif self.models[model_name].normalization_model:
-                    dataset.normalization_model *= self.models[model_name].compute(
-                        parameter_values, dataset
-                    )
-                else:
-                    dataset.additive_model += self.models[model_name].compute(
-                        parameter_values, dataset
-                    )
-
-            dataset.compute_model()
-            dataset.compute_residuals()
-
-            """ Gaussian Process check MUST be the last one or the program will fail
-            that's because for the GP to work we need to know the _deterministic_ part of the model
-            (i.e. the theoretical values you get when you feed your model with the parameter values) """
-
-            if logchi2_gp_model:
-                parameter_values = {}
-                for common_ref in self.models[logchi2_gp_model].common_ref:
-                    parameter_values.update(
-                        self.common_models[common_ref].convert(theta)
-                    )
-
-                parameter_values.update(
-                    self.models[logchi2_gp_model].convert(theta, dataset_name)
-                )
-
-                """ GP Log-likelihood is not computed now because a single matrix must be
-                    computed with the joint dataset"""
-                if hasattr(self.models[logchi2_gp_model], "delayed_lnlk_computation"):
-                    self.models[logchi2_gp_model].add_internal_dataset(
-                        parameter_values, dataset
-                    )
-                    if logchi2_gp_model not in delayed_lnlk_computation:
-                        delayed_lnlk_computation.append(logchi2_gp_model)
-
-                elif skip_loglikelihood:
-                    residuals_analysis[model_name][
-                        residuals_dataset_label + "_gp_model"
-                    ] = logchi2_gp_model
-                    residuals_analysis[model_name][
-                        residuals_dataset_label + "_gp_parameters"
-                    ] = parameter_values
-                elif data_are_rvs:
-                    log_likelihood += self.models[logchi2_gp_model].lnlk_compute(
-                        parameter_values, dataset
-                    )
-
-                if compute_gp_residuals:
-                    dataset.residuals_for_regression -= self.models[
-                        logchi2_gp_model
-                    ].sample_predict(parameter_values, dataset)
-                    residuals_analysis[model_name][
-                        residuals_dataset_label + "_gp_model"
-                    ] = None
-
-            elif data_are_rvs and (not skip_loglikelihood):
-                log_likelihood += dataset.model_logchi2()
-
-        """ Correlation between residuals of two datasets through orthogonal distance regression
-            it must be coomputed after any other model has been removed from the
-            independent variable, if not provided as ancillary dataset
+        Shared Gaussian processes are marginalized over the non-RV observations.
         """
-        for model_name in residuals_analysis:
-            parameter_values = residuals_analysis[model_name]["parameter_values"]
-            x_dataset = self.dataset_dict[self.models[model_name].x_dataset]
-            y_dataset = self.dataset_dict[self.models[model_name].y_dataset]
-            modelout_xx, modelout_yy = self.models[model_name].compute(
-                parameter_values, x_dataset, y_dataset
-            )
-
-            x_dataset.residuals -= modelout_xx
-            if residuals_analysis[model_name]["x_gp_model"]:
-                logchi2_gp_model = residuals_analysis[model_name]["x_gp_model"]
-                parameter_values = residuals_analysis[model_name]["x_gp_parameters"]
-                data_log_likelihood = self.models[logchi2_gp_model].lnlk_compute(
-                    parameter_values, x_dataset
-                )
-            else:
-                data_log_likelihood += x_dataset.model_logchi2()
-
-            if x_dataset.kind == "RV" or x_dataset.kind == "radial_velocity":
-                # TODO remove option 'RV' in PyORBIT version 12
-                log_likelihood += data_log_likelihood
-
-            y_dataset.residuals -= modelout_yy
-            if residuals_analysis[model_name]["y_gp_model"]:
-                logchi2_gp_model = residuals_analysis[model_name]["y_gp_model"]
-                parameter_values = residuals_analysis[model_name]["y_gp_parameters"]
-                data_log_likelihood = self.models[logchi2_gp_model].lnlk_compute(
-                    parameter_values, y_dataset
-                )
-            else:
-                data_log_likelihood = y_dataset.model_logchi2()
-
-            if x_dataset.kind == "RV" or x_dataset.kind == "radial_velocity":
-                # TODO remove option 'RV' in PyORBIT version 12
-                log_likelihood += data_log_likelihood
-
-        """ In case there is more than one GP model """
-        for logchi2_gp_model in delayed_lnlk_computation:
-            log_likelihood += self.models[logchi2_gp_model].lnlk_rvonly_compute()
-
-        return log_likelihood
+        return self.log_priors_likelihood(theta, return_priors=False, rv_only=True)
 
     def log_priors(self, theta):
 

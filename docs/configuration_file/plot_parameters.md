@@ -31,9 +31,10 @@ The default keyword (i.e., the value used by `PyORBIT` if not provided in the `y
 Plots have been generated with matplotlib using `figure.figsize=(9,9)` and the Arial font family. Some codes may override these settings. 
 
 **rv_lnlike_samplings**
-* accepted values: any integer | **`n_sample`**
-* aliases: `rv_loglike_samplings', `rv_lnlike_samplings`, `rv_like_samplings`
-* Number of samplings to be used to compute the RV log-likelihood. The computation is not parallelised, so computing the RV log-likelihood for all the samples could take too much time. If a number is provided, the RV log-likelihood will be computed on a random selection of *rv_lnlike_samplings* samples. 
+* Accepted values are positive integers. The default is the number of available samples.
+* Aliases are `rv_loglike_samplings` and `rv_like_samplings`.
+* With `-compute_rv_like`, GetResults evaluates the RV log-likelihood on a random subset of these posterior samples, drawn without replacement. A request larger than the chain uses all available samples.
+* For a multidimensional Gaussian process, GetResults evaluates the marginal likelihood on the RV observations using the RV covariance submatrix, including the measurement errors and jitter. The parameter vectors come from the original fit.
 
 **correlation_plot**
 * accepted values: **`pygtc`** | `corner` | `getdist`

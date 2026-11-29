@@ -1,11 +1,12 @@
 from pyorbit.subroutines.common import *
 from pyorbit.models.abstract_model import AbstractModel
-from pyorbit.models.abstract_gaussian_processes import AbstractGaussianProcesses
+from pyorbit.models.abstract_gaussian_processes import (
+    AbstractGaussianProcesses,
+    gaussian_log_likelihood,
+)
 from pyorbit.keywords_definitions import *
 
-from scipy.linalg import cho_factor, cho_solve, lapack, LinAlgError
-from numpy import matrix
-from scipy import spatial
+from scipy.linalg import cho_factor, cho_solve
 
 try:
     import pyaneti
@@ -134,113 +135,82 @@ class GP_Pyaneti_QuasiPeriodicActivity(AbstractModel, AbstractGaussianProcesses)
 
         self.internal_coefficients[d_ind] = [parameter_values['con_amp'], parameter_values['rot_amp']]
 
-    def lnlk_compute(self):
+    def _gp_covariance(self, indices, time, labels):
+        coefficients = np.asarray(self.internal_coefficients)[indices].ravel()
+        # PyAneti reserves five hyperparameter slots for its multidimensional
+        # kernels. The quasi-periodic kernel uses the first three.
+        parameters = np.concatenate((
+            coefficients,
+            [self.internal_parameter_values[name] for name in ("Pdec", "Oamp", "Prot")],
+            np.zeros(2),
+        ))
+        kernel = "MQ" + str(len(indices))
+        if hasattr(pyaneti, "covfunc_multigp"):
+            return pyaneti.covfunc_multigp(kernel, parameters, time, time, labels, labels)
 
-        pass_conditions = self.check_hyperparameter_values(self.internal_parameter_values)
-        if not pass_conditions:
+        # Older PyAneti versions require a shared grid. Use a common grid
+        # for covariance construction and read back the original observations.
+        grid, positions = np.unique(time, return_inverse=True)
+        shared_time = np.tile(grid, len(indices))
+        covariance = pyaneti.covfunc(kernel, parameters, shared_time, shared_time)
+        rows = labels * grid.size + positions
+        return covariance[np.ix_(rows, rows)]
+
+    def _likelihood_for_datasets(self, indices):
+        if not indices:
+            return 0.0
+        if not self.check_hyperparameter_values(self.internal_parameter_values):
             return -np.inf
 
-        self._gp_pams = np.empty(2*self._added_datasets + 3)
+        ranges = [self._dataset_nindex[i] for i in indices]
+        rows = np.concatenate([np.arange(start, end) for start, end in ranges])
+        labels = np.repeat(np.arange(len(indices)), [end - start for start, end in ranges])
+        covariance = self._gp_covariance(indices, self._dataset_x0[rows], labels)
+        covariance[np.diag_indices_from(covariance)] += self._dataset_ej2[rows]
+        return gaussian_log_likelihood(self._dataset_res[rows], covariance)
 
-        for l_dataset in range(0, self._added_datasets):
-            self._gp_pams[2*l_dataset], self._gp_pams[2*l_dataset+1], = self.internal_coefficients[l_dataset]
+    def lnlk_compute(self):
+        return self._likelihood_for_datasets(list(range(self._added_datasets)))
 
-        self._gp_pams[-3] = self.internal_parameter_values['Pdec']
-        self._gp_pams[-2] = self.internal_parameter_values['Oamp']
-        self._gp_pams[-1] = self.internal_parameter_values['Prot']
-
-        kernel_name = 'MQ' + repr(self._added_datasets)
-        fake_ljitter = np.zeros(self._n_cov_matrix)
-        fake_jitter = np.zeros(1)
-
-
-        output = pyaneti.nll_gp(self._gp_pams,
-                                kernel_name,
-                                self._dataset_x0,
-                                self._dataset_res,
-                                np.sqrt(self._dataset_ej2),
-                                fake_jitter, fake_ljitter)
-
-        return output[0]
-
-
-    ## NEW Addded in PyORBIT v10.10
-    def lnlk_rvonly_compute(self):
-
-        rv_loglike = 0.0
-
-        kernel_name = 'MQ' + repr(self._added_datasets)
-        cov_matrix = pyaneti.covfunc(kernel_name,self._gp_pams,self._dataset_x0,self._dataset_x0)
-
-        Ks = cov_matrix - np.diag(self._dataset_ej2)
-
-        alpha = cho_solve(cho_factor(cov_matrix), self._dataset_res)
-        mu = np.dot(Ks, alpha).flatten()
-
-        for dataset_name, d_ind in self._dataset_names.items():
-
-            l_nstart, l_nend = self._dataset_nindex[d_ind]
-
-            env = 1. / self._dataset_ej2[l_nstart:l_nend]
-            residuals = (self._dataset_res[l_nstart:l_nend] - mu[l_nstart:l_nend])
-            n = len(residuals)
-
-            rv_loglike += -0.5 * (n * np.log(2 * np.pi) + np.sum(residuals ** 2 * env - np.log(env)))
-
-        return rv_loglike
-
-
+    def lnlk_rvonly_compute(self, dataset_names=None):
+        if dataset_names is None:
+            dataset_names = [
+                name for name, is_rv in self._dataset_rvflag_dict.items() if is_rv
+            ]
+        return self._likelihood_for_datasets([self._dataset_names[name] for name in dataset_names])
 
     def sample_predict(self, dataset, x0_input=None, return_covariance=False, return_variance=False):
-
         dataset_index = self._dataset_names[dataset.name_ref]
-
+        indices = list(range(self._added_datasets))
+        labels = np.repeat(np.arange(self._added_datasets), [
+            end - start for start, end in self._dataset_nindex
+        ])
         if x0_input is None:
-            faster_computation = False
-            t_predict = dataset.x0
-            l_nstart, l_nend = self._dataset_nindex[dataset_index]
+            start, end = self._dataset_nindex[dataset_index]
+            prediction_rows = slice(start, end)
+            covariance = self._gp_covariance(indices, self._dataset_x0, labels)
         else:
-            faster_computation = True
-            t_predict = x0_input
-            l_nstart, l_nend = len(x0_input)*dataset_index, len(x0_input)*(dataset_index+1)
+            prediction_rows = slice(self._n_cov_matrix, None)
+            covariance = self._gp_covariance(
+                indices, np.concatenate((self._dataset_x0, x0_input)),
+                np.concatenate((labels, np.full(len(x0_input), dataset_index))),
+            )
 
-        kernel_name = 'MQ' + repr(self._added_datasets)
-        cov_matrix = pyaneti.covfunc(kernel_name,self._gp_pams,self._dataset_x0,self._dataset_x0)
-
-        if faster_computation:
-            Ks = self._compute_cov_Ks(t_predict)
-        else:
-            Ks = cov_matrix - np.diag(self._dataset_ej2)
-
-        alpha = cho_solve(cho_factor(cov_matrix), self._dataset_res)
-        mu = np.dot(Ks, alpha).flatten()
-
+        observations = slice(0, self._n_cov_matrix)
+        observed_covariance = covariance[observations, observations] + np.diag(self._dataset_ej2)
+        cross_covariance = covariance[prediction_rows, observations]
+        factor = cho_factor(observed_covariance)
+        prediction = cross_covariance @ cho_solve(factor, self._dataset_res)
 
         if return_covariance:
             print('Covariance matrix output not implemented - ERROR')
             quit()
-
         if return_variance:
-            (s, d) = np.linalg.slogdet(cov_matrix)
-
-            B = cho_solve(cho_factor(cov_matrix), Ks.T)
-            KsB_dot_diag = np.diag(np.dot(Ks, B))
-
-            B = None
-            Ks = None
-            if faster_computation:
-                Kss = self._compute_cov_diag(t_predict)
-            else:
-                Kss = np.diag(cov_matrix)
-            cov_matrix = None
-
-            std = np.sqrt(np.array(Kss - KsB_dot_diag).flatten())
-
-            Kss = None
-
-            return mu[l_nstart:l_nend], std[l_nstart:l_nend]
-        else:
-            return mu[l_nstart:l_nend]
+            solved = cho_solve(factor, cross_covariance.T)
+            variance = np.diag(covariance[prediction_rows, prediction_rows])
+            variance = variance - np.sum(cross_covariance * solved.T, axis=1)
+            return prediction, np.sqrt(np.maximum(variance, 0.0))
+        return prediction
 
     def sample_conditional(self, dataset, x0_input=None):
         val = self.sample_predict(dataset, x0_input, return_variance=False)

@@ -203,8 +203,8 @@ class AbstractCommon(object):
         return parameter_values
 
     def check_theta_flag(self, flag):
-        for pam in self.parameter_index:
-            flag[self.parameter_index[pam]] = True
+        for index in self.sampler_parameters.values():
+            flag[index] = True
         return flag
 
     def define_starting_point_from_derived(self, starting_point, var):

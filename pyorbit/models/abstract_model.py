@@ -299,8 +299,8 @@ class AbstractModel(object):
 
 
     def check_theta_flag(self, dataset_name, flag):
-        for pam in self.list_pams_dataset:
-            flag[self.parameter_index[dataset_name][pam]] = True
+        for index in self.sampler_parameters.get(dataset_name, {}).values():
+            flag[index] = True
         return flag
 
 

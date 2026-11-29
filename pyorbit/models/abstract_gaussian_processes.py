@@ -1,6 +1,19 @@
+from scipy.linalg import LinAlgError, cho_factor, cho_solve
+
 from pyorbit.subroutines.common import np
 from pyorbit.keywords_definitions import *
 from pyorbit.datatype_definitions import activity_noderivative
+
+def gaussian_log_likelihood(residuals, covariance):
+    """Log density of a zero-mean Gaussian with the supplied covariance."""
+    try:
+        factor = cho_factor(covariance)
+        alpha = cho_solve(factor, residuals)
+    except (LinAlgError, ValueError):
+        return -np.inf
+    log_det = 2 * np.sum(np.log(np.diag(factor[0])))
+    return -0.5 * (residuals.size * np.log(2 * np.pi) + residuals @ alpha + log_det)
+
 
 class AbstractGaussianProcesses(object):
 
@@ -30,6 +43,20 @@ class AbstractGaussianProcesses(object):
             np.asarray(bjd0, dtype=float), np.asarray(bjd1, dtype=float)
         )
         return delta, np.square(delta)
+
+    def _rv_observation_mask(self, dataset_names):
+        if dataset_names is None:
+            if hasattr(self, "_rv_dataset_flag"):
+                return np.asarray(self._rv_dataset_flag, dtype=bool)
+            dataset_names = (
+                name for name, is_rv in self._dataset_rvflag_dict.items() if is_rv
+            )
+
+        mask = np.zeros(len(self._dataset_res), dtype=bool)
+        for name in dataset_names:
+            start, end = self._dataset_nindex[self._dataset_names[name]]
+            mask[start:end] = True
+        return mask
 
     def _abstract_print_info(self):
 
