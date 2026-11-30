@@ -33,31 +33,20 @@ def pyorbit_results():
     parser.add_argument('-compute_rv_like', type=str, nargs='?', default=False, help='Compute the conditional RV log-likelihood on posterior samples')
     mgic_group = parser.add_mutually_exclusive_group()
     mgic_group.add_argument('-compute_mgic', dest='compute_mgic', action='store_true',
-                            help='Compute the RV MGIC on posterior samples (default)')
+                            help='Compute the RV MGIC on posterior samples')
     mgic_group.add_argument('-no_mgic', dest='compute_mgic', action='store_false',
                             help='Skip the RV MGIC calculation')
-    parser.set_defaults(compute_mgic=True)
+    parser.set_defaults(compute_mgic=None)
 
 
     plot_dictionary = {
-        'plot_models': False,
         'write_models': False,
         'write_planet_samples': False,
         'write_all_samples': False,
-        'print_acf': True,
-        'plot_acf': False,
-        'chains': False,
-        'traces': False,
-        'lnprob_chain': False,
-        'full_correlation': False,
-        'dataset_corner': False,
-        'common_corner': False,
         'use_getdist': False,
         'use_corner': False,
         'veuz_corner_files': False,
         'veuz_compatibility': False,
-        'P_versus_lnprob': False,
-        'dynesty_default_plots': False,
         'oversampled_models': ['transit',
                                'eclipse',
                                'phasecurve',
@@ -66,7 +55,6 @@ def pyorbit_results():
                                'rv_keplerian'],
         'transit_oversampled_models': ['transit'],
         'eclipse_oversampled_models': ['eclipse'],
-        'compute_rv_like': False,
     }
 
     # Moved here from pyorbit_getresults.py for consistency with PyORBIT_run.py
@@ -83,8 +71,6 @@ def pyorbit_results():
         'nautilus': ['nautilus', 'Nautilus', 'NAUTILUS'],
         #'optimize': ['optimize', 'scipy', 'Optimize', 'OPTIMIZE'],
     }
-
-    unchained_samplers = ['polychord', 'multinest', 'dynesty','dynesty_static', 'nestle', 'ultranest', 'ultranest_stepsampler', 'nautilus']
 
     args = parser.parse_args()
     sampler = args.sampler[0]
@@ -107,8 +93,7 @@ def pyorbit_results():
         plot_dictionary['write_planet_samples'] = True
     if args.ws is not False:
         plot_dictionary['write_all_samples'] = True
-    if args.a is not False :
-        plot_dictionary['print_acf'] = True
+    if args.a is not False:
         plot_dictionary['plot_acf'] = True
     if args.c is not False :
         plot_dictionary['chains'] = True
@@ -140,7 +125,6 @@ def pyorbit_results():
         plot_dictionary['plot_models'] = True
         plot_dictionary['write_models'] = True
         plot_dictionary['lnprob_chain'] = True
-        plot_dictionary['print_acf'] = True
         plot_dictionary['plot_acf'] = True
         plot_dictionary['chains'] = True
         plot_dictionary['traces'] = True
@@ -156,23 +140,6 @@ def pyorbit_results():
         plot_dictionary['full_correlation'] = True
         plot_dictionary['common_corner'] = True
         plot_dictionary['dataset_corner'] = True
-
-    if args.noacf is not False:
-        plot_dictionary['print_acf'] = False
-        plot_dictionary['plot_acf'] = False
-
-    if sampler_name in unchained_samplers:
-        plot_dictionary['lnprob_chain'] = False
-        plot_dictionary['print_acf'] = False
-        plot_dictionary['plot_acf'] = False
-        plot_dictionary['chains'] = False
-        plot_dictionary['traces'] = False
-        plot_dictionary['P_versus_lnprob'] = True
-
-    if args.compute_rv_like is not False:
-        plot_dictionary['compute_rv_like'] = True
-    plot_dictionary['compute_mgic'] = args.compute_mgic
-
 
     """
     https://www.asciiart.eu/image-to-ascii
@@ -236,6 +203,15 @@ def pyorbit_results():
     print(sys.version)
 
     config_in = pyorbit.subroutines.input_parser.yaml_parser(file_conf)
+    parameters = config_in['parameters']
+
+    if args.compute_rv_like is not False:
+        parameters['compute_rv_like'] = True
+    if args.compute_mgic is not None:
+        parameters['compute_mgic'] = args.compute_mgic
+    if args.noacf is not False:
+        parameters['print_acf'] = False
+        plot_dictionary['plot_acf'] = False
 
     pyorbit.pyorbit_getresults(config_in, sampler_name, plot_dictionary)
     #pyorbit.pyorbit_getresults_getdist(config_in, sampler, plot_dictionary)

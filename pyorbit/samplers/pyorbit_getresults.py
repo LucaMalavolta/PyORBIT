@@ -575,6 +575,14 @@ def _checked_rv_sample_count(samplings, keyword):
     return samplings
 
 
+def _configured_rv_sample_counts(parameters, keys):
+    return [
+        _checked_rv_sample_count(parameters[key], key)
+        for key in keys
+        if key in parameters
+    ]
+
+
 def _rv_sample_indices(n_samples, samplings):
     if samplings >= n_samples:
         return np.arange(n_samples)
@@ -642,12 +650,11 @@ def _get_rv_mgic(mc, flat_chain, flat_lnlike, samplings, num_processes, mp_metho
 
 
 def _get_rv_posteriors(
-    mc, flat_chain, flat_lnlike, parameters, plot_parameters, plot_options,
-    num_processes, mp_method,
+    mc, flat_chain, flat_lnlike, parameters, num_processes, mp_method,
 ):
     rv_statistics = None
-    rv_samplings = _DEFAULT_RV_POSTERIOR_SAMPLES
-    if plot_options["compute_rv_like"]:
+    rv_sample_counts = []
+    if parameters.get("compute_rv_like", False):
         from pyorbit.subroutines.rv_mgic import RvStatistics
 
         try:
@@ -655,22 +662,21 @@ def _get_rv_posteriors(
         except ValueError as error:
             print(f"Conditional RV log-likelihood is unavailable for this fit ({error}).")
         else:
-            for settings in (parameters, plot_parameters):
-                for key in ("rv_loglike_samplings", "rv_lnlike_samplings", "rv_like_samplings"):
-                    rv_samplings = settings.get(key, rv_samplings)
-            rv_samplings = _checked_rv_sample_count(rv_samplings, "rv_lnlike_samplings")
+            rv_sample_counts = _configured_rv_sample_counts(
+                parameters, ("rv_loglike_samplings", "rv_lnlike_samplings", "rv_like_samplings")
+            )
 
     mgic_results = None
-    if plot_options.get("compute_mgic", True) and any(
+    if parameters.get("compute_mgic", True) and any(
         dataset.n and mc._is_active_rv_dataset(dataset)
         for dataset in mc.dataset_dict.values()
     ):
-        mgic_samplings = plot_parameters.get(
-            "mgic_samplings", parameters.get("mgic_samplings", _DEFAULT_RV_POSTERIOR_SAMPLES)
+        mgic_sample_counts = _configured_rv_sample_counts(
+            parameters, ("rv_mgic_samplings", "mgic_samplings")
         )
-        mgic_samplings = _checked_rv_sample_count(mgic_samplings, "mgic_samplings")
-        if rv_statistics is not None:
-            mgic_samplings = min(mgic_samplings, rv_samplings)
+        mgic_samplings = max(
+            rv_sample_counts + mgic_sample_counts, default=_DEFAULT_RV_POSTERIOR_SAMPLES
+        )
         mgic_results = _get_rv_mgic(
             mc, flat_chain, flat_lnlike, mgic_samplings, num_processes, mp_method
         )
@@ -682,6 +688,7 @@ def _get_rv_posteriors(
         print(f"Reusing conditional RV log-likelihoods for the {selection.size} MGIC samples.")
         return rv_statistics, selection, mgic_results["lnlike_conditional"], mgic_results
 
+    rv_samplings = max(rv_sample_counts, default=_DEFAULT_RV_POSTERIOR_SAMPLES)
     n_samples = len(flat_chain)
     if rv_samplings > n_samples:
         print(f"WARNING: Requested {rv_samplings} RV samples; using all {n_samples} available samples.")
@@ -710,15 +717,33 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
     use_tex = False
     plt.rc("text", usetex=use_tex)
 
-    try:
-        plot_config_parameters = config_in["plot_parameters"]
-    except:
-        plot_config_parameters = config_in["parameters"]
+    parameters = config_in["parameters"]
+    plot_config_parameters = config_in.get("plot_parameters") or parameters
+    has_sampler_chain = sampler_name.startswith("emcee")
+    plot_defaults = {
+        "plot_models": False,
+        "plot_acf": False,
+        "chains": False,
+        "traces": False,
+        "lnprob_chain": False,
+        "full_correlation": False,
+        "dataset_corner": False,
+        "common_corner": False,
+        "dynesty_default_plots": False,
+        "P_versus_lnprob": not has_sampler_chain,
+    }
+    plot_dictionary = {
+        **{
+            key: plot_config_parameters.get(key, default)
+            for key, default in plot_defaults.items()
+        },
+        **plot_dictionary,
+    }
 
     available_mp_methods = multiprocessing.get_all_start_methods()
     default_mp_method = "fork" if "fork" in available_mp_methods else "spawn"
-    results_mp_method = plot_config_parameters.get(
-        "results_mp_method", config_in["parameters"].get("mp_method", default_mp_method)
+    results_mp_method = parameters.get(
+        "results_mp_method", parameters.get("mp_method", default_mp_method)
     )
     if results_mp_method not in available_mp_methods:
         print(
@@ -730,12 +755,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
 
     try:
         results_cpu_threads = int(
-            plot_config_parameters.get(
-                "results_cpu_threads",
-                plot_config_parameters.get(
-                    "cpu_threads", config_in["parameters"].get("cpu_threads", 1)
-                ),
-            )
+            parameters.get("results_cpu_threads", parameters.get("cpu_threads", 1))
         )
     except (TypeError, ValueError):
         print("WARNING: invalid results_cpu_threads value; using one process")
@@ -781,7 +801,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
     transit_oversampled_models = plot_dictionary["transit_oversampled_models"]
     eclipse_oversampled_models = plot_dictionary["eclipse_oversampled_models"]
 
-    if sampler_name[:5] == "emcee":
+    if has_sampler_chain:
         if sampler_name == "emcee_legacy":
             dir_input = "./" + config_in["output"] + "/emcee_legacy/"
             dir_output = "./" + config_in["output"] + "/emcee_legacy_plot/"
@@ -1533,8 +1553,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
     lnlike_med = common.compute_value_sigma(flat_lnlike)
 
     rv_statistics, selection, flat_rv_lnlike, mgic_results = _get_rv_posteriors(
-        mc, flat_chain, flat_lnlike, config_in["parameters"], plot_config_parameters,
-        plot_dictionary, results_cpu_threads, results_mp_method,
+        mc, flat_chain, flat_lnlike, parameters, results_cpu_threads, results_mp_method,
     )
 
     if selection is not None:
@@ -1914,7 +1933,8 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
     )
     print()
 
-    if plot_dictionary["print_acf"]:
+    plot_acf = plot_dictionary["plot_acf"]
+    if has_sampler_chain and (parameters.get("print_acf", True) or plot_acf):
         i_sampler, acf_trace, acf_diff, converged, dict_acf = (
             results_analysis.print_integrated_ACF(
                 sampler_chain, theta_dictionary, nthin
@@ -1927,7 +1947,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
             print("WARNING: ACF computation failed, no plot will be generated ")
             print()
 
-        if i_sampler is not None and plot_dictionary["plot_acf"]:
+        if i_sampler is not None and plot_acf:
             print("Plotting the ACF... ")
 
             os.system("mkdir -p " + dir_output + "acf")
@@ -2101,7 +2121,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
         mc, chain_sampleMED, warnings=False
     )
 
-    if plot_dictionary["lnprob_chain"] or plot_dictionary["chains"]:
+    if has_sampler_chain and (plot_dictionary["lnprob_chain"] or plot_dictionary["chains"]):
         print("Plot PRIOR chain ")
 
         fig = plt.figure(figsize=(12, 12))
@@ -2249,7 +2269,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
             print()
             sys.stdout.flush()
 
-    if plot_dictionary["chains"]:
+    if has_sampler_chain and plot_dictionary["chains"]:
         print("Plotting the chains... ")
 
         os.system("mkdir -p " + dir_output + "chains")
@@ -2283,16 +2303,16 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
         print()
         sys.stdout.flush()
 
-    if plot_dictionary["traces"]:
-        print("Plotting the Gelman-Rubin traces... ")
+    plot_traces = plot_dictionary["traces"]
+    if has_sampler_chain and (parameters.get("compute_gelman_rubin", False) or plot_traces):
+        print("Computing the Gelman-Rubin traces...")
         print()
-        """
-        Gelman-Rubin traces are stored in the dedicated folder iniside the _plot folder
-        Note that the GR statistics is not robust because the wlakers are not independent
-        """
-        os.system("mkdir -p " + dir_output + "gr_traces")
-
-        step_sampling = np.arange(nburn, nsteps / nthin, 1, dtype=int)
+        # The Gelman-Rubin statistic is not robust because the walkers are not independent.
+        if plot_traces:
+            os.makedirs(os.path.join(dir_output, "gr_traces"), exist_ok=True)
+            step_sampling = np.arange(nburn, nsteps / nthin, 1, dtype=int)
+        else:
+            step_sampling = np.array([sampler_chain.shape[1] - 1])
 
         gr_payload = {
             "sampler_chain": sampler_chain,
@@ -2313,14 +2333,15 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
                     th, rhat[-1], theta_name
                 )
             )
-            file_name = (
-                dir_output + "gr_traces/v2_" + repr(th) + "_" + theta_name + ".png"
-            )
-            fig = plt.figure(figsize=(12, 12))
-            plt.plot(step_sampling, rhat[:], "-", color="k")
-            plt.axhline(1.01, c="C0")
-            plt.savefig(file_name, bbox_inches="tight", dpi=300)
-            plt.close(fig)
+            if plot_traces:
+                file_name = (
+                    dir_output + "gr_traces/v2_" + repr(th) + "_" + theta_name + ".png"
+                )
+                fig = plt.figure(figsize=(12, 12))
+                plt.plot(step_sampling, rhat[:], "-", color="k")
+                plt.axhline(1.01, c="C0")
+                plt.savefig(file_name, bbox_inches="tight", dpi=300)
+                plt.close(fig)
 
         print()
         print(

@@ -4,7 +4,7 @@
 
 Starting with version `11.2.3`, it is possible to provide additional plotting parameters to speed up the plot model calculation when running `pyorbit_results`.
 
-The keywords can be listed in the `parameters` section or in a new `plot_parameters` section:
+Set plotting options in `plot_parameters`. If this section is absent or empty, PyORBIT reads plotting options from `parameters`. Explicit {ref}`results_flags` override the corresponding YAML switches for the current run. For diagnostics and results calculations, see {ref}`results_parameters`.
 
 ```{code} yaml
 parameters:
@@ -21,27 +21,32 @@ The default keyword (i.e., the value used by `PyORBIT` if not provided in the `y
 
 
 
+## Which plots to generate
+
+Use YAML booleans for the plot switches.
+
+- `plot_models` generates model plots.
+- `chains`, `lnprob_chain`, `plot_acf` and `traces` generate emcee chain, log-probability, autocorrelation and Gelman–Rubin plots, respectively. Enabling an autocorrelation or Gelman–Rubin plot runs the calculation it needs.
+- `full_correlation`, `common_corner` and `dataset_corner` generate corner plots for the full fit, common parameters and individual datasets, respectively.
+- `dynesty_default_plots` generates Dynesty's built-in plots.
+- `P_versus_lnprob` plots orbital period against log probability. It defaults to `true` for nested samplers and `false` for emcee. The other switches default to `false`.
+
+```yaml
+plot_parameters:
+  plot_models: true
+  chains: true
+  traces: false
+  save_pdf: true
+```
+
 **save_pdf**
 * accepted values: `True` | **`False`** 
 * If `True`, files are saved to PDF instead of PNG format.
 
-**plot_config_parameters**
+**font_label**
 * accepted values: any integer | **9**
 * Default font size for the majority of the plots
 Plots have been generated with matplotlib using `figure.figsize=(9,9)` and the Arial font family. Some codes may override these settings. 
-
-**rv_lnlike_samplings**
-* Accepted values are positive integers. The default is **5000**.
-* Aliases are `rv_loglike_samplings` and `rv_like_samplings`.
-* With `-compute_rv_like`, PyORBIT draws up to this many posterior samples without replacement. A request larger than the chain uses all available samples.
-* For a multidimensional Gaussian process, `lnlike_rv` in `dictionaries/sampler_posteriors.p` stores the RV log-likelihood conditioned on the other time series in the shared GP. The experimental RV information criteria count the free parameters of the RV datasets and the datasets used for conditioning.
-
-**mgic_samplings**
-* Accepted values are positive integers. The default is **5000**.
-* `pyorbit_results` computes the MGIC by default for fits with active RV observations, including RV-only fits. It draws up to this many posterior samples without replacement and also evaluates the sample with the highest joint log-likelihood. Use `-no_mgic` to skip it.
-* When both diagnostics are enabled, PyORBIT uses one subset capped by the smaller of `mgic_samplings` and `rv_lnlike_samplings`. The conditional RV log-likelihood computed for MGIC is reused for those same samples.
-* The MGIC uses the conditional RV likelihood and the RV GP smoother trace from [Barragán (2026)](https://doi.org/10.1093/mnras/stag1054). The explicit parameter count includes free parameters of the RV datasets and any datasets connected to them by a shared GP. Shared parameters are counted once.
-* The terminal reports the posterior median and percentile interval, plus the score at the highest joint log-likelihood. The `mgic_rv` entry of `dictionaries/sampler_posteriors.p` stores the sample indices, the scores, the conditional RV log-likelihoods, `kp`, `ks`, and the best-fit result.
 
 **correlation_plot**
 * accepted values: **`pygtc`** | `corner` | `getdist`
