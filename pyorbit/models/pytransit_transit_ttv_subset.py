@@ -125,8 +125,8 @@ class PyTransit_Transit_TTV_Subset(AbstractModel, AbstractTransit):
         if self.code_options[dataset.name_ref]['sample_factor'] == 1:
             self.code_options[dataset.name_ref]['exp_time'] = 0.
 
-        exptimes= np.ones(transit_index) * self.code_options[dataset.name_ref]['exp_time']
-        nsamples= np.ones(transit_index) * self.code_options[dataset.name_ref]['sample_factor']
+        exptimes= np.ones(self.number_of_transits[dataset.name_ref]) * self.code_options[dataset.name_ref]['exp_time']
+        nsamples= np.ones(self.number_of_transits[dataset.name_ref]) * self.code_options[dataset.name_ref]['sample_factor']
 
         self.subset_selection[dataset.name_ref] = (subset_flag >= 0)
 

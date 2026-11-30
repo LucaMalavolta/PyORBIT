@@ -184,32 +184,41 @@ of transits and the fitted `Tc_N` values must be common to all of them.
 
 ### TTVs from an external transit-time list
 
-Use the `_tclist` models when the expected transit windows are stored in a
-separate file.  The examples use a table with a planet label, transit
-identifier, expected transit time and transit window:
+The Batman and PyTransit `_tclist` models read a whitespace-separated file
+with three numeric columns. Each data row describes one expected transit.
+
+| Column | Contents |
+| --- | --- |
+| `transit_id` | Integer identifying the event within the planet's list. ID `0` maps to the fitted parameter `Tc_0`. |
+| `transit_time` | Expected mid-transit time in the same units and time reference as the light curve's time column. |
+| `transit_window` | Full width of the search window, in the same units as `transit_time`. A width of `0.5` days selects observations within `0.25` days of the expected time. |
 
 ```text
-# planet transit_id transit_time transit_window
-b 0 2.170000 0.50000
-b 1 6.330000 0.50000
+# transit_id transit_time transit_window
+0 2.170000 0.50000
+1 6.329151 0.50000
 ```
 
-Declare the list in the planet common object:
+The first column must contain the integer transit ID. A planet label such as
+`b` in that column is read as `NaN` and causes
+`ValueError: cannot convert float NaN to integer`. Associate the list with the
+planet by setting `TTV_Tc_list` in its entry under `common.planets`.
 
 ```yaml
-planet_b:
-  common: planets
-  orbit: circular
-  parametrization: Eastman2013
-  use_time_inferior_conjunction: True
-  TTV_Tc_list: tclist_transits/WASP47_simulated_planetb_tclist.dat
+common:
+  planets:
+    b:
+      orbit: circular
+      parametrization: Eastman2013
+      use_time_inferior_conjunction: True
+      TTV_Tc_list: tclist_transits/WASP47_simulated_planetb_tclist.dat
 
-lc_model:
-  model: batman_transit_ttv_tclist
-  planets: [b]
-  limb_darkening: ld_quadratic
-  minimum_number_of_observations: 20
-  use_shared_ttv: False
+models:
+  lc_model:
+    model: batman_transit_ttv_tclist
+    planets: [b]
+    minimum_number_of_observations: 20
+    use_shared_ttv: False
 ```
 
 The model searches the dataset around each listed transit window and creates a
@@ -222,15 +231,22 @@ fitted `Tc_N` parameter for the events with enough data points.  Increase
 | One planet, two datasets with independent times | [YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/ttv_measurement/ttv_measurement_batman_model006_tclist.yaml) | [YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/ttv_measurement/ttv_measurement_pytransit_model006_tclist.yaml) |
 | One planet, two datasets with shared times | [YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/ttv_measurement/ttv_measurement_batman_model007_tclist.yaml) | [YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/ttv_measurement/ttv_measurement_pytransit_model007_tclist.yaml) |
 
-For a multi-planet TTV fit, give each planet its own `TTV_Tc_list` and include
-all planets in the same model:
+For a multi-planet TTV fit, give each planet its own transit-time file and
+include both planet names in the model's `planets` list.
 
 ```yaml
-lc_model:
-  model: batman_transit_ttv_tclist
-  planets: [b, c]
-  limb_darkening: ld_quadratic
-  use_shared_ttv: True
+common:
+  planets:
+    b:
+      TTV_Tc_list: twoplanets_transits/WASP47_simulated_planetb_tclist.dat
+    c:
+      TTV_Tc_list: twoplanets_transits/WASP47_simulated_planetc_tclist.dat
+
+models:
+  lc_model:
+    model: batman_transit_ttv_tclist
+    planets: [b, c]
+    use_shared_ttv: True
 ```
 
 | Example configuration | Batman | PyTransit |
