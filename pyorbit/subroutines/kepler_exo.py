@@ -361,22 +361,33 @@ def kepler_get_planet_mass(period, rv_semiamplitude, ecc, mass_star, approximati
     :param ecc: orbital eccentricity of the planet
     :param mass_star: mass of the primary star (in Solar mass units)
     :param approximation_limit: threshold in Earth mass units to switch between the approximate and the more accurate method (default is 30 Earth masses)
-    :return: mass of the planet (in Solar mass units)
+    :return: Planet mass in Solar mass units as an array with the broadcast shape of the inputs.
+             Scalar inputs return a one-element array.
     """
 
-    n = np.size(rv_semiamplitude)
-    if n == 1:
-        M_approx = min(get_approximate_mass(period, rv_semiamplitude, ecc, mass_star), 2*constants.Msear)
-        return fsolve(f_get_mass, M_approx, args=(mass_star, period, ecc, rv_semiamplitude))
-
+    period, rv_semiamplitude, ecc, mass_star = np.broadcast_arrays(
+        period, rv_semiamplitude, ecc, mass_star,
+    )
     M_approx = get_approximate_mass(period, rv_semiamplitude, ecc, mass_star)
 
-    if np.average(M_approx) > approximation_limit/constants.Msear:
+    if M_approx.size == 1:
+        M_init = min(M_approx.item(), 2 * constants.Msear)
+        return fsolve(
+            f_get_mass,
+            M_init,
+            args=(mass_star.item(), period.item(), ecc.item(), rv_semiamplitude.item()),
+        ).reshape(period.shape or (1,))
+
+    M_init = np.average(M_approx)
+    if M_init > approximation_limit/constants.Msear:
         if verbose:
             print('Computing exact mass of the planet (mean of approximate mass distribution larger than {0:3.1f} Me)'.format(approximation_limit))
-        M_init = np.average(M_approx)
-        for i in range(0, n):
-            M_approx[i] = fsolve(f_get_mass, np.average(M_init), args=(mass_star[i], period[i], ecc[i], rv_semiamplitude[i]))
+        for index in np.ndindex(M_approx.shape):
+            M_approx[index] = fsolve(
+                f_get_mass,
+                M_init,
+                args=(mass_star[index], period[index], ecc[index], rv_semiamplitude[index]),
+            ).item()
     else:
         if verbose:
             print('Computing planetary mass under the approximation M_planet << M_star (threshold at {0:3.1f} Me)'.format(approximation_limit))
