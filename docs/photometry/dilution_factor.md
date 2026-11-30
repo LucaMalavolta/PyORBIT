@@ -69,7 +69,7 @@ inputs:
   ...
   LCdata_ASIAGO:
     file:  datasets/ASIAGO_PyORBIT.dat
-    kind: Phot
+    kind: photometry
     models:
       - lc_model_asiago
       - normalization_factor
@@ -103,7 +103,7 @@ inputs:
   ...
   LCdata_CROW1:
     file:  datasets/CROW1_PyORBIT.dat
-    kind: Phot
+    kind: photometry
     models:
       - lc_model_crow
       - celerite2_matern32_crow
@@ -111,7 +111,7 @@ inputs:
       - dilution_factor_CROW
   LCdata_CROW2:
     file:  datasets/CROW2_PyORBIT.dat
-    kind: Phot
+    kind: photometry
     models:
       - lc_model_crow
       - celerite2_matern32_crow
@@ -119,7 +119,7 @@ inputs:
       - dilution_factor_CROW
   LCdata_CROW3:
     file:  datasets/CROW3_PyORBIT.dat
-    kind: Phot
+    kind: photometry
     models:
       - lc_model_crow
       - celerite2_matern32_crow

@@ -61,7 +61,7 @@ The replacement flags are mutually exclusive because the model has only one scal
 inputs:
   RVdata:
     file: datasets/RV_PyORBIT.dat
-    kind: RV
+    kind: radial_velocity
     models:
       - gp_multidimensional_matern32
   BISdata:

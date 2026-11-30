@@ -102,7 +102,7 @@ inputs:
   LC_ground:
     file: datasets/lightcurve.dat
     ancillary: datasets/lightcurve_ancillary.dat
-    kind: Phot
+    kind: photometry
     models:
       - transit_model
       - ground_detrending

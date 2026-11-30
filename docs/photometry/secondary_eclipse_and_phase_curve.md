@@ -88,10 +88,10 @@ phasecurve_model:
   nightside_emission: True
   phase_offset: True
 
-input:
+inputs:
   LCdata:
     file: full_orbit_lightcurve.dat
-    kind: Phot
+    kind: photometry
     models:
       - phasecurve_model
 ```

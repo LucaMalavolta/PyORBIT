@@ -88,9 +88,9 @@ Model-wide keywords, with the default value in boldface.
 inputs:
   RVdata:
     file: datasets/star_RV_PyORBIT.dat
-    kind: RV
+    kind: radial_velocity
     models:
-      - radial_velocities
+      - rv_planets
       - gp_qp_derivative
 common:
   activity:

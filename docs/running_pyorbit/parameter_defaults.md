@@ -206,9 +206,9 @@ Let's take the case when a dataset is using two flags for jitter and two flags f
 inputs:
   RVdata:
     file: datasets/K2-141_RV_PyORBIT.dat
-    kind: RV
+    kind: radial_velocity
     models:
-      - radial_velocities
+      - rv_planets
       - tinygp_quasiperiodic
     boundaries:
       jitter_0: [ 0.00,   10.0]

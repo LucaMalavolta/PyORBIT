@@ -68,7 +68,7 @@ Model-wide keywords, with the default value in boldface.
 inputs:
   LC_K2:
     file: datasets/K2_lightcurve_PyORBIT.dat
-    kind: Phot
+    kind: photometry
     models:
       - spleaf_esp
 common:

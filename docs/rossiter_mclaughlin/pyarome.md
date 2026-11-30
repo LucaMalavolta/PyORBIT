@@ -46,9 +46,9 @@ Model-wide keywords, with the default value in boldface.
 inputs:
   RV_transit:
     file: datasets/RV_transit.dat
-    kind: RV
+    kind: radial_velocity
     models:
-      - radial_velocities
+      - rv_planets
       - rm_pyarome
 
 common:
@@ -75,7 +75,7 @@ common:
       measured_ccf_width: 5.0
 
 models:
-  radial_velocities:
+  rv_planets:
     planets: [b]
   rm_pyarome:
     model: rossitermclaughlin_pyarome

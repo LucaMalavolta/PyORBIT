@@ -124,7 +124,7 @@ inputs:
   RMR_dataset:
     dataset_2d: True
     file: ccf_rmr_improved.pkl
-    kind: RV
+    kind: radial_velocity
     models: [rossitermclaughlin_revolutions]
 
 models:

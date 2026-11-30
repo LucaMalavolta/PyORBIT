@@ -120,16 +120,16 @@ one transit event.  This is the most explicit layout: every dataset gets its own
 dataset-level `Tc`.
 
 ```yaml
-input:
+inputs:
   LCdata_transit00:
     file: individual_transits/lc_transit00.dat
-    kind: Phot
+    kind: photometry
     models:
       - lc_model
 
   LCdata_transit01:
     file: individual_transits/lc_transit01.dat
-    kind: Phot
+    kind: photometry
     models:
       - lc_model
 
@@ -159,10 +159,10 @@ Each non-negative subset value identifies a fitted transit time.  For example,
 subset `0` maps to `Tc_0`, subset `1` maps to `Tc_1`, and so on.
 
 ```yaml
-input:
+inputs:
   LCdata_inst0:
     file: subset_transits/lc_inst0.dat
-    kind: Phot
+    kind: photometry
     models:
       - lc_model_inst0
 

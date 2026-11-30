@@ -100,7 +100,7 @@ Rotation-only model:
 inputs:
   LCdata:
     file: datasets/lightcurve_PyORBIT.dat
-    kind: Phot
+    kind: photometry
     models:
       - celerite2_rotation
 common:

@@ -68,9 +68,9 @@ reference dataset:
 inputs:
   RV_data:
     file: datasets/RV.dat
-    kind: RV
+    kind: radial_velocity
     models:
-      - radial_velocities
+      - rv_planets
       - activity_dependent_jitter
   activity_index:
     file: datasets/activity_index.dat
@@ -78,8 +78,8 @@ inputs:
     models: []
 
 models:
-  radial_velocities:
-    model: radial_velocities
+  rv_planets:
+    model: rv_planets
     planets: [b]
   activity_dependent_jitter:
     model: local_correlated_jitter

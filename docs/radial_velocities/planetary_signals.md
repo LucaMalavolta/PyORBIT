@@ -7,7 +7,7 @@ The effect of each planet on the radial velocity of the host star are modelled a
 
 ## Model definition and requirements
 
-- model name: ``radial_velocities``
+- model name: ``rv_planets``
 - required common objects : ``planets`` , ``star``
 
 ## Model parameters
@@ -45,7 +45,7 @@ Minimal configuration for a model
 
 ```yaml
 models:
-  radial_velocities:
+  rv_planets:
     planets:
      - b
 ```

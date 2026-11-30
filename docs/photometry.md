@@ -15,6 +15,7 @@ brightness modulation over the orbit.
 ```{toctree}
 :maxdepth: 1
 photometry/transit_light_curve_models.md
+models/abstract_transit.md
 photometry/transit_models_for_ttv_measurements.md
 photometry/secondary_eclipse_and_phase_curve.md
 photometry/normalization_factor.md

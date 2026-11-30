@@ -102,9 +102,9 @@ inputs:
   RV_data:
     file: dataset_dat.dat
     ancillary: dataset_anc.dat
-    kind: RV
+    kind: radial_velocity
     models:
-      - radial_velocities
+      - rv_planets
       - local_correlation
 common:
   planets:
@@ -119,7 +119,7 @@ common:
         radius: ['Gaussian', 1.00, 0.02]
         mass: ['Gaussian', 1.00, 0.02]
 models:
-  radial_velocities:
+  rv_planets:
     planets:
       - b
   local_correlation:
@@ -159,9 +159,9 @@ In this case, it is not necessary to include the `ancillary` keyword anymore, bu
 inputs:
   RV_data:
     file: dataset_dat1.dat
-    kind: RV
+    kind: radial_velocity
     models:
-      - radial_velocities
+      - rv_planets
       - local_correlation
 common:
   planets:
@@ -176,7 +176,7 @@ common:
         radius: ['Gaussian', 1.00, 0.02]
         mass: ['Gaussian', 1.00, 0.02]
 models:
-  radial_velocities:
+  rv_planets:
     planets:
       - b
   local_correlation:

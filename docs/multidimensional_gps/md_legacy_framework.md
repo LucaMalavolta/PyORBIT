@@ -79,7 +79,7 @@ Original fixed framework:
 inputs:
   RVdata:
     file: datasets/RV_PyORBIT.dat
-    kind: RV
+    kind: radial_velocity
     models:
       - gp_framework
   Sdata:

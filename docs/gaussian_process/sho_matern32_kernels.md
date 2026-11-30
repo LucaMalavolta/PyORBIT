@@ -21,7 +21,7 @@ This kernel has been introduced by [Foreman-Mackey et al. 2017](https://ui.adsab
 
 
 ```{math}
-:label: quasiperiodic_squaredexponential_pyorbit
+:label: sho_power_spectral_density
 
         S(\omega) = \sqrt{\frac{2}{\pi}} \frac{S_0\,\omega_0^4}
         {(\omega^2-{\omega_0}^2)^2 + {\omega_0}^2\,\omega^2/Q^2}

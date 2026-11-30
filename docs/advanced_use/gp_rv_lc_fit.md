@@ -22,7 +22,7 @@ We want to model stellar activity in photometry simultaneously with the spectros
 
 For the photometric data, we also include the transit model for the two planets, and a normalization factor, independent for each dataset (if you have more than one light curve). Check the [](#lightcurve_fit) section in [](#quickstart) for additional information.
 
-For the spectroscopic data, we only have to include the `radial_velocities` model due to the planets in the radial velocity dataset.
+For the spectroscopic data, we only have to include the `rv_planets` model due to the planets in the radial velocity dataset.
 
 The input section takes this form:
 
@@ -31,16 +31,16 @@ The input section takes this form:
 inputs:
   LC_K2_c12:
     file: datasets/K2-141_K2_KSFF_PyORBIT.dat
-    kind: Phot
+    kind: photometry
     models:
       - spleaf_esp
       - lc_model
       - normalization_factor
   RVdata:
     file: datasets/K2-141_RV_PyORBIT.dat
-    kind: RV
+    kind: radial_velocity
     models:
-      - radial_velocities
+      - rv_planets
       - gp_multidimensional
   BISdata:
     file: datasets/K2-141_BIS_PyORBIT.dat
@@ -115,18 +115,18 @@ You may notice that both `spleaf_esp` and `gp_multidimensional` are recalling th
 ```{code-block} yaml
 :lineno-start: 67
 models:
-  radial_velocities:
+  rv_planets:
     planets:
       - b
       - c
   lc_model:
-    kind: pytransit_transit
+    model: pytransit_transit
     limb_darkening: limb_darkening
     planets:
       - b
       - c
   normalization_factor:
-    kind: local_normalization_factor
+    model: local_normalization_factor
     boundaries:
       n_factor: [0.9, 1.1]
   spleaf_esp:

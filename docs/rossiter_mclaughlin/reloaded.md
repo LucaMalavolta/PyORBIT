@@ -58,7 +58,7 @@ inputs:
   local_RV:
     file: datasets/local_surface_velocities.dat
     ancillary: datasets/local_surface_velocities_ancillary.dat
-    kind: RV
+    kind: radial_velocity
     models: [rm_reloaded]
 
 models:

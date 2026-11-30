@@ -39,7 +39,7 @@ In this example, the full configuration file to fit a TESS light curve is report
 inputs:
   LCdata_TESS:
     file: ./HD189733_TESS_PyORBIT.dat
-    kind: Phot
+    kind: photometry
     models:
       - lc_model
 common:
@@ -124,27 +124,27 @@ In this example, we will add four light curves in Ic(Cousins) band from [Bakos e
 inputs:
   LCdata_TESS:
     file: HD189733_TESS_PyORBIT.dat
-    kind: Phot
+    kind: photometry
     models:
       - lc_model_TESS
   LCdata_Bakos2006_LC06:
     file: Bakos2006_LC06_PyORBIT.dat
-    kind: Phot
+    kind: photometry
     models:
       - lc_model_Ic_Cousins
   LCdata_Bakos2006_LC07:
     file: Bakos2006_LC07_PyORBIT.dat
-    kind: Phot
+    kind: photometry
     models:
       - lc_model_Ic_Cousins
   LCdata_Bakos2006_LC08:
     file: /Bakos2006_LC08_PyORBIT.dat
-    kind: Phot
+    kind: photometry
     models:
       - lc_model_Ic_Cousins
   LCdata_Bakos2006_LC09:
     file: Bakos2006_LC09_PyORBIT.dat
-    kind: Phot
+    kind: photometry
     models:
       - lc_model_Ic_Cousins
 common:
@@ -179,7 +179,7 @@ models:
     planets:
       - b
   lc_model_Ic_Cousins:
-    kind: batman_transit
+    model: batman_transit
     limb_darkening: limb_darkening_Ic_Cousins
     planets:
       - b

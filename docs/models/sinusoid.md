@@ -43,11 +43,11 @@ There are no model-wide keywords. Use the `model` field to choose whether all pa
 inputs:
   RV_HARPS:
     file: datasets/HARPS.dat
-    kind: RV
+    kind: radial_velocity
     models: [stellar_sine]
   RV_HARPSN:
     file: datasets/HARPSN.dat
-    kind: RV
+    kind: radial_velocity
     models: [stellar_sine]
 
 models:

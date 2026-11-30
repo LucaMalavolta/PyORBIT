@@ -75,7 +75,7 @@ inputs:
   RVrevolutions_HARPS_G2:
     dataset_2d: True
     file: ccf_rmr_HARPS_G2_prefit_improved.pkl
-    kind: RV
+    kind: radial_velocity
     models:
       - rossitermclaughlin_revolutions
 

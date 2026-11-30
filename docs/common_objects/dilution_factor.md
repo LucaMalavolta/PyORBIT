@@ -74,7 +74,7 @@ object in their `models` list:
 inputs:
   LCdata_ASIAGO:
     file: datasets/ASIAGO_PyORBIT.dat
-    kind: Phot
+    kind: photometry
     models:
       - lc_model_asiago
       - normalization_factor

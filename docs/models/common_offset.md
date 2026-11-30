@@ -41,15 +41,15 @@ In the following example, two RV datasets share the same offset parameter even i
 inputs:
   RV_HARPS_s01:
     file: datasets/HARPS_s01_PyORBIT.dat
-    kind: RV
+    kind: radial_velocity
     models:
-      - radial_velocities
+      - rv_planets
       - common_offset_RV
   RV_HARPS_s02:
     file: datasets/HARPS_s02_PyORBIT.dat
-    kind: RV
+    kind: radial_velocity
     models:
-      - radial_velocities
+      - rv_planets
       - common_offset_RV
 common:
   planets:
@@ -63,7 +63,7 @@ common:
   common_offset_RV:
     model: common_offset
 models:
-  radial_velocities:
+  rv_planets:
     planets:
       - b
 ```

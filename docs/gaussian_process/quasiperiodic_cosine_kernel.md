@@ -73,7 +73,7 @@ A minimal direct-implementation configuration uses the shared `activity` object 
 inputs:
   RVdata:
     file: datasets/RV_PyORBIT.dat
-    kind: RV
+    kind: radial_velocity
     models: [gp_qp_cosine]
 
 common:

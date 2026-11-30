@@ -100,7 +100,7 @@ inputs:
   RV_transit:
     file: datasets/RV_transit.dat
     ancillary: datasets/RV_transit_ancillary.dat
-    kind: RV
+    kind: radial_velocity
     models: [rm_classic]
 
 common:

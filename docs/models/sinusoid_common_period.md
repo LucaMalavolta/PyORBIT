@@ -34,7 +34,7 @@ There are no model-wide keywords. Set parameter boundaries and priors in the mod
 inputs:
   RV_HARPS:
     file: datasets/HARPS.dat
-    kind: RV
+    kind: radial_velocity
     models: [activity_cycle]
   BIS_HARPS:
     file: datasets/HARPS_BIS.dat

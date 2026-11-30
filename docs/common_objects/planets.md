@@ -29,7 +29,7 @@ common:
     b:
       orbit: circular
 models:
-  radial_velocities:
+  rv_planets:
     planets: [b]
 ```
 

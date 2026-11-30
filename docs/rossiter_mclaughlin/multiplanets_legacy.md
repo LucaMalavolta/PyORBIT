@@ -50,8 +50,8 @@ Model-wide keywords, with the default value in boldface.
 
 ```yaml
 models:
-  radial_velocities:
-    model: radial_velocities
+  rv_planets:
+    model: rv_planets
     planets: [b, c]
   rm_multiple:
     model: rossitermclaughlin_multiplanets_legacy

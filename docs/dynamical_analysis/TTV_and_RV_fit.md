@@ -86,14 +86,14 @@ The TOI-1130 configuration uses two transit-time datasets and two RV datasets.
       models: ttv_c
     HARPS_RVdata:
       file: ../dataset_pyorbit/korth23_harps_rvs.dat
-      kind: RV
+      kind: radial_velocity
       models:
-        - radial_velocities
+        - rv_planets
     PFS_RVdata:
       file: ../dataset_pyorbit/korth23_pfs_rvs.dat
-      kind: RV
+      kind: radial_velocity
       models:
-        - radial_velocities
+        - rv_planets
 ```
 
 In the example below, planet $b$ acts as the reference planet. For planet $c$, we constrained $\Omega$ to avoid retrograde orbits.

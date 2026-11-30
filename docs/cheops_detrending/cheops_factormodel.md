@@ -53,7 +53,7 @@ inputs:
   CHEOPS_visit:
     file: datasets/CHEOPS_visit.dat
     ancillary: datasets/CHEOPS_visit_ancillary.dat
-    kind: Phot
+    kind: photometry
     models:
       - transit_model
       - cheops_factor

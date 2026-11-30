@@ -2,7 +2,7 @@
 
 # Adding a dataset
 
-Datasets are grouped under the input section:
+Datasets are grouped under the `inputs` section:
 
 ```{code-block} yaml
    :linenos:
@@ -10,7 +10,7 @@ Datasets are grouped under the input section:
    inputs:
      RVdata:
        file: K2-141_dataset/K2-141_RV_HARPN.dat
-       kind: RV
+       kind: radial_velocity
        models:
          - rv_model
          - gp_regression
@@ -25,8 +25,8 @@ Datasets are grouped under the input section:
 
 The following datasets are recognized by the code. In the majority of the cases, the way the dataset is treated depends on the specified models. A list of aliases is defined to circumvent the most common typos (and to avoid checking the documentation every time...).
 
-- ``RV``: radial velocities. Aliases: ``RV``, ``RVs``, ``rv``, ``rvs``.
-- ``Phot``: photometry. Aliases: ``P``, ``Ph``, ``p``, ``ph``, ``PHOT``, ``Phot``, ``phot``, ``Photometry``, ``photometry``.
+- ``radial_velocity``: radial velocities. Aliases: ``RV``, ``RVs``, ``rv``, ``rvs``.
+- ``photometry``: photometry. Aliases: ``P``, ``Ph``, ``p``, ``ph``, ``PHOT``, ``Phot``, ``phot``, ``Photometry``.
 - ``Tcent``: central times of transits. Aliases: ``Tcent``, ``TCent``, ``Tc``, ``TC``, ``T0``, ``TT``.
 - ``FWHM``: Full Width Half Maximum of the Cross-Correlation Function (CCF). Aliases: ``FWHM``, ``fwhm``.
 - ``BIS``: Bisector Inverse Span of the CCF. Aliases: ``BIS``, ``bis``.

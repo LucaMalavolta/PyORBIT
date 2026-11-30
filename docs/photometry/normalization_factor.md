@@ -54,7 +54,7 @@ between 0.8 and 1.2:
 inputs:
   LCdata_ASIAGO:
     file: datasets/ASIAGO_PyORBIT.dat
-    kind: Phot
+    kind: photometry
     models:
       - lc_model_asiago
       - normalization_factor
@@ -91,7 +91,7 @@ factor only to rows carrying the corresponding subset flag:
 inputs:
   LC_visits:
     file: datasets/LC_visits.dat
-    kind: Phot
+    kind: photometry
     models:
       - transit_model
       - visit_normalization

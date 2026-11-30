@@ -153,12 +153,12 @@ datasets:
 inputs:
   RV_HARPS:
     file: datasets/HARPS.dat
-    kind: RV
+    kind: radial_velocity
     models:
       - long_term_trend
   RV_HARPSN:
     file: datasets/HARPSN.dat
-    kind: RV
+    kind: radial_velocity
     models:
       - long_term_trend
 

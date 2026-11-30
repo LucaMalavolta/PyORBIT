@@ -84,7 +84,7 @@ Model-wide keywords, with the default value in boldface.
 inputs:
   LCdata:
     file: datasets/lightcurve_PyORBIT.dat
-    kind: Phot
+    kind: photometry
     models:
       - gp_qp_cycle
 common:

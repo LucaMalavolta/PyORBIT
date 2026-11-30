@@ -32,7 +32,7 @@ Let's look at this example where we have included a transiting planet in a circu
            K: [0.01, 100.0]
            e: [0.00, 0.95]
      stellar_activity:
-       kind: activity
+       model: activity
        boundaries:
          Prot: [5.00, 16.00]
          Pdec: [10.0, 2000.00]
@@ -50,7 +50,7 @@ Let's look at this example where we have included a transiting planet in a circu
 ```
 
 
-Quite a lot to process, right? Let's start with the main sections. ``planets`` and ``star`` are kind of special because the section names are also the reference name of the objects, i.e., these names are hard-coded and if you try to put planet or star parameters in sections with different names you will break everything. The reason is that ``planets``  and ``star`` are actually containers for the true objects, which are ``b``, ``c`` (see the relative documentation for more details). ``stellar_activity`` instead is a label for the object with reference names ``activity``, e.g., if you want to know more you have to look for the object named ``activity`` in the documentation and for the file ``activity.py`` in the source code. Note that if you are including just a single object of a kind, you can use its reference name as a label and omit the ``type`` keyword, as in the actual example file in the repository.
+Quite a lot to process, right? Let's start with the main sections. ``planets`` and ``star`` are kind of special because the section names are also the reference name of the objects, i.e., these names are hard-coded and if you try to put planet or star parameters in sections with different names you will break everything. The reason is that ``planets``  and ``star`` are actually containers for the true objects, which are ``b``, ``c`` (see the relative documentation for more details). ``stellar_activity`` instead is a label for the object with reference names ``activity``, e.g., if you want to know more you have to look for the object named ``activity`` in the documentation and for the file ``activity.py`` in the source code. Note that if you are including just a single object of a kind, you can use its reference name as a label and omit the ``model`` keyword, as in the actual example file in the repository.
 
 ```{code-block} yaml
    :linenos:
@@ -93,22 +93,22 @@ In this section of the configuration file, called ``models``, we specify the pro
 
    models:
      rv_model:
-       kind: radial_velocities
+       model: rv_planets
        planets:
          - b
          - c
      gp_regression:
-       kind: gp_quasiperiodic
+       model: gp_quasiperiodic
        common: stellar_activity
        RVdata:
          boundaries:
            Hamp: [0.01, 100.00]
 
-In this example, our complete model comprises a ``radial_velocities`` model to model the orbital motion of the star due to the presence of planets ``b`` and ``c``, and a ``gp_quasiperiodic`` to model the stellar activity with Gaussian process regression and a quasi-periodic kernel. Note that ``rv_model`` and ``gp_regression`` are the labels assigned to the two models, and they are the string that has to be referenced in the ``models`` section under each ``dataset``.
+In this example, our complete model comprises a ``rv_planets`` model to model the orbital motion of the star due to the presence of planets ``b`` and ``c``, and a ``gp_quasiperiodic`` to model the stellar activity with Gaussian process regression and a quasi-periodic kernel. Note that ``rv_model`` and ``gp_regression`` are the labels assigned to the two models, and they are the string that has to be referenced in the ``models`` section under each ``dataset``.
 
 There are two main sections:
 
-- ``kind``: the model you want to employ, e.g., how the physical parameters are converted into theoretical predictions for the observations.
+- ``model``: the model you want to employ, e.g., how the physical parameters are converted into theoretical predictions for the observations.
 - ``common``: the list of labels referring to the common objects you want to be used in the model. For RVs and TTVs the keyword ``planet`` can be used as well.
 
 In the following sections, e.g. ``RVdata`` in this example, the properties of parameters that depend specifically on the dataset are listed. The properties are ``boundaries``, ``priors``, ``spaces``, and ``fixed``, similarly as in :ref:`common-label`. Here for example we are specifying the boundaries of the amplitude of the covariance matrix in the GP regression when applied to the radial velocity data.

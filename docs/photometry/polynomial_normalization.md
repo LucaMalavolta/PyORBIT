@@ -102,7 +102,7 @@ section; retain the example's planet, star, limb-darkening and solver settings:
 inputs:
   LCdata_TESS:
     file: HD189733_TESS_PyORBIT.dat
-    kind: Phot
+    kind: photometry
     models:
       - lc_model
       - polynomial_normalization
@@ -142,13 +142,13 @@ definition while retaining the example's transit, GP, planet and RV settings:
 inputs:
   LCdata_ASIAGO:
     file: datasets/ASIAGO_PyORBIT.dat
-    kind: Phot
+    kind: photometry
     models:
       - lc_model_asiago
       - polynomial_normalization
   LCdata_CROW1:
     file: datasets/CROW1_PyORBIT.dat
-    kind: Phot
+    kind: photometry
     models:
       - lc_model_crow
       - celerite2_matern32_crow

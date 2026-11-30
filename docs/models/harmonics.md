@@ -132,9 +132,9 @@ the common object, while the amplitudes remain local to `RVdata`.
 inputs:
   RVdata:
     file: WASP84_RVs.dat
-    kind: RV
+    kind: radial_velocity
     models:
-      - radial_velocities
+      - rv_planets
       - activity_harmonics
 
 common:

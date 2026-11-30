@@ -111,10 +111,10 @@ lc_model:
 The dataset using the model can then be declared in the usual way:
 
 ```yaml
-input:
+inputs:
   LCdata:
     file: lightcurve.dat
-    kind: Phot
+    kind: photometry
     models:
       - lc_model
 ```

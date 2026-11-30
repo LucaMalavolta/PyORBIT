@@ -40,6 +40,8 @@ Differently from `pyorbit_run`, all the files in the `configuration_file/sampler
  ```
 
 
+(samplers)=
+
 ## Samplers
 
 `PyORBIT` supports both Markov Chain Monte Carlo (MCMC) and Nested Sampling (NS). 

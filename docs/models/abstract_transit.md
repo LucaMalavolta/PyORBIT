@@ -42,7 +42,7 @@ Exposure time of each data point in the lightcurve, expressed in seconds. The ke
 ```yaml
 models:
   lc_model:
-    kind: batman_transit
+    model: batman_transit
     planets: b
     supersample_factor: 1
     exposure_time: 120.00
