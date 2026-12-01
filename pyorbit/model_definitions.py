@@ -205,13 +205,8 @@ from pyorbit.models.spleaf_sho import SPLEAF_SHO
 from pyorbit.models.rossitermclaughlin_pyarome import RossiterMcLaughlin_Pyarome
 from pyorbit.models.rossitermclaughlin_legacy import RossiterMcLaughlin_Legacy
 from pyorbit.models.rossitermclaughlin_reloaded import RossiterMcLaughlin_Reloaded
-from pyorbit.models.rossitermclaughlin_reloaded_faster import (
-    RossiterMcLaughlin_Reloaded_Faster,
-)
+
 from pyorbit.models.rossitermclaughlin_revolutions import RossiterMcLaughlin_Revolutions
-from pyorbit.models.rossitermclaughlin_revolutions_faster import (
-    RossiterMcLaughlin_Revolutions_Faster,
-)
 
 from pyorbit.models.rossitermclaughlin_bodycentricgrids_models import (
     RossiterMcLaughlin_Classic,
@@ -383,7 +378,6 @@ define_type_to_class: dict[str, type[Any] | dict[str, type[Any]]] = {
     "rossitermclaughlin_arome": RossiterMcLaughlin_Pyarome,
     "rossitermclaughlin_legacy": RossiterMcLaughlin_Legacy,
     "rossitermclaughlin_reloaded": RossiterMcLaughlin_Reloaded,
-    "rossitermclaughlin_reloaded_faster": RossiterMcLaughlin_Reloaded_Faster,
     "rossitermclaughlin_revolutions": RossiterMcLaughlin_Revolutions,
     "rossitermclaughlin_multiplanets_legacy": RossiterMcLaughlin_MultiPlanets_Legacy,
     #NEW RML
@@ -611,9 +605,7 @@ GPU_REDIRECT = {
     RossiterMcLaughlin_Pyarome: "no GPU backend in this fork; run with gpu: false",
     RossiterMcLaughlin_Legacy: "no GPU backend in this fork; run with gpu: false",
     RossiterMcLaughlin_Reloaded: "no GPU backend in this fork; run with gpu: false",
-    RossiterMcLaughlin_Reloaded_Faster: "no GPU backend in this fork; run with gpu: false",
     RossiterMcLaughlin_Revolutions: "no GPU backend in this fork; run with gpu: false",
-    RossiterMcLaughlin_Revolutions_Faster: "no GPU backend in this fork; run with gpu: false",
     RossiterMcLaughlin_MultiPlanets_Legacy: "no GPU backend in this fork; run with gpu: false",
     RossiterMcLaughlin_Classic: "no GPU backend in this fork; run with gpu: false",
     RossiterMcLaughlin_Classic_MultiPlanets: "no GPU backend in this fork; run with gpu: false",

@@ -32,6 +32,5 @@ The placeholder exposes no model-specific keywords. The dataset keyword
 
 ## Examples
 
-The [improved RM Revolutions example](https://github.com/LucaMalavolta/RM_revolutions_example/blob/main/revolutions_RM/example02_improved_TESSonly_RevolutionRML.yaml)
-shows how to load the normalized CCF dataset with the implemented
-single-planet model. See also the [expanded dataset writer](revolutions_preparation.md#5-write-the-expanded-dataset).
+The [HD 189733 RM Revolutions examples](revolutions.md#examples) show how
+to select the normalized CCF dataset for the improved single-planet model. See also the [expanded dataset writer](revolutions_preparation.md#5-write-the-expanded-dataset).

@@ -13,8 +13,9 @@ matrices with one row per exposure and one column per velocity bin.
 ## Model definition and requirements
 
 - model name: `rossitermclaughlin_revolutions`
-- requires `batman-package`, a limb-darkening object, planet and stellar
-  parameters, and an expanded two-dimensional PyORBIT dataset. See
+- requires a limb-darkening object, planet and stellar parameters, and an
+  expanded two-dimensional PyORBIT dataset. The improved model also requires
+  `batman-package`. See
   [Preparing an RM Revolutions dataset](revolutions_preparation.md) for the
   required pickle structure.
 
@@ -55,38 +56,80 @@ The improved approach needs only approximate transit limits to identify the
 out-of-transit spectra during dataset preparation. Use the `_original.pkl`
 dataset when `use_improved_model: False` selects the residual-CCF formulation.
 
+**use_stellar_grid**
+* accepted values: boolean | **`false`**
+* `false` selects the grid centered on the planet. `true` selects the fixed
+  stellar grid, which evaluates the stellar surface once and selects occulted
+  points at each sub-exposure.
+
 **planet_ngrid**
 * accepted values: integer | **`21`**
-* number of grid points used to sample the occulting planet; increasing it
-  raises the computational cost.
+* points per axis on the grid centered on the planet.
+
+**star_ngrid**
+* accepted values: integer | **`51`**
+* points per axis on the fixed stellar grid. A small or grazing planet may
+  require a finer stellar grid.
 
 **time_step**
-* accepted values: number in seconds | **`149`**
-* integration step for finite exposures; decreasing it raises the
-  computational cost.
+* accepted values: number in seconds | **`149`** for the planetary grid,
+  **`100`** for the stellar grid.
+* sets the time sampling for each exposure. The stellar-surface calculation
+  and the improved model's transit light curve use the same sub-exposure times.
+
+When evaluating the model at explicitly supplied times, use `BJD - Tref`.
+The original observation times use their own exposure durations. New times
+use the mean duration and require a shared velocity axis and, in the improved
+model, a shared master CCF.
 
 ## Examples
 
-This excerpt is adapted from
-[`example02_improved_TESSonly_RevolutionRML.yaml`](https://github.com/LucaMalavolta/RM_revolutions_example/blob/main/revolutions_RM/example02_improved_TESSonly_RevolutionRML.yaml):
+The HD 189733 configurations fit the HARPS CCF time series alongside
+TESS photometry and orbital RVs.
+
+### Standard formulation
+
+The standard example fits local residual CCFs and explicitly selects
+`use_improved_model: False`.
+[HD 189733 standard RM Revolutions configuration](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/rossiter_mclaughlin/example05_HD189733_rossitermclaughlin_revolutions_standard.yaml)
 
 ```yaml
 inputs:
   RVrevolutions_HARPS_G2:
     dataset_2d: True
-    file: ccf_rmr_HARPS_G2_prefit_improved.pkl
-    kind: radial_velocity
+    file: ./datasets/ccf_rmr_HARPS_G2_prefit_original.pkl
+    kind: CCF
     models:
-      - rossitermclaughlin_revolutions
+      - rossiter_mclaughlin
 
 models:
-  rossitermclaughlin_revolutions:
+  rossiter_mclaughlin:
     model: rossitermclaughlin_revolutions
-    limb_darkening: limb_darkening_HARPSN
-    use_improved_model: True
-    planets: [b]
-    fixed:
-      rv_offset: [0.0, 0.0]
-    boundaries:
-      fwhm_q: [2.0, 10.0]
+    spectrograph: spectrograph_HARPS
+    limb_darkening: limb_darkening_HARPS
+    planets:
+      - b
+    use_improved_model: False
+    star_ngrid: 201
+    time_step: 49
 ```
+
+### Improved formulation
+
+The improved example fits normalized observed CCFs using the out-of-transit
+master stored in the same file. These are the input and model settings that
+differ from the standard configuration.
+[HD 189733 improved RM Revolutions configuration](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/rossiter_mclaughlin/example06_HD189733_rossitermclaughlin_revolutions_improved.yaml)
+
+```yaml
+inputs:
+  RVrevolutions_HARPS_G2:
+    file: ./datasets/ccf_rmr_HARPS_G2_prefit_improved.pkl
+
+models:
+  rossiter_mclaughlin:
+    use_improved_model: True
+```
+
+`star_ngrid: 201` applies when `use_stellar_grid: True`. The linked
+configurations use the default planet-centred grid.

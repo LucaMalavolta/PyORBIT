@@ -1,216 +1,163 @@
 from pyorbit.subroutines.common import np, OrderedSet
 import pyorbit.subroutines.constants as constants
-import pyorbit.subroutines.kepler_exo as kepler_exo
 from pyorbit.models.abstract_model import AbstractModel
-from pyorbit.models.abstract_transit import *
+from pyorbit.models.abstract_transit import AbstractTransit
+
 
 class RossiterMcLaughlin_Reloaded(AbstractModel, AbstractTransit):
     model_class = 'rossiter_mclaughlin'
+    use_stellar_grid = False
 
     def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)  # this calls all constructors up to AbstractModel
+        super().__init__(*args, **kwargs)
         super(AbstractModel, self).__init__(*args, **kwargs)
 
         self.unitary_model = False
+        self.list_pams_common = OrderedSet(['P', 'e', 'omega', 'lambda', 'R_Rs'])
+        self.star_grid = {}
+        self.planet_grid = {}
 
-        # Must be moved here because it will updated depending on the selected limb darkening
-        self.list_pams_common = OrderedSet([
-            'P',  # Period, log-uniform prior
-            'e',  # eccentricity, uniform prior
-            'omega',  # argument of pericenter (in radians)
-            'lambda', # Sky-projected angle between stellar rotation axis and normal of orbit plane [deg]
-            'R_Rs',  # planet radius (in units of stellar radii)
-            #'v_sini' # projected rotational velocity of the star
-        ])
-
-        self.star_grid = {}   # write an empty dictionary
-        self.planet_grid = {}   # write an empty dictionary
+    def __setstate__(self, state):
+        """Restore the grid selection from checkpoints saved before the option was renamed."""
+        if 'use_faster' in state:
+            state.setdefault('use_stellar_grid', state.pop('use_faster'))
+        self.__dict__.update(state)
 
     def initialize_model(self, mc, **kwargs):
-
         self._prepare_planet_parameters(mc, **kwargs)
         self._prepare_star_parameters(mc, **kwargs)
         self._prepare_limb_darkening_coefficients(mc, **kwargs)
 
+        self.use_stellar_grid = kwargs.get(
+            'use_stellar_grid', kwargs.get('use_faster', type(self).use_stellar_grid)
+        )
+        if self.use_stellar_grid:
+            self.star_grid = self._initialize_grid(
+                kwargs.get('star_ngrid', 51), kwargs.get('time_step', 145)
+            )
+            inside = self.star_grid['inside']
+            mu = np.zeros_like(self.star_grid['rc'])
+            mu[inside] = np.sqrt(1. - self.star_grid['rc'][inside] ** 2)
+            self.star_grid['mu'] = mu
+        else:
+            self.planet_grid = self._initialize_grid(
+                kwargs.get('planet_ngrid', 21), kwargs.get('time_step', 149)
+            )
 
-        #start filling the dictionary with relevant parameters
-        self.planet_grid['n_grid'] = kwargs.get('planet_ngrid', 21 )
-        self.planet_grid['half_grid'] = int((self.planet_grid['n_grid'] - 1) / 2)
-        self.planet_grid['time_step'] = kwargs.get('time_step', 149 ) # in seconds
+    @staticmethod
+    def _initialize_grid(n_grid, time_step):
+        if not np.isfinite(time_step) or time_step <= 0.:
+            raise ValueError('RM Reloaded time_step must be a positive number of seconds.')
+        xx = np.linspace(-1., 1., n_grid, dtype=np.double)
+        xc, yc = np.meshgrid(xx, xx, indexing='xy')
+        rc = np.sqrt(xc ** 2 + yc ** 2)
+        return {
+            'n_grid': n_grid,
+            'half_grid': int((n_grid - 1) / 2),
+            'time_step': time_step,
+            'xx': xx,
+            'xc': xc,
+            'yc': yc,
+            'rc': rc,
+            'inside': rc < 1.,
+            'outside': rc >= 1.,
+        }
 
-
-        """ Coordinates of the centers of each grid cell (add offset) """
-        self.planet_grid['xx'] = np.linspace(-1.000000, 1.000000, self.planet_grid['n_grid'], dtype=np.double)
-        self.planet_grid['xc'], self.planet_grid['yc'] = np.meshgrid(self.planet_grid['xx'], self.planet_grid['xx'], indexing='xy')
-        # check the Note section of the wiki page of meshgrid
-        # https://docs.scipy.org/doc/numpy/reference/generated/numpy.meshgrid.html
-
-        """ Distance of each grid cell from the center of the stellar disk """
-        self.planet_grid['rc'] = np.sqrt(self.planet_grid['xc'] ** 2 + self.planet_grid['yc'] ** 2)
-        # Must avoid negative numbers inside the square root
-        self.planet_grid['inside'] = self.planet_grid['rc'] < 1.000000
-        # Must avoid negative numbers inside the square root
-        self.planet_grid['outside'] = self.planet_grid['rc'] >= 1.000000
-
+    def _limb_darkening_uniform(self, ld_par, mu):
+        return np.ones_like(mu)
 
     def compute(self, parameter_values, dataset, x0_input=None):
-
-        #time_0 = time()
-        """
-        :param parameter_values:
-        :param dataset:
-        :param x0_input:
-        :return:
-        """
         self.update_parameter_values(parameter_values)
+        if any(np.isnan(value) for value in parameter_values.values()):
+            return 0.
 
-        for key, key_val in parameter_values.items():
-            if np.isnan(key_val):
-                return 0.
+        bjd, observed_times = self._observing_epochs(dataset, x0_input)
+        mean_vstar = np.zeros(bjd.size)
+        if not bjd.size:
+            return mean_vstar
 
+        grid = self.star_grid if self.use_stellar_grid else self.planet_grid
+        sample_times, sample_edges = self._exposure_samples(
+            bjd, dataset.ancillary['exptime'], grid['time_step'], observed_times=observed_times
+        )
+        positions = self._projected_positions(parameter_values, dataset.Tref, sample_times)
+        occulting_positions = self._occulting_positions(positions, sample_edges, parameter_values['R_Rs'])
         ld_par = self._limb_darkening_coefficients(parameter_values)
-
-        lambda_rad = parameter_values['lambda'] * constants.deg2rad
-        inclination_rad = parameter_values['i'] * constants.deg2rad
-        omega_rad = parameter_values['omega'] * constants.deg2rad
-
-        sin_lambda = np.sin(lambda_rad)
-        cos_lambda = np.cos(lambda_rad)
-
-        if self.use_differential_rotation:
-            beta = (np.pi / 2.) - parameter_values['i_star'] * constants.deg2rad
-            sin_beta = np.sin(beta)
-            cos_beta = np.cos(beta)
-
-
-        #print(parameter_values['v_sini'], parameter_values['veq_star']*np.sin(istar_rad))
-        """
-        if x0_input is None:
-            bjd_oversampling = self.code_options[dataset.name_ref]['bjd_oversampling']
-            n_vals = dataset.n
-        else:
-            n_vals = len(x0_input)
-            exp_array = np.linspace(-0.5, 0.5, self.code_options[dataset.name_ref]['sample_factor'])
-            bjd_oversampling = np.empty([n_vals, self.code_options[dataset.name_ref]['sample_factor']])
-            #TODO Temporary bugfix to be removed
-            try:
-                for n in range(0, n_vals):
-                    bjd_oversampling[n,:] = \
-                        x0_input[n] + exp_array * self.code_options[dataset.name_ref]['average_exptime']
-            except:
-                for n in range(0, n_vals):
-                    bjd_oversampling[n,:] = \
-                        x0_input[n] + exp_array * np.average(dataset.ancillary['exptime'] / constants.d2s)
-        """
-
-
-        if x0_input is None:
-            bjd = dataset.x0
-            exptime = dataset.ancillary['exptime']
-            n_vals = dataset.n
-
-        else:
-            bjd = x0_input
-            exptime = np.ones_like(bjd) * np.mean(dataset.ancillary['exptime'])
-            n_vals = len(bjd)
-
-
-        #eclipsed_flux = np.zeros_like(bjd)
-        mean_mu = np.zeros(n_vals)
-        mean_vstar =  np.zeros(n_vals)
-
         convective_c0 = self.retrieve_convective_c0(ld_par, parameter_values)
 
-        for i_obs, bjd_value in enumerate(bjd):
-
-            n_oversampling = int(exptime[i_obs] / self.planet_grid['time_step'])
-
-            """recomputing the oversampling steps to homogeneously cover the
-            full integration time """
-            if n_oversampling % 2 == 0:
-                n_oversampling += 1
-
-            half_time = exptime[i_obs] / 2 / 86400.
-
-            bjd_oversampling = np.linspace(bjd_value - half_time, bjd_value + half_time, n_oversampling, dtype=np.double)
-
-            vstarI_sum = 0.
-            I_sum = 0.
-            mu_sum = 0.
-
-            true_anomaly, orbital_distance_ratio = kepler_exo.kepler_compute_trueanomaly_orbitaldistance(
-                bjd_oversampling,
-                parameter_values['a_Rs'],
-                parameter_values['Tc']-dataset.Tref,
-                parameter_values['P'],
-                parameter_values['e'],
-                parameter_values['omega'],
-                parameter_values['Omega'])
-
-            """ planet position during its orbital motion, in unit of stellar radius
-            Following Murray & Correia 2011 https://arxiv.org/abs/1009.1738, with the argument of the ascending node set to zero.
-            1) the ascending node coincide with the X axis
-            2) the reference plane coincide with the plane of the sky
-            Note however that the X and Y axis in Cegla et al. 2016 have opposite direction wrt those in M&C
-            """
-
-            planet_position_xp = -orbital_distance_ratio * (np.cos(omega_rad + true_anomaly))
-            planet_position_yp = -orbital_distance_ratio * (np.sin(omega_rad + true_anomaly) * np.cos(inclination_rad))
-            planet_position_zp = orbital_distance_ratio * (np.sin(inclination_rad) * np.sin(omega_rad + true_anomaly))
-
-            # projected distance of the planet's center to the stellar center
-            planet_position_rp = np.sqrt(planet_position_xp**2  + planet_position_yp**2)
-
-            #print('xp', planet_position_xp)
-            #print('yp', planet_position_yp)
-            #print('rp', planet_position_rp)
-
-            if np.amax(planet_position_zp) < 0.:
-                continue
-
-            if np.amin(planet_position_rp) > 1.:
-                continue
-
-            for s_obs in range(0, n_oversampling):
-
-                xp = self.planet_grid['xc']*parameter_values['R_Rs'] + planet_position_xp[s_obs]
-                yp = self.planet_grid['yc']*parameter_values['R_Rs'] + planet_position_yp[s_obs]
-                r2 = xp**2 + yp**2
-                sel_inside = (r2 < 1.) & (self.planet_grid['inside'])
-                r2[~sel_inside] = 1.
-
-                mu_grid =  np.sqrt(1. - r2)
-                """ Determine the mu angle for each grid cell, as a function of radius. """
-
-                I_grid = self.compute_limb_darkening(ld_par, mu_grid)
-
-                x_ortho = xp * cos_lambda - yp * sin_lambda  # orthogonal distances from the spin-axis
-                y_ortho = xp * sin_lambda + yp * cos_lambda
-
-                r2_ortho = x_ortho ** 2 + y_ortho**2
-                r2_ortho[~sel_inside] = 1.
-                z_ortho = np.sqrt(1.-r2_ortho)
-
-                if self.use_differential_rotation:
-
-                    """ orthogonal distance from the stellar equator """
-                    ### Equation 7 in Cegla+2016
-                    yp_ortho = z_ortho * sin_beta + y_ortho * cos_beta
-
-                    """ stellar rotational velocity for a given position """
-                    # differential rotation is included considering a sun-like law
-                    rv = x_ortho * parameter_values['v_sini'] * (1. -parameter_values['alpha_rotation'] * yp_ortho ** 2)
-                    # Null velocity for points outside the stellar surface
-                else:
-                    rv = x_ortho * parameter_values['v_sini']
-
-                rv += convective_c0 + self.retrieve_convective_rv(mu_grid, parameter_values)
-
-                mu_sum += np.sum((mu_grid*I_grid)[sel_inside])
-                vstarI_sum += np.sum((rv*I_grid)[sel_inside])
-                I_sum += np.sum((I_grid)[sel_inside])
-
-            mean_mu[i_obs] = mu_sum/I_sum
-            mean_vstar[i_obs] = vstarI_sum/I_sum
-
+        if self.use_stellar_grid:
+            self._integrate_star_grid(parameter_values, ld_par, convective_c0, occulting_positions, mean_vstar)
+        else:
+            self._integrate_planet_grid(parameter_values, ld_par, convective_c0, occulting_positions, mean_vstar)
         return mean_vstar
+
+    def _integrate_planet_grid(self, parameter_values, ld_par, convective_c0, positions, mean_vstar):
+        grid = self.planet_grid
+        radius = parameter_values['R_Rs']
+        grid_x = grid['xc'][grid['inside']] * radius
+        grid_y = grid['yc'][grid['inside']] * radius
+        lambda_rad = parameter_values['lambda'] * constants.deg2rad
+        cos_lambda, sin_lambda = np.cos(lambda_rad), np.sin(lambda_rad)
+        if self.use_differential_rotation:
+            beta = (np.pi / 2.) - parameter_values['i_star'] * constants.deg2rad
+            sin_beta, cos_beta = np.sin(beta), np.cos(beta)
+
+        for i_obs, (xp, yp) in enumerate(positions):
+            intensity_sum = 0.
+            velocity_intensity_sum = 0.
+            for planet_x, planet_y in zip(xp, yp):
+                x = grid_x + planet_x
+                y = grid_y + planet_y
+                r2 = x ** 2 + y ** 2
+                inside = r2 < 1.
+                x, y = x[inside], y[inside]
+                mu = np.sqrt(1. - r2[inside])
+                intensity = self.compute_limb_darkening(ld_par, mu)
+
+                x_ortho = x * cos_lambda - y * sin_lambda
+                rv = x_ortho * parameter_values['v_sini']
+                if self.use_differential_rotation:
+                    y_ortho = x * sin_lambda + y * cos_lambda
+                    y_equator = mu * sin_beta + y_ortho * cos_beta
+                    rv *= 1. - parameter_values['alpha_rotation'] * y_equator ** 2
+
+                rv += convective_c0 + self.retrieve_convective_rv(mu, parameter_values)
+                velocity_intensity_sum += np.sum(rv * intensity)
+                intensity_sum += np.sum(intensity)
+
+            if intensity_sum > 0.:
+                mean_vstar[i_obs] = velocity_intensity_sum / intensity_sum
+
+    def _integrate_star_grid(self, parameter_values, ld_par, convective_c0, positions, mean_vstar):
+        grid = self.star_grid
+        inside = grid['inside']
+        grid_x = grid['xc'][inside]
+        grid_y = grid['yc'][inside]
+        radius_squared = parameter_values['R_Rs'] ** 2
+        mu = grid['mu'][inside]
+        intensity = self.compute_limb_darkening(ld_par, mu)
+
+        lambda_rad = parameter_values['lambda'] * constants.deg2rad
+        cos_lambda, sin_lambda = np.cos(lambda_rad), np.sin(lambda_rad)
+        x_ortho = grid_x * cos_lambda - grid_y * sin_lambda
+        rv = x_ortho * parameter_values['v_sini']
+        if self.use_differential_rotation:
+            beta = (np.pi / 2.) - parameter_values['i_star'] * constants.deg2rad
+            y_ortho = grid_x * sin_lambda + grid_y * cos_lambda
+            y_equator = mu * np.sin(beta) + y_ortho * np.cos(beta)
+            rv *= 1. - parameter_values['alpha_rotation'] * y_equator ** 2
+
+        rv += convective_c0 + self.retrieve_convective_rv(mu, parameter_values)
+        velocity_intensity = intensity * rv
+
+        for i_obs, (xp, yp) in enumerate(positions):
+            intensity_sum = 0.
+            velocity_intensity_sum = 0.
+            for planet_x, planet_y in zip(xp, yp):
+                distance_squared = (planet_x - grid_x) ** 2 + (planet_y - grid_y) ** 2
+                occulted = distance_squared <= radius_squared
+                intensity_sum += np.sum(intensity[occulted])
+                velocity_intensity_sum += np.sum(velocity_intensity[occulted])
+
+            if intensity_sum > 0.:
+                mean_vstar[i_obs] = velocity_intensity_sum / intensity_sum

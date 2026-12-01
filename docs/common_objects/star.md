@@ -48,6 +48,7 @@ common:
 | `natural_contrast` | Intrinsic stellar-line contrast | relative depth |
 | `natural_broadening` | Intrinsic stellar-line broadening | km/s |
 | `rv_center` | Stellar-line velocity centroid | km/s |
+| `rv_offset` | Stellar-line velocity offset | km/s |
 | `veq_star` | Equatorial stellar rotational velocity | km/s |
 | `alpha_rotation` | Differential-rotation coefficient | unitless |
 | `convective_c1` | First convective-polynomial coefficient | unitless |

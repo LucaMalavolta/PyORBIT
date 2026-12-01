@@ -7,7 +7,7 @@
 ```
 
 This page follows the workflow in
-[`prepare_datasets_for_RMR_HARPS_G2.ipynb`](https://github.com/LucaMalavolta/RM_revolutions_example/blob/main/prepare_dataset/prepare_datasets_for_RMR_HARPS_G2.ipynb).
+[`prepare_datasets_for_RMR_HARPS_G2.ipynb`](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/rossiter_mclaughlin/prepare_dataset/prepare_datasets_for_RMR_HARPS_G2.ipynb).
 The notebook is instrument-specific, but its output dictionary is the format
 expected by PyORBIT's expanded dataset reader. The same preparation steps
 apply to the intended input for the [multi-planet Full Model](fullmodel_multiplanets.md).
@@ -115,25 +115,11 @@ by a trusted source, and do not treat pickle as a safe interchange format.
 
 ## 6. Connect the file to PyORBIT
 
-Declare the pickle as a two-dimensional dataset with `dataset_2d: True`.
-For the implemented single-planet RM Revolutions model, select
-`use_improved_model` according to the data representation:
-
-```yaml
-inputs:
-  RMR_dataset:
-    dataset_2d: True
-    file: ccf_rmr_improved.pkl
-    kind: radial_velocity
-    models: [rossitermclaughlin_revolutions]
-
-models:
-  rossitermclaughlin_revolutions:
-    model: rossitermclaughlin_revolutions
-    planets: [b]
-    limb_darkening: limb_darkening_spectrograph
-    use_improved_model: True
-```
+Under `inputs`, set `dataset_2d: True` and `kind: CCF` and point `file` to
+the prepared pickle. In the model configuration, set `use_improved_model`
+to match the CCF representation. The
+[HD 189733 RM Revolutions examples](revolutions.md#examples) show the input
+and model declarations for both formulations.
 
 Before sampling, plot the normalized CCF matrix, master CCF, uncertainty
 matrix and residual/local CCF map. Check for inconsistent velocity shifts,

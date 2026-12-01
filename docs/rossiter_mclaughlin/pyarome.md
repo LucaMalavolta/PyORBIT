@@ -16,13 +16,15 @@ quadratic limb darkening.
 ## Model definition and requirements
 
 - model names: `rossitermclaughlin_pyarome` and alias `rossitermclaughlin_arome`
-- requires the external `pyarome` package, quadratic limb darkening, and planet and spectrograph common objects. See the {ref}`PyARoME installation instructions <install-pyarome>`.
+- requires the external `pyarome` package and planet, stellar and spectrograph
+  common objects. See the {ref}`PyARoME installation instructions <install-pyarome>`.
 
 ## Model parameters
 
 In addition to the orbital and transit geometry it
 uses `lambda`, `R_Rs`, `v_sini`, `macroturbulence`,
-`instrumental_broadening` and `measured_ccf_width`.
+`instrumental_broadening` and `measured_ccf_width`. Set `quadratic_ld_c1`
+and `quadratic_ld_c2` in the spectrograph common object.
 
 ## Keywords
 
@@ -32,58 +34,42 @@ Model-wide keywords, with the default value in boldface.
 * accepted values: **`ccf`** | `iodine`
 * selects the CCF or iodine-cell expression, respectively.
 
-**limb_darkening**
-* accepted values: quadratic limb-darkening common-object name | **`limb_darkening`**
-* selects the quadratic limb-darkening common object.
-
 **spectrograph**
 * accepted values: spectrograph common-object name | **`spectrograph`**
 * selects the instrumental-parameter common object.
 
 ## Examples
 
+The HD 189733 configuration combines PyARoME with the orbital RV model
+on the HARPS transit nights. This excerpt shows one night and the
+spectrograph priors, including the two quadratic limb-darkening coefficients.
+[HD 189733 PyARoME configuration](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/rossiter_mclaughlin/example02_HD189733_rossitermclaughlin_pyarome.yaml)
+
 ```yaml
 inputs:
-  RV_transit:
-    file: datasets/RV_transit.dat
-    kind: radial_velocity
+  RVfile_2007-07-19:
+    file: ./datasets/RVfile_2007-07-19_PyORBIT.dat
+    kind: radial_velocities
     models:
       - rv_planets
-      - rm_pyarome
+      - rossiter_mclaughlin
 
 common:
-  planets:
-    b:
-      orbit: circular
-      parametrization: Eastman2013_Tcent
-      boundaries:
-        P: [2.0, 3.0]
-        Tc: [59000.0, 59001.0]
-        R_Rs: [0.05, 0.2]
-        lambda: [-180.0, 180.0]
-  star:
-    star_parameters:
-      boundaries:
-        v_sini: [0.0, 20.0]
-    limb_darkening_RV:
-      type: ld_quadratic
-      parametrization: Kipping
-  spectrograph:
+  spectrograph_HARPS:
     model: spectrograph
-    fixed:
-      instrumental_broadening: 1.1
-      measured_ccf_width: 5.0
+    priors:
+      instrumental_broadening: ['Gaussian', 1.108, 0.01] #Espresso: 0.91, 0.01
+      measured_ccf_width: ['Gaussian', 7.73, 0.05]
+      quadratic_ld_c1: ['Gaussian', 0.57, 0.02]
+      quadratic_ld_c2: ['Gaussian', 0.14, 0.03]
 
 models:
   rv_planets:
-    planets: [b]
-  rm_pyarome:
+    planets:
+      - b
+  rossiter_mclaughlin:
     model: rossitermclaughlin_pyarome
-    planets: [b]
-    limb_darkening: limb_darkening_RV
-    spectrograph: spectrograph
-    measurement_technique: ccf
+    spectrograph: spectrograph_HARPS
+    planets:
+      - b
 ```
-
-The TOI-837 example pairs `rossitermclaughlin_pyarome` with a polynomial RV
-trend. [TOI-837 PyARoME configuration](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/rossiter_mclaughlin/example00_simplified_TOI837_ARoME.yaml)

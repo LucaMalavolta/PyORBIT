@@ -1,10 +1,20 @@
 (home)=
 
-# PyORBIT
-## a code for exoplanet orbital parameters and stellar activity.
-<!---
-## the ultimate tool for exoplanet characterisation
---->
+---
+title: PyORBIT
+---
+
+```{figure} _static/PyORBIT_logo_transp.png
+:width: 90%
+:align: center
+:name: pyorbit_logo
+:enumerated: false
+
+State-of-the-art modelling of astrometric, photometric, and spectroscopic data for exoplanet characterisation
+
+```
+
+
 
 [![GitHub][github-badge]][github-link]
 [![PyPI version fury.io](https://badge.fury.io/py/pyorbit-package.svg)](https://pypi.org/project/pyorbit-package/)
@@ -22,30 +32,25 @@ All the information you need to analyse your data is contained in an easy-to-use
 Alternatively, for easy automatization, PyORBIT can be called as a Python function by passing a dictionary instead of a configuration file.
 
 
-[**Check the poster**](https://k-poster.kuoni-congress.info/eas-2024/poster/bcefa082-f961-4539-a5f8-3b13783b520c) presented at the European Astronomical Society Annual Meeting in Padova
-
-
 ## Documentation update
 
 I have extensively updated the documentation, and several examples are now available in a new dedicated repository. Check them out:
-- [`PyORBIT` 11 Documentation](https://pyorbit.readthedocs.io/)
+- [`PyORBIT` 12 Documentation](https://pyorbit.readthedocs.io/)
 - [`PyORBIT` examples repository](https://github.com/LucaMalavolta/PyORBIT_examples)
 
-For nostalgic people, `PyORBIT` 10 is available as a downloadable package from the [`PyORBIT` Releases page](https://github.com/LucaMalavolta/PyORBIT/releases). 
+## Updates on version 12
 
-## Updates on version 11
-
-- The mean longitude now strictly follows its definition as the sum of the argument of pericenter $\omega$, the longitude of the nodes $\Omega$, and the mean anomaly $\mathcal{M}_0$ at the reference time $T_{\rm ref}$. The default value for the longitude of the nodes $\Omega$ has been changed to 180 degrees. All the orbital parameters refer to the *planet*. The code should be able to recognise analysis performed with an older version of PyORBIT and use the corresponding default value of $\Omega$
-
-- Possibility to perform  simultaneous photometric and spectroscopic multivariate Gaussian Process regression, while selecting the hyperparameters to be shared
-
-- New kernels for stellar/photometric variability in photometric data
+- Dynamical / Photodynamical fit (by Giacomo, Pietro, Luca)
+- Gaia DR4 Astrometry (by Domenico N.)
+- CHEOPS detrending (by Luca B.)
+- Improved Rossiter-McLaughlin models (by Virginia)
+- GPU acceleration for the heaviest tasks (by Tiziano)
 
 
 :::{admonition} Keep `PyORBIT` updated!
 :class: tip
 
-For Python 3.14, follow the {ref}`installation guide <installation>` to install or update PyORBIT from the development checkout.
+`PyORBIT` 12 now runs on Python 3.14 with support to Numpy 2.
 :::
 
 ## Relevant updates in previous versions 
@@ -70,30 +75,9 @@ This model has been successfully employed in [Mantovan et al. 2024b](https://ui.
 :::{admonition} No back-compatibility
 :class: caution
 
-Version 11 may not be compatible with the results obtained with version 10.
-Versions 10 and 11 are not compatible with the results obtained with previous versions.
+Version 12 is not be compatible with the results obtained with previous versions.
+You can create a dedicated environment and install older versions through `pip`.
 :::
-
-
-
-# Documentation updates
-
-Documentation is being updated slowly but steadily, with new pages appearing every week. Below, you can see which pages have been updated recently (last updated: March 2026).
-
-- *Integration with TRADES*
-- *Radial velocities*
-  + Planetary signals
-- *Additional models*
-  + Correlated datasets
-  + Gaussian processes regression **updated**
-  + Multidimensional GPs **updated**
-  + TinyGP caveats
-- *Advanced use*
-
-
-```{tip}
-The configuration files used in this documentation can be found at [this repository](https://github.com/LucaMalavolta/PyORBIT_examples)
-```
 
 
 ## References

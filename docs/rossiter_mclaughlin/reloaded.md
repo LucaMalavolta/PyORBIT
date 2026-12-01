@@ -11,9 +11,9 @@ velocity hidden behind the planet, rather than the disk-integrated classical
 RV anomaly. It is intended for local velocities extracted from in-transit
 spectral or CCF analysis.
 
-The model numerically samples the planetary disk, includes finite-exposure
-integration and can use the stellar differential-rotation and convective
-velocity options exposed by `star_parameters`.
+The model samples either a grid that follows the planet or a fixed grid on the star.
+Both modes integrate over the exposure and support the stellar differential-rotation
+and convective velocity options exposed by `star_parameters`.
 
 ## Model definition and requirements
 
@@ -35,13 +35,28 @@ same units, normally km/s.
 
 Model-wide keywords, with the default value in boldface.
 
+**use_stellar_grid**
+* accepted values: boolean | **`false`**
+* `false` selects the grid centered on the planet. `true` selects the fixed stellar grid.
+  Existing configurations can use `use_faster` when `use_stellar_grid` is omitted.
+
 **planet_ngrid**
 * accepted values: integer | **`21`**
-* number of grid points used to sample the occulting planetary disk.
+* number of grid points per axis for the planetary grid (`use_stellar_grid: false`).
+
+**star_ngrid**
+* accepted values: integer | **`51`**
+* number of grid points per axis for the fixed stellar grid (`use_stellar_grid: true`).
 
 **time_step**
-* accepted values: number in seconds | **`149`**
-* integration step for finite exposures.
+* accepted values: number in seconds | **`149`** for the planetary grid, **`145`** for the stellar grid.
+* sets the time sampling for finite exposures. If an exposure uses only one
+  sample, it is evaluated at the exposure midpoint. Both grids include partial
+  occultation at ingress and egress, including grazing transits.
+
+Pass explicit evaluation times as `BJD - Tref`. Passing the original
+observation times preserves each exposure's duration. A different time grid
+uses the mean exposure duration.
 
 **planets**
 * accepted values: list of planet names
@@ -53,23 +68,33 @@ Model-wide keywords, with the default value in boldface.
 
 ## Examples
 
+The HD 189733 Reloaded example uses the local HARPS CCF velocities in km/s
+for both transit nights. The files include an `exptime` column in seconds.
+The model selects the fixed stellar grid, with `use_differential_rotation: True`
+and `convective_order: 2` set in `common.star.star_parameters`.
+[HD 189733 RM Reloaded configuration](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/rossiter_mclaughlin/example04_HD189733_rossitermclaughlin_reloaded.yaml)
+
 ```yaml
 inputs:
-  local_RV:
-    file: datasets/local_surface_velocities.dat
-    ancillary: datasets/local_surface_velocities_ancillary.dat
-    kind: radial_velocity
-    models: [rm_reloaded]
+  RMreloaded_night01:
+    file: datasets/ccf_rmr_HARPS_G2_postfit_2007-07-19_reloaded.dat
+    kind: radial_velocities
+    models:
+      - rossiter_mclaughlin
+  RMreloaded_night02:
+    file: datasets/ccf_rmr_HARPS_G2_postfit_2007-08-28_reloaded.dat
+    kind: radial_velocities
+    models:
+      - rossiter_mclaughlin
 
 models:
-  rm_reloaded:
+  rossiter_mclaughlin:
     model: rossitermclaughlin_reloaded
-    planets: [b]
-    limb_darkening: limb_darkening_RV
-    planet_ngrid: 31
-    time_step: 60
+    spectrograph: spectrograph_HARPS
+    limb_darkening: limb_darkening_HARPS
+    planets:
+      - b
+    use_stellar_grid: True
+    star_ngrid: 201
+    time_step: 49
 ```
-
-No dedicated reloaded-RM configuration is currently present in the
-[PyORBIT examples repository](https://github.com/LucaMalavolta/PyORBIT_examples);
-the excerpt is a minimal configuration sketch.

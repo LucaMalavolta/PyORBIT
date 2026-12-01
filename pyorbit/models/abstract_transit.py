@@ -291,6 +291,59 @@ class AbstractTransit(object):
                                                parameter_values[prepend+'Omega']) + self.Tref
 
 
+    @staticmethod
+    def _observing_epochs(dataset, x0_input):
+        """Return relative times and whether they match the original observations."""
+        if x0_input is None:
+            return dataset.x0, True
+        bjd = np.asarray(x0_input, dtype=np.double)
+        return bjd, np.array_equal(bjd, dataset.x0)
+
+    @staticmethod
+    def _exposure_samples(bjd, exptime, time_step, *, observed_times=True):
+        """Return the sampled times and the boundaries of each exposure in that array."""
+        if not observed_times:
+            exptime = np.mean(exptime)
+        exptime = np.broadcast_to(exptime, bjd.shape)
+        counts = np.maximum(1, (exptime / time_step).astype(np.intp))
+        counts += 1 - counts % 2
+        half_duration = exptime / (2. * constants.d2s)
+        times = np.concatenate([
+            np.linspace(center - half, center + half, count) if count > 1 else np.array([center])
+            for center, half, count in zip(bjd, half_duration, counts)
+        ])
+        return times, np.r_[0, np.cumsum(counts)]
+
+    @staticmethod
+    def _projected_positions(parameter_values, tref, times):
+        true_anomaly, distance = kepler_exo.kepler_compute_trueanomaly_orbitaldistance(
+            times,
+            parameter_values['a_Rs'],
+            parameter_values['Tc'] - tref,
+            parameter_values['P'],
+            parameter_values['e'],
+            parameter_values['omega'],
+            parameter_values['Omega'],
+        )
+        inclination = parameter_values['i'] * constants.deg2rad
+
+        # Sky-plane convention of Cegla et al. (2016), in units of stellar radius.
+        phase = parameter_values['omega'] * constants.deg2rad + true_anomaly
+        sin_phase = np.sin(phase)
+        x = -distance * np.cos(phase)
+        y = -distance * (sin_phase * np.cos(inclination))
+        z = distance * (sin_phase * np.sin(inclination))
+        return x, y, z
+
+    @staticmethod
+    def _occulting_positions(positions, sample_edges, radius):
+        """Yield projected foreground positions that can occult the star in each exposure."""
+        x, y, z = positions
+        eclipsing = (z > 0.) & (x ** 2 + y ** 2 < (1. + radius) ** 2)
+        for start, end in zip(sample_edges[:-1], sample_edges[1:]):
+            in_transit = eclipsing[start:end]
+            yield x[start:end][in_transit], y[start:end][in_transit]
+
     def _limb_darkening_coefficients(self, parameter_values):
         ld_par = np.zeros(2)
         for par, i_par in self.ldvars.items():

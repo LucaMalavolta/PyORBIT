@@ -1,17 +1,18 @@
 (rossitermclaughlin_classic)=
 
-# Classic Rossiter–McLaughlin model
+# Rossiter–McLaughlin model
 
 The model computes the radial-velocity anomaly during a single planet's
 transit. It integrates the out-of-transit stellar cross-correlation function
 (CCF) on a reference stellar grid. A smaller grid follows the planet and
 integrates the part of the CCF blocked during each exposure. The anomaly is
 the difference between the Gaussian-fit centres of the in-transit and
-out-of-transit CCFs.
+out-of-transit CCFs. The {ref}`two-planet variant <rossitermclaughlin_classic_multiplanets>`
+handles overlapping planetary silhouettes.
 
 ## Model definition and requirements
 
-- model name: `rossitermclaughlin_classic` (alias `rossitermclaughlin`)
+- model name: `rossitermclaughlin` (alias `rossitermclaughlin_classic`)
 - requires `lmfit`, `PyAstronomy`, one planet, stellar and limb-darkening
   common objects, and a spectrograph common object.
 - use a one-dimensional `RV` dataset in m/s with an `exptime` column in
@@ -27,7 +28,7 @@ to the same dataset when fitting the star's orbital motion.
 | --- | --- |
 | `P`, `Tc`, `e`, `omega` | Orbital period, time of inferior conjunction, eccentricity and argument of periastron. PyORBIT derives the physical values for the selected orbital parametrization. |
 | `R_Rs`, `a_Rs`, `i`, `lambda` | Radius ratio, scaled semimajor axis, inclination and sky-projected spin–orbit angle. PyORBIT can derive `a_Rs` from stellar density and `i` from the impact parameter `b`. |
-| `v_sini`, `radius`, `mass` | Stellar projected rotation in km/s, radius and mass. In the example, PyORBIT derives `mass` from the fitted radius and density. |
+| `v_sini`, `radius`, `mass` | Stellar projected rotation in km/s, radius and mass. |
 | `alpha_rotation`, `i_star` | Differential-rotation coefficient and stellar spin inclination in degrees when differential rotation is enabled. |
 | `convective_c1`, `convective_c2`, `convective_c3` | Convective velocity polynomial coefficients up to the selected order. |
 | Limb-darkening coefficients | Coefficients of the selected [stellar intensity law](../common_objects/limb_darkening.md). The example uses a quadratic law. |
@@ -88,71 +89,93 @@ Model-wide keywords, with the default value in boldface.
 
 ## Examples
 
-This configuration fits a single transit. The ancillary file must contain
-one row per RV measurement in the same order, with a header that includes
-`exptime`. Set `Tref` and the `Tc` bounds in the same time system as the RV
-epochs.
+The HD 189733 configuration combines TESS photometry, orbital RVs and two
+HARPS transit nights. This excerpt shows one HARPS night, whose RV file
+includes an `exptime` column in seconds. The `rv_planets` component models
+the orbital RV and `rossiter_mclaughlin` models the transit anomaly.
+[HD 189733 Classic RM configuration](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/rossiter_mclaughlin/example01_HD189733_rossitermclaughlin_standard.yaml)
 
 ```yaml
-output: rm_classic_example
-
 inputs:
-  RV_transit:
-    file: datasets/RV_transit.dat
-    ancillary: datasets/RV_transit_ancillary.dat
-    kind: radial_velocity
-    models: [rm_classic]
+  RVfile_2007-07-19:
+    file: ./datasets/RVfile_2007-07-19_PyORBIT.dat
+    kind: radial_velocities
+    models:
+      - rv_planets
+      - rossiter_mclaughlin
 
 common:
-  planets:
-    b:
-      orbit: circular
-      parametrization: Eastman2013_Tcent
-      boundaries:
-        P: [2.0, 3.0]
-        Tc: [59000.0, 59001.0]
-        R_Rs: [0.05, 0.2]
-        lambda: [-180.0, 180.0]
-      fixed:
-        b: 0.3
   star:
-    star_parameters:
-      use_stellar_radius: True
+    limb_darkening_HARPS:
+      model: ld_quadratic
       priors:
-        radius: ['Gaussian', 1.0, 0.05]
-        density: ['Gaussian', 1.0, 0.1]
-      boundaries:
-        radius: [0.7, 1.3]
-        density: [0.5, 1.5]
-        v_sini: [1.0, 20.0]
-    limb_darkening_RV:
-      type: ld_quadratic
-      fixed:
-        ld_c1: 0.4
-        ld_c2: 0.2
-  spectrograph:
+        ld_c1: ['Gaussian', 0.57, 0.02]
+        ld_c2: ['Gaussian', 0.14, 0.03]
+  spectrograph_HARPS:
     model: spectrograph
     rv_min: -20.0
     rv_max: 20.0
-    rv_step: 0.25
-    fixed:
-      instrumental_broadening: 1.108
+    rv_step: 0.50
+    priors:
+      instrumental_broadening: ['Gaussian', 1.108, 0.01] #Espresso: 0.91, 0.01
+      measured_ccf_width: ['Gaussian', 7.73, 0.05]
 
 models:
-  rm_classic:
-    model: rossitermclaughlin_classic
-    planets: [b]
-    limb_darkening: limb_darkening_RV
-    spectrograph: spectrograph
-    planet_ngrid: 21
+  rv_planets:
+    planets:
+      - b
+  rossiter_mclaughlin:
+    model: rossitermclaughlin
+    spectrograph: spectrograph_HARPS
+    limb_darkening: limb_darkening_HARPS
+    planets:
+      - b
+    star_ngrid: 101
+    planet_ngrid: 11
     time_step: 49
-
-parameters:
-  Tref: 59000.5
-
-solver: {}
 ```
 
-The TOI-837 configuration uses the alias `rossitermclaughlin` with the
-exposure times stored in the ESPRESSO RV file.
-[TOI-837 Classic RM configuration](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/rossiter_mclaughlin/example01_simplified_TOI837_RML.yaml)
+(rossitermclaughlin_classic_multiplanets)=
+## Multi-planet variant for overlapping transits
+
+Use `rossitermclaughlin_classic_multiplanets` (alias
+`rossitermclaughlin_multiplanets`) with `planets: [b, c]` for two planets
+defined in `common.planets`. The model follows a grid centred on each planet
+and counts any part of the stellar disk covered by both planets only once
+at each time sample.
+
+Each planet has its own orbit and transit geometry. Both planets share the
+stellar surface, limb darkening and spectrograph. The requirements and other
+keywords are the same as for the single-planet model.
+
+The HD 189733 example adds a second transiting body, `c`, with a fixed
+period and mid-transit epoch. Both bodies contribute to the RM component,
+while the `rv_planets` component models the orbital RV from `b`.
+[HD 189733 multi-planet Classic RM configuration](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/rossiter_mclaughlin/example03_HD189733_rossitermclaughlin_multiplanets.yaml)
+
+```yaml
+common:
+  planets:
+    c:
+      orbit: circular
+      parametrization: Eastman2013_Tcent
+      fixed:
+        P: 4.0000
+        b: 0.0
+        lambda: 0.0
+        Tc: 2454341.527666
+      spaces:
+        P: Linear
+
+models:
+  rossiter_mclaughlin:
+    model: rossitermclaughlin_multiplanets
+    spectrograph: spectrograph_HARPS
+    limb_darkening: limb_darkening_HARPS
+    planets:
+      - b
+      - c
+    star_ngrid: 101
+    planet_ngrid: 11
+    time_step: 49
+```

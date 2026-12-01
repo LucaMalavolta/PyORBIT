@@ -81,7 +81,7 @@ UNITS
 -----
   * Positions and radii on the sky: stellar radii (the star is the unit disc).
   * Velocities: km/s inside the CCFs, m/s for the output radial velocities.
-  * rv_center: stellar CCF offset in km/s, configured in star_parameters.
+  * rv_offset: stellar CCF offset in km/s, configured in star_parameters.
     The default is zero if omitted.
   * Times: days. Exposure time and time step: seconds.
 
@@ -106,10 +106,39 @@ from lmfit.models import GaussianModel
 from PyAstronomy import pyasl
 
 
+try:
+    from shapely.geometry import Point as ShapelyPoint
+except ImportError:
+    pass
+
+
+
+import inspect
+import warnings
+from functools import wraps
+
+def without_runtime_warning(method):
+    @wraps(method)
+    def execute(*args, **kwargs):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            return method(*args, **kwargs)
+
+    return execute
+
+def silenzia_runtime_warning(cls):
+    for name, member in list(vars(cls).items()):
+        if isinstance(member, (staticmethod, classmethod)):
+            setattr(cls, name, type(member)(without_runtime_warning(member.__func__)))
+        elif inspect.isfunction(member):
+            setattr(cls, name, without_runtime_warning(member))
+    return cls
+
+
 # =============================================================================
 # THE MODEL
 # =============================================================================
-
+@silenzia_runtime_warning
 class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransit):
     """
     RM effect and light curve of a planet + moon, computed on small grids that
@@ -162,6 +191,7 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
         from scipy.optimize import OptimizeWarning
         warnings.filterwarnings("ignore", category=OptimizeWarning)
 
+        self.fit_ccf = False
 
     def print_info(self):
         print("*** model {0:s} parameters:".format(self.model_name))
@@ -186,8 +216,8 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
         if self.use_instrument_macroturbulence:
             print("    The model includes the effect of an instrument-specific macroturbulence")
 
-        if self.use_rv_zero_point:
-            if self.use_instrument_rv_zero_point:
+        if self.use_rv_offset:
+            if self.use_instrument_rv_offset:
                 print("    The model includes the effect of an instrument-specific RV zero point")
             else:
                 print("    The model includes the effect of a common RV zero point")
@@ -235,14 +265,17 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
             self.list_pams_common.discard('macroturbulence')
             self.list_pams_common.update(['line_macroturbulence'])
 
-        self.use_rv_zero_point = spectrograph.fit_rv_zero_point
-        self.use_instrument_rv_zero_point = spectrograph.use_instrument_zero_point
+        self.use_rv_offset = spectrograph.use_rv_offset
+        self.use_instrument_rv_offset = spectrograph.use_instrument_rv_offset
+        self.use_dataset_rv_offset = spectrograph.use_dataset_rv_offset
 
-        if self.use_rv_zero_point:
-            if self.use_instrument_rv_zero_point:
-                self.list_pams_common.update(['line_rv_center'])
+        if self.use_rv_offset:
+            if self.use_instrument_rv_offset:
+                self.list_pams_common.update(['line_rv_offset'])
+            elif self.use_dataset_rv_offset:
+                self.list_pams_dataset.update(['rv_offset'])
             else:
-                self.list_pams_common.update(['rv_center'])
+                self.list_pams_common.update(['rv_offset'])
 
         # HARPS-N instrumental braodening: FWHM of 3.1 pixels
         # At 530 nm for example, in the center of the CCD,
@@ -352,13 +385,13 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
                 star['natural_contrast'] = parameter_values['natural_contrast']
                 star['natural_broadening'] = parameter_values['natural_broadening']
 
-        if self.use_rv_zero_point:
-            if self.use_instrument_rv_zero_point:
-                star['rv_center'] = parameter_values['line_rv_center']
+        if self.use_rv_offset:
+            if self.use_instrument_rv_offset:
+                star['rv_offset'] = parameter_values['line_rv_offset']
             else:
-                star['rv_center'] = parameter_values['rv_center']
+                star['rv_offset'] = parameter_values['rv_offset']
         else:
-            star['rv_center'] = 0.0
+            star['rv_offset'] = 0.0
 
         if self.use_instrument_macroturbulence:
             star['macroturbulence'] = parameter_values['line_macroturbulence']
@@ -421,8 +454,6 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
             self.star_grid["rv_unperturbed"] = self.fit_ccf_centre(self.star_grid["ccf_star"])  # [m/s]
         else:
             self.star_grid["rv_unperturbed"] = 0.0
-
-        print("Reference stellar CCF is centred on {0:.2f} m/s".format(self.star_grid["rv_unperturbed"]))
     
     # This method is not used anymore, we left it here for reference
     def stellar_brightness_and_velocity(self, x, y, star):
@@ -464,7 +495,7 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
         # Convective blueshift (zero if convective_c1 = 0).
         velocity = velocity + star["convective_c0"] + self.retrieve_convective_rv(mu, star)
         # Shift the local line centres into the observed CCF velocity frame.
-        velocity = velocity + star.get("rv_center", 0.0)
+        velocity = velocity + star.get("rv_offset", 0.0)
         return brightness, velocity, mu
 
 
@@ -492,21 +523,26 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
             sigma_radial = np.hypot(sigma, projected_sigma * limbangle)
             sigma_tangential = np.hypot(sigma, projected_sigma * np.sqrt(1.0 - limbangle**2))
 
+        def gaussian(delta, width):
+            # Scale before squaring. An infinite scaled offset has zero absorption.
+            with np.errstate(over="ignore"):
+                return np.exp(-0.5 * (delta / width) ** 2)
+
         ccf = np.zeros(self.len_zz)
         for start in range(0, velocities.size, 20000):
             block = slice(start, start + 20000)
             v = velocities[block, None]
             b = brightnesses[block, None]
-            delta_squared = (self.zz[None, :] - v) ** 2
+            delta = self.zz[None, :] - v
 
             if macroturbulence == 0:
-                line = 1.0 - contrast * np.exp(-delta_squared / (2.0 * sigma**2))
+                line = 1.0 - contrast * gaussian(delta, sigma)
             else:
                 sr = sigma_radial[block, None]
                 st = sigma_tangential[block, None]
                 # Each Gaussian convolution preserves the area of the local absorption.
-                radial = (sigma / sr) * np.exp(-delta_squared / (2.0 * sr**2))
-                tangential = (sigma / st) * np.exp(-delta_squared / (2.0 * st**2))
+                radial = (sigma / sr) * gaussian(delta, sr)
+                tangential = (sigma / st) * gaussian(delta, st)
                 line = 1.0 - 0.5 * contrast * (radial + tangential)
             ccf += np.sum(b * line, axis=0)
         return ccf
@@ -884,6 +920,10 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
 
         if not self.accepts_multiple_planets:
             self.update_parameter_values(parameter_values)
+
+        if self.use_dataset_rv_offset:
+            self._precompute(parameter_values, dataset)
+
 
         ld_par = self._limb_darkening_coefficients(parameter_values)
         star = self.star

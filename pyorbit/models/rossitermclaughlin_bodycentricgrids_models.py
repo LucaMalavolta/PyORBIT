@@ -21,7 +21,8 @@ class RossiterMcLaughlin_Classic(RossiterMcLaughlin_BodyCentricGrids_Abstract):
             'R_Rs',  # planet radius (in units of stellar radii)
             'natural_contrast',  # relative depth of the CCF
             'natural_broadening',  # natural broadening of the CCF (in km/s)
-            'instrumental_broadening',  # instrumental broadening of the CCF (
+            'instrumental_broadening',  # instrumental broadening of the CCF (in km/s)
+            'macroturbulence',  # macroturbulence of the star (in km/s)
         ])
 
         """Decide what to computed depending on the model_out selected"""
@@ -83,7 +84,8 @@ class RossiterMcLaughlin_Classic_MultiPlanets(RossiterMcLaughlin_BodyCentricGrid
             'R_Rs',  # planet radius (in units of stellar radii)
             'natural_contrast',  # relative depth of the CCF
             'natural_broadening',  # natural broadening of the CCF (in km/s)
-            'instrumental_broadening',  # instrumental broadening of the CCF (
+            'instrumental_broadening',  # instrumental broadening of the CCF (in km/s)
+            'macroturbulence',  # macroturbulence of the star (in km/s)
         ])
 
         """Decide what to computed depending on the model_out selected"""
@@ -129,7 +131,8 @@ class Lightcurve_MultiPlanets(RossiterMcLaughlin_BodyCentricGrids_Abstract):
             'R_Rs',  # planet radius (in units of stellar radii)
             'natural_contrast',  # relative depth of the CCF
             'natural_broadening',  # natural broadening of the CCF (in km/s)
-            'instrumental_broadening',  # instrumental broadening of the CCF (
+            'instrumental_broadening',  # instrumental broadening of the CCF (in km/s)
+            'macroturbulence',  # macroturbulence of the star (in km/s)
         ])
 
         """Decide what to computed depending on the model_out selected"""
@@ -178,7 +181,8 @@ class Lightcurve_Exomoon(RossiterMcLaughlin_BodyCentricGrids_Abstract):
             'M_Me',  # moon mass (in units of Earth masses)
             'natural_contrast',  # relative depth of the CCF
             'natural_broadening',  # natural broadening of the CCF (in km/s)
-            'instrumental_broadening',  # instrumental broadening of the CCF 
+            'instrumental_broadening',  # instrumental broadening of the CCF (in km/s)
+            'macroturbulence',  # macroturbulence of the star (in km/s)
             'em_P',  # moon period (in days)
             'em_Tc',  # time of inferior conjunction of the moon (in days)
             'em_M_Me',  # moon mass (in units of Earth masses)
@@ -232,7 +236,8 @@ class RossiterMcLaughlin_Classic_Exomoon(RossiterMcLaughlin_BodyCentricGrids_Abs
             'M_Me',  # moon mass (in units of Earth masses)
             'natural_contrast',  # relative depth of the CCF
             'natural_broadening',  # natural broadening of the CCF (in km/s)
-            'instrumental_broadening',  # instrumental broadening of the CCF 
+            'instrumental_broadening',  # instrumental broadening of the CCF (in km/s)
+            'macroturbulence',  # macroturbulence of the star (in km/s)
             'em_P',  # moon period (in days)
             'em_Tc',  # time of inferior conjunction of the moon (in days)
             'em_M_Me',  # moon mass (in units of Earth masses)

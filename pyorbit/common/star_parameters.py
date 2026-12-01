@@ -105,6 +105,15 @@ class CommonStarParameters(AbstractCommon):
                 'fixed' : 0.0,
                 'unit': 'km/s',
             },
+
+        'rv_offset':
+            {
+                'bounds': [-5.0, 5.0],
+                'priors': ['Uniform', []],
+                'spaces': 'Linear',
+                'fixed' : 0.0,
+                'unit': 'km/s',
+            },
         'veq_star': #equatorial velocity of the star
             {
                 'bounds': [0.00, 70.],

@@ -31,7 +31,7 @@ class CommonSpectrograph(AbstractCommon):
             'fixed' : 1.5,
             'unit': 'km/s',
         },
-    'line_rv_center':
+    'line_rv_offset':
         {
             'bounds': [-3e2, 3e2],
             'priors': ['Uniform', []],
@@ -102,8 +102,9 @@ class CommonSpectrograph(AbstractCommon):
         self.rv_step = 0.5 # km/s
         self.use_stellar_lines = True
         self.use_stellar_macroturbulence = True
-        self.use_rv_zero_point = False
-        self.use_instrument_rv_zero_point = False
+        self.use_rv_offset = False
+        self.use_instrument_rv_offset = False
+        self.use_dataset_rv_offset = False
 
     def initialize_model(self, mc, **kwargs):
 
@@ -119,14 +120,17 @@ class CommonSpectrograph(AbstractCommon):
         for keyword in keywords_use_stellar_macroturbulence:
             self.use_stellar_macroturbulence = kwargs.get(keyword, self.use_stellar_macroturbulence)
 
-        for keyword in keywords_use_rv_zero_point:
-            self.use_rv_zero_point = kwargs.get(keyword, self.use_rv_zero_point)
+        for keyword in keywords_use_rv_offset:
+            self.use_rv_offset = kwargs.get(keyword, self.use_rv_offset)
         
-        for keyword in keywords_use_instrument_rv_zero_point:
-            self.use_instrument_rv_zero_point = kwargs.get(keyword, self.use_instrument_rv_zero_point)
+        for keyword in keywords_use_instrument_rv_offset:
+            self.use_instrument_rv_offset = kwargs.get(keyword, self.use_instrument_rv_offset)
         
-        if self.use_instrument_rv_zero_point:
-            self.use_rv_zero_point = True
+        for keyword in keywords_use_dataset_rv_offset:
+            self.use_dataset_rv_offset = kwargs.get(keyword, self.use_dataset_rv_offset)
+        
+        if self.use_instrument_rv_offset or self.use_dataset_rv_offset:
+            self.use_rv_offset = True
 
 
     def print_info(self):

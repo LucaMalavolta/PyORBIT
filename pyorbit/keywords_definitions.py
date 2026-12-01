@@ -144,18 +144,30 @@ keywords_use_stellar_macroturbulence = ['use_stellar_macroturbulence',
     'use_star_macroturbulence']
 
 
-keywords_use_rv_zero_point = ['use_rv_zero_point', 
-    'fit_rv_zero_point',
+keywords_use_rv_offset = ['use_rv_offset', 
+    'fit_rv_offset',
     'use_star_velocity',
     'fit_star_velocity',
     'use_rv_zero',
     'fit_rv_zero',
     'fit_ccf_center']
 
-keywords_use_instrument_rv_zero_point = ['use_instrument_rv_zero_point', 
-    'fit_instrument_rv_zero_point',
+keywords_use_instrument_rv_offset = ['use_instrument_rv_offset', 
+    'fit_instrument_rv_offset',
     'use_instrument_star_velocity',
     'fit_instrument_star_velocity',
+    'use_instrument_rv_zero_point',
+    'fit_instrument_rv_zero_point',
     'use_instrument_rv_zero',
     'fit_instrument_rv_zero',
     'fit_instrument_ccf_center']
+
+keywords_use_dataset_rv_offset = ['use_dataset_rv_offset', 
+    'fit_dataset_rv_offset',
+    'use_dataset_star_velocity',
+    'fit_dataset_star_velocity',
+    'use_dataset_rv_zero_point',
+    'fit_dataset_rv_zero_point',
+    'use_dataset_rv_zero',
+    'fit_dataset_rv_zero',
+    'fit_dataset_ccf_center']
