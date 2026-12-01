@@ -208,7 +208,7 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
                 break
 
         self.use_instrument_specific_line = not mc.common_models[self.spectrograph_ref].use_stellar_lines
-        self.use_instrument_macroturbulence = not mc.common_models[self.spectrograph_ref].use_stellar_macroturbolence
+        self.use_instrument_macroturbulence = not mc.common_models[self.spectrograph_ref].use_stellar_macroturbulence
         if self.use_instrument_specific_line:
             self.list_pams_common.discard('natural_contrast')
             self.list_pams_common.discard('natural_broadening')
@@ -440,7 +440,7 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
     # -------------------------------------------------------------------------
     # The spectral line (CCF)
     # -------------------------------------------------------------------------
-    #nel modello radiale–tangenziale l’allargamento macroturbolento locale dipende dal limb angle,
+    #nel modello radiale–tangenziale l’allargamento macroturbulento locale dipende dal limb angle,
     #  cioè dall’angolo \(\theta\) tra la normale alla superficie e la linea di vista. 
     # La dipendenza nasce dalla proiezione delle velocità verso l’osservatore.
 
