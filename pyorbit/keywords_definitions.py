@@ -137,3 +137,8 @@ keywords_use_stellar_lines = ['use_stellar_line',
     'use_shared_line_parameters',
     'use_stellar_lines',
     'use_stellar_line_parameters']
+
+
+keywords_use_stellar_macroturbulence = ['use_stellar_macroturbulence', 
+    'use_shared_macroturbulence',
+    'use_star_macroturbulence']

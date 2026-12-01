@@ -22,6 +22,16 @@ class CommonSpectrograph(AbstractCommon):
             'fixed' : 0.5,
             'unit': 'relative depth',
         },
+
+    'line_macroturbulence':
+        {
+            'bounds': [0.0, 20.0],
+            'priors': ['Uniform', []],
+            'spaces': 'Linear',
+            'fixed' : 1.5,
+            'unit': 'km/s',
+        },
+
     'instrumental_broadening': # FWHM of the spectra line
         {
             'bounds': [0.0, 10.0],
@@ -84,6 +94,7 @@ class CommonSpectrograph(AbstractCommon):
         self.rv_max = 20.00 # km/s
         self.rv_step = 0.5 # km/s
         self.use_stellar_lines = True
+        self.use_stellar_macroturbolence = True
 
     def initialize_model(self, mc, **kwargs):
 
@@ -96,9 +107,14 @@ class CommonSpectrograph(AbstractCommon):
 
         for keyword in keywords_use_stellar_lines:
             self.use_stellar_lines = kwargs.get(keyword, self.use_stellar_lines)
+        for keyword in keywords_use_stellar_macroturbolence:
+            self.use_stellar_macroturbolence = kwargs.get(keyword, self.use_stellar_macroturbolence)
+
+
 
     def print_info(self):
         print("*** spectrograph {0:s} global parameters:".format(self.common_ref))
         print("    Use stellar line parameters (in common for all instruments): ",self.use_stellar_lines)
+        print("    Use stellar macroturbulence (in common for all instruments): ",self.use_stellar_macroturbolence)
         print("    Remember to put a prior or fix the instrumental_broadening")
         print()

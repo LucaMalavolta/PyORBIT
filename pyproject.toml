@@ -59,6 +59,8 @@ dependencies = [
     "pyastronomy",
     "opencv-python",
     "getdist",
+    "jupyterlab",
+    "ipympl"
 ]
 
 [project.optional-dependencies]

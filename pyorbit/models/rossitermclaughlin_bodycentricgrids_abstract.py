@@ -208,11 +208,17 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
                 break
 
         self.use_instrument_specific_line = not mc.common_models[self.spectrograph_ref].use_stellar_lines
+        self.use_instrument_macroturbulence = not mc.common_models[self.spectrograph_ref].use_stellar_macroturbolence
         if self.use_instrument_specific_line:
             self.list_pams_common.discard('natural_contrast')
             self.list_pams_common.discard('natural_broadening')
             self.list_pams_common.update(['line_broadening'])
             self.list_pams_common.update(['line_contrast'])
+
+        if self.use_instrument_specific_line:
+            self.list_pams_common.discard('macroturbulence')
+            self.list_pams_common.update(['line_macroturbulence'])
+
 
         # HARPS-N instrumental braodening: FWHM of 3.1 pixels
         # At 530 nm for example, in the center of the CCD,
@@ -321,6 +327,9 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
         else:
                 star['natural_contrast'] = parameter_values['natural_contrast']
                 star['natural_broadening'] = parameter_values['natural_broadening']
+        if self.body_ccf_model == 'macroturbulence':
+            star['macroturbulence'] = parameter_values['line_macroturbulence']
+
         star['instrumental_broadening'] = parameter_values['instrumental_broadening']
 
 
@@ -359,8 +368,8 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
 
         # Brightness and velocity of every cell, then the CCF of the whole star.
         # The brightness is normalised so that the whole star sums to 1.
-        I, v = self.stellar_brightness_and_velocity(x, y, star)
-        #I, v, mu = self.stellar_brightness_velocity_mu(x, y, star)
+        #I, v = self.stellar_brightness_and_velocity(x, y, star)
+        I, v, mu = self.stellar_brightness_velocity_mu(x, y, star)
         I = I / np.sum(I)
 
         # Exact total flux of the star: F = 2 pi * integral_0^1 I(mu(r)) r dr
@@ -372,7 +381,7 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
             return
 
         if self.use_model_ccf:
-            self.star_grid["ccf_total"] = self.ccf_of_cells(v, I, star['natural_contrast'], star['natural_broadening'])
+            self.star_grid["ccf_total"] = self.ccf_of_cells(v, I, mu, star['natural_contrast'], star['natural_broadening'], star['macroturbulence'])
             # Out-of-transit CCF as seen by the instrument (normalised to 1), and its centre.
             self.star_grid["ccf_star"] = self.instrumental_broadening_method(self.star_grid["ccf_total"] / np.max(self.star_grid["ccf_total"]), star['instrumental_broadening'])
             self.star_grid["rv_unperturbed"] = self.fit_ccf_centre(self.star_grid["ccf_star"])  # [m/s]
@@ -431,7 +440,11 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
     # -------------------------------------------------------------------------
     # The spectral line (CCF)
     # -------------------------------------------------------------------------
-    def ccf_of_cells(self, velocities, brightnesses, contrast, fwhm):
+    #nel modello radiale–tangenziale l’allargamento macroturbolento locale dipende dal limb angle,
+    #  cioè dall’angolo \(\theta\) tra la normale alla superficie e la linea di vista. 
+    # La dipendenza nasce dalla proiezione delle velocità verso l’osservatore.
+
+    def ccf_of_cells(self, velocities, brightnesses, limbangle, contrast, fwhm, macroturbulence):
         """
         Sum of the CCFs of many pieces of stellar surface:
             CCF(zz) = sum_i  brightness_i * (1 - contrast * Gaussian(zz - velocity_i))
@@ -440,11 +453,29 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
         sigma = fwhm / 2.35482004503   # FWHM -> sigma
         velocities = np.ravel(velocities)
         brightnesses = np.ravel(brightnesses)
+        limbangle = np.ravel(limbangle)
+        brightnesses = np.ravel(brightnesses)
+        ## New addition to take into account macroturbulence
+        if macroturbulence > 0:
+            projected_sigma = macroturbulence / np.sqrt(2.0)
+            sigma_radial = np.hypot(sigma, projected_sigma * limbangle)
+            sigma_tangential = np.hypot(sigma, projected_sigma * np.sqrt(1.0 - limbangle**2))
+
         ccf = np.zeros(self.len_zz)
         for start in range(0, velocities.size, 20000):
             v = velocities[start:start + 20000, None]
             b = brightnesses[start:start + 20000, None]
-            line = 1.0 - contrast * np.exp(-(self.zz[None, :] - v) ** 2 / (2.0 * sigma ** 2))
+            delta_squared = (self.zz[None, :] - v) ** 2
+
+            if macroturbulence == 0:
+                line = 1.0 - contrast * np.exp(-delta_squared / (2.0 * sigma**2))
+            else:
+                sr = sigma_radial[block, None]
+                st = sigma_tangential[block, None]
+                # Each Gaussian convolution preserves the area of the local absorption.
+                radial = (sigma / sr) * np.exp(-delta_squared / (2.0 * sr**2))
+                tangential = (sigma / st) * np.exp(-delta_squared / (2.0 * st**2))
+                line = 1.0 - 0.5 * contrast * (radial + tangential)
             ccf += np.sum(b * line, axis=0)
         return ccf
 
@@ -630,7 +661,7 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
 
         # Each cell contributes  brightness x (its area) / (total stellar flux).
         cell_flux = brightness * weight * grid["area_per_cell"] * rescale / self.star_grid["total_flux"]
-        return self.ccf_of_cells(velocity, cell_flux, self.star['natural_contrast'], self.star['natural_broadening']), cells_area * rescale
+        return self.ccf_of_cells(velocity, cell_flux, limbangle, self.star['natural_contrast'], self.star['natural_broadening'], self.star['macroturbulent_broadening']), cells_area * rescale
 
     def body_rvstar(self, grid, body_x, body_y, hidden_by=None):
 

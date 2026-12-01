@@ -15,8 +15,6 @@ For CCF time series, see the [RM Revolutions example](https://github.com/LucaMal
 ```{toctree}
 :maxdepth: 1
 rossiter_mclaughlin/pyarome
-rossiter_mclaughlin/legacy
-rossiter_mclaughlin/multiplanets_legacy
 rossiter_mclaughlin/classic
 rossiter_mclaughlin/classic_multiplanets
 rossiter_mclaughlin/reloaded
@@ -24,4 +22,6 @@ rossiter_mclaughlin/revolutions
 rossiter_mclaughlin/revolutions_multiplanets
 rossiter_mclaughlin/fullmodel_multiplanets
 rossiter_mclaughlin/revolutions_preparation
+rossiter_mclaughlin/legacy
+rossiter_mclaughlin/multiplanets_legacy
 ```

@@ -7,7 +7,6 @@ sphinx-subfigure
 numpy==2.5.5
 myst-parser
 myst-nb
-matplotlib
 numpy==2.5.5
 numba==0.68.1
 scipy==1.18.1
@@ -47,6 +46,8 @@ corner
 pyastronomy
 opencv-python
 getdist
+jupyterlab
+ipympl
 ###### GitHub forks ######
 PyDE @ git+https://github.com/LucaMalavolta/PyDE_numpy2.git
 batman-package @ git+https://github.com/LucaMalavolta/batman.git

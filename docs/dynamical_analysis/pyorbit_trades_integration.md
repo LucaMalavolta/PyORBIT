@@ -51,5 +51,5 @@ cd ..
 pip install .
 ```
 
-If you update `TRADES`, remeber to reinstall the wrapper as well.
+If you update `TRADES`, remember to reinstall the wrapper as well.
 
