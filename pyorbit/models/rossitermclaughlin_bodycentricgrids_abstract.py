@@ -81,6 +81,8 @@ UNITS
 -----
   * Positions and radii on the sky: stellar radii (the star is the unit disc).
   * Velocities: km/s inside the CCFs, m/s for the output radial velocities.
+  * rv_center: stellar CCF offset in km/s, configured in star_parameters.
+    The default is zero if omitted.
   * Times: days. Exposure time and time step: seconds.
 
 MAIN INPUTS AND OUTPUTS
@@ -179,6 +181,19 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
         elif self.accepts_multiple_planets:
             print("    This model includes the effect of multiple planets")
 
+        if self.use_instrument_specific_line:
+            print("    The model includes the effect of an instrument-specific stellar line")
+        if self.use_instrument_macroturbulence:
+            print("    The model includes the effect of an instrument-specific macroturbulence")
+
+        if self.use_rv_zero_point:
+            if self.use_instrument_rv_zero_point:
+                print("    The model includes the effect of an instrument-specific RV zero point")
+            else:
+                print("    The model includes the effect of a common RV zero point")
+        if self.fit_ccf:
+            print("    The out-of-transit of CCF will be fitted as an external dataset")
+
         #print("    Note: assumption of quadratic limb darkening for RML computation"
         for key, value in self.ccf_variables.items():
             print(f"        {key}: {value}")
@@ -207,18 +222,27 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
                 self.spectrograph_ref = common_ref
                 break
 
-        self.use_instrument_specific_line = not mc.common_models[self.spectrograph_ref].use_stellar_lines
-        self.use_instrument_macroturbulence = not mc.common_models[self.spectrograph_ref].use_stellar_macroturbulence
+        spectrograph = mc.common_models[self.spectrograph_ref]
+        self.use_instrument_specific_line = not spectrograph.use_stellar_lines
+        self.use_instrument_macroturbulence = not spectrograph.use_stellar_macroturbulence
         if self.use_instrument_specific_line:
             self.list_pams_common.discard('natural_contrast')
             self.list_pams_common.discard('natural_broadening')
             self.list_pams_common.update(['line_broadening'])
             self.list_pams_common.update(['line_contrast'])
 
-        if self.use_instrument_specific_line:
+        if self.use_instrument_macroturbulence:
             self.list_pams_common.discard('macroturbulence')
             self.list_pams_common.update(['line_macroturbulence'])
 
+        self.use_rv_zero_point = spectrograph.fit_rv_zero_point
+        self.use_instrument_rv_zero_point = spectrograph.use_instrument_zero_point
+
+        if self.use_rv_zero_point:
+            if self.use_instrument_rv_zero_point:
+                self.list_pams_common.update(['line_rv_center'])
+            else:
+                self.list_pams_common.update(['rv_center'])
 
         # HARPS-N instrumental braodening: FWHM of 3.1 pixels
         # At 530 nm for example, in the center of the CCD,
@@ -237,7 +261,7 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
             'rv_step': mc.common_models[self.spectrograph_ref].rv_step,
         }
 
-
+        self.fit_ccf = kwargs.get("fit_ccf", self.fit_ccf)
         # --- Grids ---
         self.star_ngrid = kwargs.get("star_ngrid", 101)
         # Odd numbers of cells, so that one cell sits exactly on the body centre.
@@ -327,8 +351,19 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
         else:
                 star['natural_contrast'] = parameter_values['natural_contrast']
                 star['natural_broadening'] = parameter_values['natural_broadening']
-        if self.body_ccf_model == 'macroturbulence':
+
+        if self.use_rv_zero_point:
+            if self.use_instrument_rv_zero_point:
+                star['rv_center'] = parameter_values['line_rv_center']
+            else:
+                star['rv_center'] = parameter_values['rv_center']
+        else:
+            star['rv_center'] = 0.0
+
+        if self.use_instrument_macroturbulence:
             star['macroturbulence'] = parameter_values['line_macroturbulence']
+        else:
+            star['macroturbulence'] = parameter_values['macroturbulence']
 
         star['instrumental_broadening'] = parameter_values['instrumental_broadening']
 
@@ -347,8 +382,7 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
             part is subtracted),
           * its centre (the out-of-transit radial velocity),
           * the exact total flux of the star (used to normalise the covered flux).
-        Returns the out-of-transit radial velocity [m/s] (should be ~0 without
-        convective blueshift).
+        The out-of-transit radial velocity [m/s] is stored in the grid cache.
         """
 
         # Convective blueshift: v_conv(mu) = c0 + c1 * mu, with c0 chosen so that
@@ -380,7 +414,7 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
         if self.only_lightcurve:
             return
 
-        if self.use_model_ccf:
+        if self.use_model_ccf or self.fit_ccf:
             self.star_grid["ccf_total"] = self.ccf_of_cells(v, I, mu, star['natural_contrast'], star['natural_broadening'], star['macroturbulence'])
             # Out-of-transit CCF as seen by the instrument (normalised to 1), and its centre.
             self.star_grid["ccf_star"] = self.instrumental_broadening_method(self.star_grid["ccf_total"] / np.max(self.star_grid["ccf_total"]), star['instrumental_broadening'])
@@ -388,14 +422,9 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
         else:
             self.star_grid["rv_unperturbed"] = 0.0
 
-        #Safety check: without convective blueshift the star is symmetric, so
-        #its CCF must be centred on zero.
-        no_convection = (star['convective_c1'] == 0.0 and star['convective_c2'] == 0.0 and star['convective_c3'] == 0.0)
         print("Reference stellar CCF is centred on {0:.2f} m/s".format(self.star_grid["rv_unperturbed"]))
-        #if no_convection and abs(self.star_grid["rv_unperturbed"]) > 1.0:
-        #    raise RuntimeError(f"Reference stellar CCF is not centred on 0: "
-        #                       f"{self.star_grid['rv_unperturbed']:.2f} m/s. Check the stellar parameters.")
-
+    
+    # This method is not used anymore, we left it here for reference
     def stellar_brightness_and_velocity(self, x, y, star):
         """
         Brightness (limb darkening, not normalised) and line-of-sight velocity
@@ -434,6 +463,8 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
 
         # Convective blueshift (zero if convective_c1 = 0).
         velocity = velocity + star["convective_c0"] + self.retrieve_convective_rv(mu, star)
+        # Shift the local line centres into the observed CCF velocity frame.
+        velocity = velocity + star.get("rv_center", 0.0)
         return brightness, velocity, mu
 
 
@@ -463,8 +494,9 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
 
         ccf = np.zeros(self.len_zz)
         for start in range(0, velocities.size, 20000):
-            v = velocities[start:start + 20000, None]
-            b = brightnesses[start:start + 20000, None]
+            block = slice(start, start + 20000)
+            v = velocities[block, None]
+            b = brightnesses[block, None]
             delta_squared = (self.zz[None, :] - v) ** 2
 
             if macroturbulence == 0:
@@ -661,7 +693,7 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
 
         # Each cell contributes  brightness x (its area) / (total stellar flux).
         cell_flux = brightness * weight * grid["area_per_cell"] * rescale / self.star_grid["total_flux"]
-        return self.ccf_of_cells(velocity, cell_flux, limbangle, self.star['natural_contrast'], self.star['natural_broadening'], self.star['macroturbulent_broadening']), cells_area * rescale
+        return self.ccf_of_cells(velocity, cell_flux, limbangle, self.star['natural_contrast'], self.star['natural_broadening'], self.star['macroturbulence']), cells_area * rescale
 
     def body_rvstar(self, grid, body_x, body_y, hidden_by=None):
 

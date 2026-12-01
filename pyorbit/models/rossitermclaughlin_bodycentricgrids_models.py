@@ -61,7 +61,6 @@ class RossiterMcLaughlin_Classic(RossiterMcLaughlin_BodyCentricGrids_Abstract):
         self.initialize_rv_axes = True
 
         self.model_class = 'rossiter_mclaughlin'
-
         
     def precompute(self, parameter_values, dataset):
         self._precompute(parameter_values, dataset)

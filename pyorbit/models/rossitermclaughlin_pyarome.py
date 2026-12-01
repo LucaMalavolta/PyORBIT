@@ -81,30 +81,38 @@ class RossiterMcLaughlin_Pyarome(AbstractModel, AbstractTransit):
         else:
             x0 = dataset.x0
 
+        rm_args = (
+            float(parameter_values['lambda']),
+            1. * x0,  # Older versions of pyarome.RM modify the input times.
+            float(parameter_values['P']),
+            float(parameter_values['i']),
+            float(parameter_values['e']),
+            float(parameter_values['omega']),
+            float(parameter_values['Tc'] - dataset.Tref),
+            float(parameter_values['a_Rs']),
+            float(parameter_values['quadratic_ld_c1']),
+            float(parameter_values['quadratic_ld_c2']),
+            float(parameter_values['instrumental_broadening']),
+            float(parameter_values['v_sini']),
+            float(parameter_values['measured_ccf_width'] / constants.sigma2FWHM),
+            float(parameter_values['macroturbulence']),
+            2,
+            float(parameter_values['R_Rs']),
+        )
+        use_ccf = self.arome_parameters['measurement_technique'] == 'ccf'
+        method = 'RM_CCF' if use_ccf else 'RM_iodine'
+        compute_rm = getattr(pyarome, method, None)
+
         try:
-            rv_model = pyarome.RM(1. * parameter_values['lambda'],
-                            1. * x0,   # workaround to avoid modification of the dataset
-                            1. * parameter_values['P'],
-                            1. * parameter_values['i'],
-                            1. * parameter_values['e'],
-                            1. * parameter_values['omega'],
-                            1. * parameter_values['Tc']-dataset.Tref,
-                            1. * parameter_values['a_Rs'],
-                            1. * parameter_values['quadratic_ld_c1'],
-                            1. * parameter_values['quadratic_ld_c2'],
-                            1. * parameter_values['instrumental_broadening'],
-                            1. * parameter_values['v_sini'],
-                            1. * parameter_values['measured_ccf_width']/ constants.sigma2FWHM,
-                            1. * parameter_values['macroturbulence'],
-                            2,
-                            1. * parameter_values['R_Rs'])
+            if compute_rm is None:
+                ccf, iodine, offset = pyarome.RM(*rm_args)
+                signal = ccf if use_ccf else iodine
+            else:
+                signal, offset = compute_rm(*rm_args)
         except RuntimeError:
             return -np.inf
 
-        if rv_model[2]!=0:
+        if offset != 0:
             return -np.inf
 
-        if self.arome_parameters['measurement_technique'] == 'ccf':
-            return rv_model[0]*1000.
-        elif self.arome_parameters['measurement_technique'] == 'iodine':
-            return rv_model[1]*1000.
+        return signal * 1000.

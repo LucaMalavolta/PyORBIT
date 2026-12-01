@@ -31,7 +31,14 @@ class CommonSpectrograph(AbstractCommon):
             'fixed' : 1.5,
             'unit': 'km/s',
         },
-
+    'line_rv_center':
+        {
+            'bounds': [-3e2, 3e2],
+            'priors': ['Uniform', []],
+            'spaces': 'Linear',
+            'fixed' : 0.0,
+            'unit': 'km/s',
+        },
     'instrumental_broadening': # FWHM of the spectra line
         {
             'bounds': [0.0, 10.0],
@@ -95,6 +102,8 @@ class CommonSpectrograph(AbstractCommon):
         self.rv_step = 0.5 # km/s
         self.use_stellar_lines = True
         self.use_stellar_macroturbulence = True
+        self.use_rv_zero_point = False
+        self.use_instrument_rv_zero_point = False
 
     def initialize_model(self, mc, **kwargs):
 
@@ -110,6 +119,14 @@ class CommonSpectrograph(AbstractCommon):
         for keyword in keywords_use_stellar_macroturbulence:
             self.use_stellar_macroturbulence = kwargs.get(keyword, self.use_stellar_macroturbulence)
 
+        for keyword in keywords_use_rv_zero_point:
+            self.use_rv_zero_point = kwargs.get(keyword, self.use_rv_zero_point)
+        
+        for keyword in keywords_use_instrument_rv_zero_point:
+            self.use_instrument_rv_zero_point = kwargs.get(keyword, self.use_instrument_rv_zero_point)
+        
+        if self.use_instrument_rv_zero_point:
+            self.use_rv_zero_point = True
 
 
     def print_info(self):
