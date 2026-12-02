@@ -53,48 +53,29 @@ Model-wide keywords, with the default value in boldface.
 
 ## Examples
 
-To use the single-planet Legacy model with the
-[Classic HD 189733 example](classic.md#examples), keep its datasets and common
-objects and substitute this `models.rossiter_mclaughlin` block. Increasing
-`star_ngrid` improves spatial resolution at a substantial computational cost.
-
-```yaml
-models:
-  rossiter_mclaughlin:
-    model: rossitermclaughlin_legacy
-    spectrograph: spectrograph_HARPS
-    limb_darkening: limb_darkening_HARPS
-    planets:
-      - b
-    star_ngrid: 101
-    time_step: 49
-```
+To run the Legacy model on the current HD 189733 data, set
+`models.rossiter_mclaughlin.model` to `rossitermclaughlin_legacy` in the
+single-planet configuration. `star_ngrid` controls the spatial resolution
+and computation time. [HD 189733 Classic RM YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/rossiter_mclaughlin/example01_HD189733_rossitermclaughlin_standard.yaml)
 
 (rossitermclaughlin_multiplanets_legacy)=
 ## Multi-planet variant for overlapping transits
 
-Use `rossitermclaughlin_multiplanets_legacy` and list the transiting planets
-in `planets`. At each time sample, the model combines their masks on the
-stellar grid, so grid points covered by more than one planet are counted
-once. Each planet has its own transit geometry and projected obliquity.
-The stellar rotation, limb darkening and CCF line properties are shared.
+The `rossitermclaughlin_multiplanets_legacy` variant takes the transiting
+planets from `planets`. Its stellar grid uses `star_ngrid: 301` by default.
+Each planet has its own transit geometry and projected obliquity. The
+stellar rotation, limb darkening and CCF line properties are shared.
 
-The multi-planet variant uses the same inputs and keywords, with a default
-`star_ngrid` of `301`.
-
-The archived TOI-837 configuration illustrates the multi-planet model
-selection. [Historical TOI-837 Legacy configuration](https://github.com/LucaMalavolta/PyORBIT_examples/blob/9044b562ae6f34636d8bfafc40e2979d62efe9a9/rossiter_mclaughlin/example03_simplified_TOI837_legacyRML_multiplanets.yaml)
-
-```yaml
-models:
-  rossiter_mclaughlin:
-    model: rossitermclaughlin_multiplanets_legacy
-    limb_darkening: limb_darkening
-    planets:
-      - b
-      - c
-```
+The published HD 189733 example uses `model: rossitermclaughlin_multiplanets`,
+an alias for `rossitermclaughlin_classic_multiplanets`. That configuration
+runs with the Classic implementation.
+[Multi-planet Classic RM model](classic.md#multi-planet-variant-for-overlapping-transits) ·
+[HD 189733 multi-planet Classic RM YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/rossiter_mclaughlin/example03_HD189733_rossitermclaughlin_multiplanets.yaml)
 
 ```{warning}
-The archived example stops during RM evaluation with `KeyError: 'b_R_Rs'`.
+Selecting `model: rossitermclaughlin_multiplanets_legacy` in a copy of the
+HD 189733 configuration can raise `KeyError: 'b_R_Rs'` during RM evaluation.
+The Legacy occultation check looks up `b_R_Rs` when planet `b` is on the
+near side of its orbit. PyORBIT supplies `b__R_Rs` for both fixed and
+sampled values of `R_Rs`.
 ```

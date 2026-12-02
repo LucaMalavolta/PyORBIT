@@ -68,11 +68,11 @@ uses the mean exposure duration.
 
 ## Examples
 
-The HD 189733 Reloaded example uses the local HARPS CCF velocities in km/s
-for both transit nights. The files include an `exptime` column in seconds.
-The model selects the fixed stellar grid, with `use_differential_rotation: True`
-and `convective_order: 2` set in `common.star.star_parameters`.
-[HD 189733 RM Reloaded configuration](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/rossiter_mclaughlin/example04_HD189733_rossitermclaughlin_reloaded.yaml)
+The HD 189733 example fits the local HARPS CCF velocities in km/s for both
+transit nights. Each file includes an `exptime` column in seconds.
+The `rossiter_mclaughlin` model selects a fixed stellar grid and reads the
+differential rotation and second-order convective settings from
+`common.star.star_parameters`. [Full HD 189733 RM Reloaded YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/rossiter_mclaughlin/example04_HD189733_rossitermclaughlin_reloaded.yaml)
 
 ```yaml
 inputs:
@@ -98,3 +98,6 @@ models:
     star_ngrid: 201
     time_step: 49
 ```
+
+[Local CCF velocities for 2007-07-19](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/rossiter_mclaughlin/datasets/ccf_rmr_HARPS_G2_postfit_2007-07-19_reloaded.dat) ·
+[Local CCF velocities for 2007-08-28](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/rossiter_mclaughlin/datasets/ccf_rmr_HARPS_G2_postfit_2007-08-28_reloaded.dat)

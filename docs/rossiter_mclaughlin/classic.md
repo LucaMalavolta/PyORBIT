@@ -93,7 +93,8 @@ The HD 189733 configuration combines TESS photometry, orbital RVs and two
 HARPS transit nights. This excerpt shows one HARPS night, whose RV file
 includes an `exptime` column in seconds. The `rv_planets` component models
 the orbital RV and `rossiter_mclaughlin` models the transit anomaly.
-[HD 189733 Classic RM configuration](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/rossiter_mclaughlin/example01_HD189733_rossitermclaughlin_standard.yaml)
+[Full HD 189733 Classic RM YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/rossiter_mclaughlin/example01_HD189733_rossitermclaughlin_standard.yaml) ·
+[HARPS RV data for 2007-07-19](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/rossiter_mclaughlin/datasets/RVfile_2007-07-19_PyORBIT.dat)
 
 ```yaml
 inputs:
@@ -149,9 +150,9 @@ stellar surface, limb darkening and spectrograph. The requirements and other
 keywords are the same as for the single-planet model.
 
 The HD 189733 example adds a second transiting body, `c`, with a fixed
-period and mid-transit epoch. Both bodies contribute to the RM component,
-while the `rv_planets` component models the orbital RV from `b`.
-[HD 189733 multi-planet Classic RM configuration](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/rossiter_mclaughlin/example03_HD189733_rossitermclaughlin_multiplanets.yaml)
+period and time of inferior conjunction. Both bodies contribute to the RM
+component, and `rv_planets` models the orbital RV from `b`.
+[Full HD 189733 multi-planet Classic RM YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/rossiter_mclaughlin/example03_HD189733_rossitermclaughlin_multiplanets.yaml)
 
 ```yaml
 common:

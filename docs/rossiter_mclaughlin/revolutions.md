@@ -84,14 +84,15 @@ model, a shared master CCF.
 
 ## Examples
 
-The HD 189733 configurations fit the HARPS CCF time series alongside
-TESS photometry and orbital RVs.
+Both HD 189733 configurations fit the HARPS CCF time series alongside
+TESS photometry and orbital RVs. They use the default planet-centred grid.
+The listed `star_ngrid` setting applies when `use_stellar_grid: True`.
 
 ### Standard formulation
 
-The standard example fits local residual CCFs and explicitly selects
-`use_improved_model: False`.
-[HD 189733 standard RM Revolutions configuration](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/rossiter_mclaughlin/example05_HD189733_rossitermclaughlin_revolutions_standard.yaml)
+The standard example fits local residual CCFs with `use_improved_model: False`.
+[Full HD 189733 standard RM Revolutions YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/rossiter_mclaughlin/example05_HD189733_rossitermclaughlin_revolutions_standard.yaml) ·
+[Standard HARPS CCF dataset](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/rossiter_mclaughlin/datasets/ccf_rmr_HARPS_G2_prefit_original.pkl)
 
 ```yaml
 inputs:
@@ -116,20 +117,28 @@ models:
 
 ### Improved formulation
 
-The improved example fits normalized observed CCFs using the out-of-transit
-master stored in the same file. These are the input and model settings that
-differ from the standard configuration.
-[HD 189733 improved RM Revolutions configuration](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/rossiter_mclaughlin/example06_HD189733_rossitermclaughlin_revolutions_improved.yaml)
+The improved example fits normalized observed CCFs with `use_improved_model: True`.
+The same input file supplies the out-of-transit master CCF.
+[Full HD 189733 improved RM Revolutions YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/rossiter_mclaughlin/example06_HD189733_rossitermclaughlin_revolutions_improved.yaml) ·
+[Improved HARPS CCF dataset](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/rossiter_mclaughlin/datasets/ccf_rmr_HARPS_G2_prefit_improved.pkl)
 
 ```yaml
 inputs:
   RVrevolutions_HARPS_G2:
+    dataset_2d: True
     file: ./datasets/ccf_rmr_HARPS_G2_prefit_improved.pkl
+    kind: CCF
+    models:
+      - rossiter_mclaughlin
 
 models:
   rossiter_mclaughlin:
+    model: rossitermclaughlin_revolutions
+    spectrograph: spectrograph_HARPS
+    limb_darkening: limb_darkening_HARPS
+    planets:
+      - b
     use_improved_model: True
+    star_ngrid: 201
+    time_step: 49
 ```
-
-`star_ngrid: 201` applies when `use_stellar_grid: True`. The linked
-configurations use the default planet-centred grid.

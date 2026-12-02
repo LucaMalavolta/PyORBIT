@@ -79,7 +79,7 @@ class RossiterMcLaughlin_Legacy(AbstractModel, AbstractTransit):
 
     def print_info(self):
         print("*** model {0:s} parameters:".format(self.model_name))
-        print("    instrument: ", mc.common_models[ self.spectrograph_ref].common_ref)
+        print("    instrument: ", self.spectrograph_ref)
         for key, value in self.ccf_variables.items():
             print(f"        {key}: {value}")
         print(f"        {'n_grid'}: {self.star_grid['n_grid']}")

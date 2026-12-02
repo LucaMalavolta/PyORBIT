@@ -41,9 +41,8 @@ Model-wide keywords, with the default value in boldface.
 ## Examples
 
 The HD 189733 configuration combines PyARoME with the orbital RV model
-on the HARPS transit nights. This excerpt shows one night and the
-spectrograph priors, including the two quadratic limb-darkening coefficients.
-[HD 189733 PyARoME configuration](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/rossiter_mclaughlin/example02_HD189733_rossitermclaughlin_pyarome.yaml)
+on the HARPS transit nights. The spectrograph priors include the two
+quadratic limb-darkening coefficients. [Full HD 189733 PyARoME YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/rossiter_mclaughlin/example02_HD189733_rossitermclaughlin_pyarome.yaml)
 
 ```yaml
 inputs:

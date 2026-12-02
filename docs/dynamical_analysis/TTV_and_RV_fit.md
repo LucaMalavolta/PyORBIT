@@ -1,11 +1,14 @@
 (TTV_and_RV_fit)=
 
-# TTV and RV fit 
+# TTV and RV fit
 
-In this example we will model the planetary system around TOI-1130 ([Huang et al. 2020](https://ui.adsabs.harvard.edu/abs/2020ApJ...892L...7H/abstract)) , using the Transit Timing Variations (TTVs) from [Borsato et al. 2024] (https://ui.adsabs.harvard.edu/abs/2024A%26A...689A..52B/abstract) and the Radial Velocity (RV)measurements from [Korth et al. 2023](https://ui.adsabs.harvard.edu/abs/2023A%26A...675A.115K/abstract)
+The example fits transit timing variations (TTVs) for two interacting
+planets together with a radial-velocity (RV) time series.
 
 ```{note}
-Both `PyORBIT` and `TRADES` measure and predict the *times of inferior cinjunction $T_c$* , which may differ from the *central times of transit* for eccentric orbits. For short, we will call the former **transit times**
+PyORBIT and TRADES predict the time of inferior conjunction $T_c$.
+For eccentric orbits it can differ from the centre of the transit.
+This guide uses **transit time** for $T_c$.
 ```
 
 ## Model definition and requirements
@@ -28,9 +31,10 @@ Each dataset will have its corresponding jitter parameter. To use the same jitte
 
 ### The planet model
 
-When modelling the radial velocities or the transit of non-interacting planets, the relative geometry of the orbits (how the orbital planes are positioned with respect to each other) is not relevant, and that allows us to fix several orbital parameters without affecting the final outcome. For example, it is customary to fix the longitude of the ascending note $\Omega$ (either to $0^{\circ}$ or $180^{\circ}$) and set the eccentricity to zero (circular orbit). For the modelling of radial velocity, we don't even need to know the orbital inclination or the mass of the planets.
-
-Dynamical modelling works differently. First of all, we need to include the true masses of the planets (and therefore also the mass of the star) to properly compute how they interact with each other. We must also know how the orbits are oriented with each other, using one of the planet as reference. These are the orbital parameter we have to include for each planet:
+For independent Keplerian RV fits, each planet's mass and orbital inclination enter through the RV semi-amplitude. Dynamical modelling needs
+the planet-to-star mass ratios to compute gravitational interactions and
+the relative orbital orientations to capture their effects. The main
+orbital parameters are listed below.
 
 | Name        | Symbol | Parameter | Unit     |
 | :---        | :-- | :----     | :---     |
@@ -38,18 +42,22 @@ Dynamical modelling works differently. First of all, we need to include the true
 | mean_long | $L_0$ | Mean longitude of the orbit at $T_{\rm ref}$  | degrees |
 | e      | $e$ | eccentricity of the orbit | adimensional |
 | omega  | $\omega_p$ | argument of periastron of the *planet*  | degrees |
-| M_Me | $M_{\rm p}$ | planet mass in Earth masses | $M_\oplus$ |
+| `M_Me` | $M_{\rm p}$ | planet mass in Earth masses | $M_\oplus$ |
+| `Me_Ms` | | planet mass in Earth masses divided by stellar mass in solar masses | dimensionless |
 | i | $i$ | orbital inclination with respect to the plane of the sky | degrees |
-| Omega  | $\Omega$ | longitude of the ascending note | degrees |
-%| R_Rs | $k$ | planet radius in stellar radii | $R_\star$ |
+| Omega  | $\Omega$ | longitude of the ascending node | degrees |
 
-In transit fitting, the maximum value allowed for the inclination is set to $90^{\circ}$, as two inclinations equidistant from $90^{\circ}$ would produce the same signal. For the same reason, the impact parameter $b$ is forced to be positive.
+A transit light curve alone is symmetric about $i=90^{\circ}$. Dynamical
+interactions can distinguish between different mutual inclinations. For
+example, $i_b=87^{\circ}$ and $i_c=93^{\circ}$ can produce the same transit
+shapes as $i_b=i_c=87^{\circ}$, with different dynamical signatures. If you
+fix the reference planet's inclination below $90^{\circ}$, allow the other
+inclinations to span both sides of $90^{\circ}$ when fitting mutual
+inclinations. With impact parameters, the equivalent is to allow both signs
+of $b$ for those planets.
 
-In dynamical modelling, mutual inclinations play a role: two planets $i_b=87^{\circ}$ and $i_c=93^{\circ}$ would produce the same transit signal of two planets with $i_b=i_c=87^{\circ}$, but different dynamical signature.
-
-After fixing the quadrant of the reference planet by forcing its inclination below $90^{\circ}$, we must allow for the other planets to expler both quadrants. If we are using the impact parameter $b$, we have to allow for negative values for all the planets except the first one.
-
-For similar reasons, we fix the longitude of the ascending node the first planet $\Omega$ to $180^{\circ}$, and leave it free for the other planets.
+Fix one planet's longitude of the ascending node $\Omega$ to define the
+reference direction. Fit the other nodes as needed to model mutual inclinations.
 
 ## Keywords
 
@@ -63,79 +71,82 @@ Set the following keywords on each object under `common.planets`.
 * accepted values: `True` | **`False`**
 * set to `True` to use `M_Me` for the planet mass.
 
+**use_scaled_mass**
+* accepted values: `True` | **`False`**
+* set to `True` to sample the scaled mass `Me_Ms`, as in the example below.
+
 **use_inclination**
 * accepted values: `True` | **`False`**
 * set to `True` to use orbital inclination `i` directly.
 
 ## Examples
 
-The TOI-1130 configuration uses two transit-time datasets and two RV datasets.
+The dataset section assigns a transit-time series to each planet and an
+RV series to `rv_planets`. In `models.Tc_model.models`, `ttv_b` and `ttv_c`
+map their corresponding datasets to planets `b` and `c`.
+[Full RV and TTV YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/photodynamical_analysis/example01_RV_TTV_dynamical.yaml)
 
-```{eval-rst}
-.. code-block:: yaml
-  :linenos:
+```yaml
+inputs:
+  TCdata_b:
+    file: datasets_mod01/NB2_observations_PyORBIT.dat
+    kind: transit_time
+    models: ttv_b
+  TCdata_c:
+    file: datasets_mod01/NB3_observations_PyORBIT.dat
+    kind: transit_time
+    models: ttv_c
+  RVdata:
+    file: datasets_mod01/obsRV_PyORBIT.dat
+    kind: radial_velocity
+    models: rv_planets
+    boundaries:
+      jitter: [0.00, 20.0]
 
-  inputs:
-    TCdata_b:
-      file: ../dataset_pyorbit/borsato24_t0_planetb_MOD.dat
-      kind: transit_time
-      models: ttv_b
-    TCdata_c:
-      file: ../dataset_pyorbit/borsato24_t0_planetc_MOD.dat
-      kind: transit_time
-      models: ttv_c
-    HARPS_RVdata:
-      file: ../dataset_pyorbit/korth23_harps_rvs.dat
-      kind: radial_velocity
-      models:
-        - rv_planets
-    PFS_RVdata:
-      file: ../dataset_pyorbit/korth23_pfs_rvs.dat
-      kind: radial_velocity
-      models:
-        - rv_planets
-```
-
-In the example below, planet $b$ acts as the reference planet. For planet $c$, we constrained $\Omega$ to avoid retrograde orbits.
-
-```{code-block} yaml
-  :lineno-start: 20
-
-  common:
+models:
+  Tc_model:
+    kind: transit_times
     planets:
-      b:
-        orbit: dynamical
-        parametrization: Eastman2013
-        use_mass: True
-        use_inclination: True
-        boundaries:
-          P: [4.00, 4.10]
-          M_Me: [10., 30.0]
-          i: [85., 90.]
-          e: [0.00, 0.20]
-        priors:
-          i: ['Gaussian', 87.5, 0.1]
-          P: ['Gaussian', 4.074554, 0.01]
-        spaces:
-          P: Linear
-          M_Me: Linear
-        fixed:
-          Omega: 180.000
-      c:
-        orbit: dynamical
-        parametrization: Eastman2013
-        use_mass: True
-        use_inclination: True
-        boundaries:
-          P: [8.30, 8.40]
-          M_Me: [300.0, 350.0]
-          i: [85., 95.]
-          e: [0.00, 0.20]
-          Omega: [90.0, 270.]
-        priors:
-          #i: ['Gaussian', 87.6, 0.1]
-          P: ['Gaussian', 8.3501898, 0.01]
-        spaces:
-          P: Linear
-          M_Me: Linear
+      - b
+      - c
+    models:
+      ttv_b: b
+      ttv_c: c
+  rv_planets:
+    planets:
+      - b
+      - c
 ```
+
+[Planet b transit times](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/photodynamical_analysis/datasets_mod01/NB2_observations_PyORBIT.dat) ·
+[Planet c transit times](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/photodynamical_analysis/datasets_mod01/NB3_observations_PyORBIT.dat) ·
+[Radial velocities](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/photodynamical_analysis/datasets_mod01/obsRV_PyORBIT.dat)
+
+Both planet definitions use `orbit: dynamical` and sample `Me_Ms`.
+This configuration fixes the inclinations, radius ratios and ascending nodes.
+The excerpt shows the settings for planet `b`.
+
+```yaml
+common:
+  planets:
+    b:
+      use_scaled_mass: True
+      use_inclination: True
+      orbit: dynamical
+      parametrization: Eastman2013
+      boundaries:
+        P: [16.8, 17.3]
+        Me_Ms: [0.1, 300.0]
+        e: [0., 0.25]
+        i: [80., 100.]
+      spaces:
+        P: Linear
+        Me_Ms: Linear
+      fixed:
+        Omega: 180.000
+        R_Rs: 0.09490842
+        i: 88.554
+```
+
+To fit the transit photometry directly, see the
+[photodynamical fit](photodynamical_fit.md).

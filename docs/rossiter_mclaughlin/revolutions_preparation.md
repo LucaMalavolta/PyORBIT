@@ -49,8 +49,9 @@ and the master.
 
 ## 4. Choose the data representation
 
-For the improved model, retain the normalized in-transit CCFs as `data` and
-store one copy of the normalized master CCF per exposure in `ccf_master`.
+For the improved model, store the normalized CCFs selected by the extended
+transit mask in `data`. For each exposure, store the corresponding night's
+normalized master CCF in `ccf_master`.
 Use this representation when preparing data for the multi-planet Full Model.
 
 For the original formulation, the example uses a transit light curve $F(t)$
@@ -84,25 +85,17 @@ The pickle must contain the following keys:
 | `offset` | scalar or compatible flag array | standard PyORBIT offset flag |
 | `subset` | scalar or compatible flag array | standard PyORBIT subset flag |
 
-A minimal writer has the following structure:
+The HARPS notebook collects the selected exposures from both nights in
+`saved_files`. After filling the arrays, it sets the dataset flags and writes
+the combined file as follows. [HARPS CCF preparation notebook](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/rossiter_mclaughlin/prepare_dataset/prepare_datasets_for_RMR_HARPS_G2.ipynb)
 
 ```python
-import pickle
+saved_files['jitter'] = 0
+saved_files['offset'] = -1
+saved_files['subset'] = -1
 
-dataset = {
-    "data": ccf_data,
-    "errs": ccf_errors,
-    "ccf_master": master_ccf_2d,
-    "bjd": epochs,
-    "exptime": exposure_times,
-    "2nd_axis": velocity_grid,
-    "jitter": 0,
-    "offset": -1,
-    "subset": -1,
-}
-
-with open("ccf_rmr_improved.pkl", "wb") as stream:
-    pickle.dump(dataset, stream)
+with open(output_name+'_improved.pkl', 'wb') as file:
+    pickle.dump(saved_files, file)
 ```
 
 Use the same row selection for `data`, `errs`, `ccf_master`, `bjd` and

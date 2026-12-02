@@ -19,7 +19,7 @@ transit must have its own fitted mid-time, use the TTV models documented in
 | `batman_transit` | `batman` | Standard transit model with one linear ephemeris per planet. |
 | `pytransit_transit` | `PyTransit` | Standard transit model using the PyTransit backend. It uses the RoadRunner model by default when available. |
 | `batman_transit_rprs_subset` | `batman` | Same linear ephemeris, but with a different `R_Rs` value for each dataset subset. |
-| `pytransit_dynamical` | `PyTransit` | Dynamical transit model. Transit times are predicted by the dynamical model, not fitted as independent TTV parameters. |
+| `pytransit_dynamical` | `PyTransit` | [Photodynamical fit](../dynamical_analysis/photodynamical_fit.md) with transit times and geometry predicted by TRADES. |
 
 The alias `subset_batman_transit_rprs` is accepted for the subset radius-ratio
 model.  The transit, secondary-eclipse and phase-curve model is documented in
