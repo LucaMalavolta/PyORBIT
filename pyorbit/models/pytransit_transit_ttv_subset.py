@@ -53,7 +53,7 @@ class PyTransit_Transit_TTV_Subset(AbstractModel, AbstractTransit):
         if self.use_roadrunner:
             print('Using RoadRunner Model from PyTransit')
 
-        self._prepare_planetary_parameters(mc, **kwargs)
+        self._prepare_planet_parameters(mc, **kwargs)
         self._prepare_limb_darkening_coefficients(mc, **kwargs)
 
         self.list_pams_common.discard('Tc')
@@ -125,8 +125,8 @@ class PyTransit_Transit_TTV_Subset(AbstractModel, AbstractTransit):
         if self.code_options[dataset.name_ref]['sample_factor'] == 1:
             self.code_options[dataset.name_ref]['exp_time'] = 0.
 
-        exptimes= np.ones(transit_index) * self.code_options[dataset.name_ref]['exp_time']
-        nsamples= np.ones(transit_index) * self.code_options[dataset.name_ref]['sample_factor']
+        exptimes= np.ones(self.number_of_transits[dataset.name_ref]) * self.code_options[dataset.name_ref]['exp_time']
+        nsamples= np.ones(self.number_of_transits[dataset.name_ref]) * self.code_options[dataset.name_ref]['sample_factor']
 
         self.subset_selection[dataset.name_ref] = (subset_flag >= 0)
 
@@ -151,7 +151,7 @@ class PyTransit_Transit_TTV_Subset(AbstractModel, AbstractTransit):
             else:
                 return x0_input * 0.
 
-        self.update_parameter_values(parameter_values, dataset.Tref)
+        self.update_parameter_values(parameter_values)
 
         if parameter_values['i'] == 0.0:
             return 0.

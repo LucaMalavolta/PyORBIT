@@ -81,25 +81,34 @@ class CommonStarParameters(AbstractCommon):
                 'fixed' : 5777,
                 'unit': 'kelvin',
             },
-        'line_contrast':
+        'natural_contrast':
             {
-                'bounds': [0., 100.],
+                'bounds': [0., 1.],
                 'priors': ['Uniform', []],
                 'spaces': 'Linear',
-                'fixed' : 50,
-                'unit': 'percentual',
+                'fixed' : 0.5,
+                'unit': 'relative depth',
             },
-        'line_fwhm':
+        'natural_broadening':
             {
-                'bounds': [0., 12.],
+                'bounds': [0., 5.],
                 'priors': ['Uniform', []],
                 'spaces': 'Linear',
-                'fixed' : 6,
+                'fixed' : 1.5,
                 'unit': 'km/s',
             },
         'rv_center':
             {
                 'bounds': [-3e2, 3e2],
+                'priors': ['Uniform', []],
+                'spaces': 'Linear',
+                'fixed' : 0.0,
+                'unit': 'km/s',
+            },
+
+        'rv_offset':
+            {
+                'bounds': [-5.0, 5.0],
                 'priors': ['Uniform', []],
                 'spaces': 'Linear',
                 'fixed' : 0.0,
@@ -145,7 +154,54 @@ class CommonStarParameters(AbstractCommon):
                 'fixed' : 0.0,
                 'unit': 'unit',
             },
-
+        'offset_ra':
+            {
+                'bounds': [-100.00, 100.00],
+                'priors': ['Uniform', []],
+                'spaces': 'Linear',
+                'fixed' : 0.0,
+                'unit': 'mas',
+            },
+        'offset_dec':
+            {
+                'bounds': [-100.00, 100.00],
+                'priors': ['Uniform', []],
+                'spaces': 'Linear',
+                'fixed' : 0.0,
+                'unit': 'mas',
+            },
+        'pm_ra':
+            {
+                'bounds': [-5000.00, 5000.00],
+                'priors': ['Uniform', []],
+                'spaces': 'Linear',
+                'fixed' : 0.0,
+                'unit': 'mas/yr',
+            },
+        'pm_dec':
+            {
+                'bounds': [-5000.00, 5000.00],
+                'priors': ['Uniform', []],
+                'spaces': 'Linear',
+                'fixed' : 0.0,
+                'unit': 'mas/yr',
+            },
+        'parallax':
+            {
+                'bounds': [0.001, 2000.00],
+                'priors': ['Uniform', []],
+                'spaces': 'Linear',
+                'fixed' : 0.0,
+                'unit': 'mas',
+            },
+        'macroturbulence':
+            {
+                'bounds': [0.0, 20.0],
+                'priors': ['Uniform', []],
+                'spaces': 'Linear',
+                'fixed' : 1.5,
+                'unit': 'km/s',
+            },
     }
     recenter_pams = OrderedSet()
 
@@ -210,6 +266,12 @@ class CommonStarParameters(AbstractCommon):
             mass from the star from radial velocities or photometry, so the mass should have lower priority
             as a free parameter.
         """
+
+        if 'density' not in kwargs['priors'] and 'mass' in kwargs['priors'] and 'radius' in kwargs['priors']:
+            self.compute_mass = False
+            self.compute_radius = False
+            self.compute_density = True
+
         self.compute_mass = kwargs.get('compute_mass', self.compute_mass)
         self.compute_radius = kwargs.get('compute_radius', self.compute_radius)
         self.compute_density = kwargs.get('compute_density', self.compute_density)
@@ -237,14 +299,50 @@ class CommonStarParameters(AbstractCommon):
         self.convective_order = kwargs.get('convective_order', self.convective_order)
 
         if self.use_equatorial_velocity and self.use_stellar_inclination and self.use_stellar_rotation_period and self.use_stellar_radius:
-            print('Possible source of unexpected behaviour, I will quit')
-            print('These parameters are correlated and should not be all free simultaneously:')
-            print('- stellar rotation period ')
-            print('- stellar radius ')
-            print('- stellar inclination ')
-            print('- equatorial velocity')
+            print("UNRECOVERABLE ERROR model {0:s} :".format(self.common_ref))
+            print('    These parameters are correlated and should not be all free simultaneously:')
+            print('    - stellar rotation period ')
+            print('    - stellar radius ')
+            print('    - stellar inclination ')
+            print('  - equatorial velocity')
             print()
             quit()
+
+
+    def print_info(self):
+        print("*** star {0:s} global parameters:".format(self.common_ref))
+
+        if self.use_equatorial_velocity:
+            print("    equatorial velocity is used as a free parameter")
+        if self.use_stellar_rotation_period:
+            print("    stellar rotation period is used as a free parameter")
+        if self.use_stellar_inclination and not self.use_cosine_stellar_inclination:
+            print("    stellar inclination is used as a free parameter")
+        if self.use_cosine_stellar_inclination:
+            print("    cosine of stellar inclination replaces the stellar inclination as a free parameter")
+        if self.use_differential_rotation:
+            print("    differential rotation is used as a free parameter")
+        if self.use_stellar_radius:
+            print("    stellar radius is used as a free parameter")
+        if self.use_projected_velocity:
+            print("    projected velocity vsin(i) is used as a free parameter when included in a model")
+        else:
+            print("    projected velocity vsin(i) is a derived parameter when required by a model")
+
+        if getattr(self, 'multivariate_pams', None) is not None and len(self.multivariate_pams) > 0:
+            print("    multivariate priors are used for the following parameters:")
+            for pam in self.multivariate_pams:
+                print("        {0:s}".format(pam))
+        if self.compute_mass:
+            print("    mass is computed from radius and density")
+        if self.compute_radius:
+            print("    radius is computed from mass and density")
+        if self.compute_density:
+            print("    density is computed from mass and radius")
+
+        if self.convective_order > 0:
+            print("    convective blueshift is modeled with order {0:d}".format(self.convective_order))
+        print()
 
 
     def define_derived_parameters(self):

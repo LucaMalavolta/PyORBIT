@@ -1,10 +1,13 @@
 from pyorbit.subroutines.common import *
 from pyorbit.models.abstract_model import AbstractModel
-from pyorbit.models.abstract_gaussian_processes import AbstractGaussianProcesses
+from pyorbit.models.abstract_gaussian_processes import (
+    AbstractGaussianProcesses,
+    gaussian_log_likelihood,
+)
 from pyorbit.keywords_definitions import *
 
 from scipy.linalg import cho_factor, cho_solve, lapack, LinAlgError
-from scipy import matrix, spatial
+from numpy import matrix
 
 class GP_Multidimensional_QuasiPeriodicActivity(AbstractModel, AbstractGaussianProcesses):
     ''' Three parameters out of four are the same for all the datasets, since they are related to
@@ -129,15 +132,6 @@ class GP_Multidimensional_QuasiPeriodicActivity(AbstractModel, AbstractGaussianP
         self._dataset_res[d_nstart:d_nend] = dataset.residuals
 
         self.internal_coefficients[d_ind] = [parameter_values['con_amp'], parameter_values['rot_amp']]
-
-    def _compute_distance(self, bjd0, bjd1):
-        X0 = np.array([bjd0]).T
-        X1 = np.array([bjd1]).T
-        return spatial.distance.cdist(X0, X1, lambda u, v: u-v), \
-            spatial.distance.cdist(X0, X1, 'sqeuclidean')
-        # Change after Rajpaul, Barragàn,  priv. comm.
-        #return spatial.distance.cdist(X0, X1, lambda u, v: v-u), \
-        #    spatial.distance.cdist(X0, X1, 'sqeuclidean')
 
     def _compute_submatrix(self, dist_t1, dist_t2, Prot, Prot2, Pdec2, Oamp2):
         phi = 2. * np.pi * dist_t1 / Prot
@@ -322,30 +316,15 @@ class GP_Multidimensional_QuasiPeriodicActivity(AbstractModel, AbstractGaussianP
         # except:
         #    return -np.inf
 
-    ## NEW Addded in PyORBIT v10.10
-    def lnlk_rvonly_compute(self):
+    def lnlk_rvonly_compute(self, dataset_names=None):
+        selection = self._rv_observation_mask(dataset_names)
+        if not np.any(selection):
+            return 0.0
+        if not self.check_hyperparameter_values(self.internal_parameter_values):
+            return -np.inf
 
-        rv_loglike = 0.0
-
-        cov_matrix = self._compute_cov_matrix()
-        Ks = cov_matrix - np.diag(self._dataset_ej2)
-
-        alpha = cho_solve(cho_factor(cov_matrix), self._dataset_res)
-        mu = np.dot(Ks, alpha).flatten()
-
-
-        for dataset_name, d_ind in self._dataset_names.items():
-
-            l_nstart, l_nend = self._dataset_nindex[d_ind]
-
-            env = 1. / self._dataset_ej2[l_nstart:l_nend]
-            residuals = (self._dataset_res[l_nstart:l_nend] - mu[l_nstart:l_nend])
-            n = len(residuals)
-
-            rv_loglike += -0.5 * (n * np.log(2 * np.pi) + np.sum(residuals ** 2 * env - np.log(env)))
-
-        return rv_loglike
-
+        covariance = self._compute_cov_matrix()[np.ix_(selection, selection)]
+        return gaussian_log_likelihood(self._dataset_res[selection], covariance)
 
     def sample_predict(self, dataset, x0_input=None, return_covariance=False, return_variance=False):
 

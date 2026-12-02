@@ -1,3 +1,7 @@
+---
+orphan: true
+---
+
 (gaussian_process_regressionOLD)=
 
 # Gaussian process regression
@@ -15,7 +19,7 @@ In this section, we will discuss only models encompassing independent covariance
 The most common and most reliable kernel for stellar activity  is the quasi-periodic one, following the expression given by [Grunblatt et al. 2015](https://ui.adsabs.harvard.edu/abs/2015ApJ...808..127G/abstract):
 
 ```{math}
-:label: quasiperiodic_grunblatt
+:label: legacy_quasiperiodic_grunblatt
 
 G(t_i, t_j) = h^2  \exp{ \left \{-\frac{\sin^2{[\pi(t_i - t_j)/\theta]}}{2 w ^2} - \left ( \frac{t_i-t_j}{\lambda} \right )^2 \right \} }
 ```
@@ -23,7 +27,7 @@ G(t_i, t_j) = h^2  \exp{ \left \{-\frac{\sin^2{[\pi(t_i - t_j)/\theta]}}{2 w ^2}
 where $\theta$ is equivalent to the rotation period of the star, $w$ is the coherence scale, and $\lambda$ is usually associated to the decay time scale fo the active regions
 
 ```{important}
-It is common to have a factor 2 in the denominator of the aperiodic variation (i.e., $2 \lambda$ rather than $\lambda$) in {eq}`quasiperiodic_grunblatt`. In such a case, it is sufficient to multiply the value of $\lambda$ of `PyORBIT` by a factor $\sqrt(2)$ - keep it in mind when assigning priors!
+It is common to have a factor 2 in the denominator of the aperiodic variation (i.e., $2 \lambda$ rather than $\lambda$) in {eq}`legacy_quasiperiodic_grunblatt`. In such a case, it is sufficient to multiply the value of $\lambda$ of `PyORBIT` by a factor $\sqrt(2)$ - keep it in mind when assigning priors!
 ```
 
 This kernel relies on the `george` package. An independent implementation not relying on any package is available, however it is much slower. 
@@ -39,7 +43,7 @@ This kernel has been introduced by [Perger et al. 2021](https://ui.adsabs.harvar
 If we define $\tau = t_i-t_j$ : 
 
 ```{math}
-:label: quasiperiodic_cosine
+:label: legacy_quasiperiodic_cosine
 
 G(\tau ) = \exp{\frac{-2 \tau^2}{\lambda^2}} *  \left [ h_1^2 \exp{-\frac {
   \sin^2{( \pi \tau / \theta )}}{2 w ^2}} + h_2^2  \cos \frac{ 4\pi \tau}{\theta} \right ]
@@ -79,6 +83,18 @@ In `PyORBIT` unlimited number of additional datasets can be included for the sim
 - model name: ``gp_quasiperiodic``
 - required common objects : ``activity``
 
+## Model parameters
+
+The following parameters will be inherited from the common model (column *Common?: common*) or a different value will be assigned for each dataset (column *Common?: dataset*)
+
+| Name        | Parameter | Common?  | Definition  | Notes |
+| :---        | :-------- | :-------------  | :-----  | :---- |
+| Prot      | rotational period of the star $\theta$ | common | ``activity``     | |
+| Pdec      | Decay time scale of active regions $\lambda$ | common | ``activity``     | |
+| Oamp | Coherence scale $w$ | common | ``activity`` |   |
+| Hamp  | Amplitude of the kernel | dataset | ``activity``     | |
+| Camp  | Amplitude of the cosine part of the kernel | dataset | ``activity``     | |
+
 ## Keywords
 
 Model-wide keywords, with the default value in bold face.
@@ -90,7 +106,6 @@ Model-wide keywords, with the default value in bold face.
 **rotation_decay_condition**
 * accepted values: `True` | **`False`**
 * if activated, it ensures that the decay time scale of the activity regions $\lambda$ is at least twice the rotational period of the star $\theta$
-
 
 ## Examples
 
@@ -105,9 +120,9 @@ The model keywords and the boundaries for the dataset-specific parameters are li
 inputs:
   RVdata:
     file: datasets/K2-141_RV_PyORBIT.dat
-    kind: RV
+    kind: radial_velocity
     models:
-      - radial_velocities
+      - rv_planets
       - gp_quasiperiodic
   BISdata:
     file: datasets/K2-141_BIS_PyORBIT.dat
@@ -164,7 +179,7 @@ common:
         radius: ['Gaussian', 0.681, 0.018]
         density: ['Gaussian', 2.65, 0.08]
 models:
-  radial_velocities:
+  rv_planets:
     planets:
       - b
       - c
@@ -190,18 +205,3 @@ solver:
   recenter_bounds: True
 
 ```
-
-
-
-## Model parameters
-
-The following parameters will be inherited from the common model (column *Common?: common*) or a different value will be assigned for each dataset (column *Common?: dataset*)
-
-| Name        | Parameter | Common?  | Definition  | Notes |
-| :---        | :-------- | :-------------  | :-----  | :---- |
-| Prot      | rotational period of the star $\theta$ | common | ``activity``     | |
-| Pdec      | Decay time scale of active regions $\lambda$ | common | ``activity``     | |
-| Oamp | Coherence scale $w$ | common | ``activity`` |   |
-| Hamp  | Amplitude of the kernel | dataset | ``activity``     | |
-| Camp  | Amplitude of the cosine part of the kernel | dataset | ``activity``     | |
-

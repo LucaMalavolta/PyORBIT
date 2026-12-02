@@ -1,10 +1,18 @@
 from pyorbit.subroutines.common import *
 from pyorbit.models.abstract_model import AbstractModel
 from pyorbit.models.abstract_gaussian_processes import AbstractGaussianProcesses
+from pyorbit.models.spleaf_multidimensional_esp_activity import (
+    _merge_spleaf_series,
+    _restore_spleaf_series_order,
+    _spleaf_noise_variance,
+    _spleaf_rv_log_likelihood,
+    _update_spleaf_jitter_masks,
+)
 from pyorbit.keywords_definitions import *
 
 from scipy.linalg import cho_factor, cho_solve, lapack, LinAlgError
-from scipy import matrix, spatial
+from numpy import matrix
+from scipy import spatial
 import sys
 
 __all__ = ['SPLEAF_Multidimensional_ESP_devel']
@@ -106,10 +114,19 @@ class SPLEAF_Multidimensional_ESP_devel(AbstractModel, AbstractGaussianProcesses
         """ when reloading the .p files, the object is not reinitialized, so we have to skip the
         incremental addition of datasets if they are already present  """
         if dataset.name_ref in self._dataset_nindex:
+            if _restore_spleaf_series_order(self):
+                _update_spleaf_jitter_masks(self)
+                self._reset_kernel()
+            # A saved fit can still contain errors scaled by a different series.
+            rows = self.spleaf_series_index[self._dataset_nindex[dataset.name_ref]]
+            scaled_errors = dataset.e / self.matrix_regularization[dataset.name_ref]
+            if not np.array_equal(self.spleaf_err[rows], scaled_errors):
+                self.spleaf_err[rows] = scaled_errors
+                self._reset_kernel()
             return
 
         ## NEW Addded in PyORBIT v10.10
-        if (dataset.kind == 'RV' or dataset.kind == 'radial_velocity'):
+        if (dataset.kind in ('RV', 'radial_velocity')):
             #TODO remove option 'RV' in version PyORBIT version 12
             self._dataset_rvflag_dict[dataset.name_ref] = True
         else:
@@ -133,21 +150,15 @@ class SPLEAF_Multidimensional_ESP_devel(AbstractModel, AbstractGaussianProcesses
             self._dataset_njitter[dataset.name_ref].append(self._added_jitters)
             self._added_jitters += 1
 
+        scaled_errors = [
+            self._dataset_err[index] / self.matrix_regularization[name]
+            for name, index in self._dataset_nindex.items()
+        ]
         self.spleaf_time, self.spleaf_res, self.spleaf_err, self.spleaf_series_index = \
-            spleaf_cov.merge_series(self._dataset_x0,
-                                    self._dataset_err/self.matrix_regularization[dataset.name_ref],
-                                    self._dataset_err/self.matrix_regularization[dataset.name_ref])
+            _merge_spleaf_series(self._dataset_x0, scaled_errors, scaled_errors)
         self.spleaf_res = np.zeros_like(self.spleaf_err)
 
-        self._jitter_mask = []
-        self._dataset_jitmask = []
-        for dataset_name, temporary_jitmask in self._dataset_temporary_jitmask.items():
-            d_ind = self._dataset_nindex[dataset_name]
-
-            temporary_mask = self.spleaf_series_index[d_ind]
-            for jit_list in temporary_jitmask:
-                self._dataset_jitmask.append(jit_list)
-                self._jitter_mask.append(temporary_mask[jit_list])
+        _update_spleaf_jitter_masks(self)
 
 
         self._added_datasets += 1
@@ -212,57 +223,26 @@ class SPLEAF_Multidimensional_ESP_devel(AbstractModel, AbstractGaussianProcesses
                         self.internal_jitter))
         self.D_spleaf.set_param(input_param, self.D_param)
 
-        return self.D_spleaf.loglike(self.spleaf_res)
+        return self.D_spleaf.loglike(self.spleaf_res) - self._log_scale(self._dataset_nindex)
 
 
-    ## NEW Addded in PyORBIT v10.10
-    def lnlk_rvonly_compute(self):
-        """
-        Randomly reset the kernel with a probability of 0.1%
-        To prevent memory allocations issues I suspect are happening
-        """
-        random_selector = np.random.randint(1000)
-        if random_selector == 50:
-            self._reset_kernel()
+    def _log_scale(self, dataset_names):
+        # Convert the log density from normalized residuals to the data units.
+        return sum(
+            len(self.spleaf_series_index[self._dataset_nindex[name]])
+            * np.log(self.matrix_regularization[name])
+            for name in dataset_names
+        )
 
-
-        input_param = np.concatenate(([self.internal_parameter_values['Prot'],
-                        self.internal_parameter_values['Pdec'],
-                        self.internal_parameter_values['Oamp']],
-                        self.internal_coeff_prime,
-                        self.internal_coeff_deriv,
-                        self.internal_jitter))
-
-        self.D_spleaf.set_param(input_param, self.D_param)
-        #self.D_spleaf.kernel['GP'].set_conditional_coef(series_id=None)
-        #gp_model  = self.D_spleaf.conditional(self.spleaf_res, self.spleaf_time)
-        #residuals = (self.spleaf_res - gp_model)
-        env = np.zeros_like(self.spleaf_err)
-
-        rv_loglike = 0.0
-
-        for dataset_name, d_ind in self._dataset_nindex.items():
-            if not self._dataset_rvflag_dict[dataset_name]:
-                continue
-
-            j_ind = self._dataset_njitter[dataset_name]
-            for j_jit in j_ind:
-                env[self._jitter_mask[j_jit]] = 1. / ((self.spleaf_err[self._jitter_mask[j_jit]]**2 +  self.internal_jitter[j_jit] **2) * self.matrix_regularization[dataset_name]**2)
-
-            dataset_selection = self.spleaf_series_index[d_ind]
-            n = len(dataset_selection)
-
-            self.D_spleaf.kernel['GP'].set_conditional_coef(series_id=d_ind)
-            gp_model = self.D_spleaf.conditional(self.spleaf_res, self.spleaf_time[dataset_selection])
-
-            residuals = (self.spleaf_res[dataset_selection] - gp_model)
-            residuals *= self.matrix_regularization[dataset_name]
-
-            rv_loglike += -0.5 * (n * np.log(2 * np.pi) + np.sum(residuals** 2 * env[dataset_selection] - np.log(env[dataset_selection])))
-
-            #rv_loglike += -0.5 * (n * np.log(2 * np.pi) + np.sum(residuals[dataset_selection] ** 2 * env[dataset_selection] - np.log(env[dataset_selection])))
-
-        return rv_loglike
+    def lnlk_rvonly_compute(self, dataset_names=None):
+        if dataset_names is None:
+            dataset_names = [
+                name for name, is_rv in self._dataset_rvflag_dict.items() if is_rv
+            ]
+        log_likelihood = _spleaf_rv_log_likelihood(
+            self, dataset_names, _spleaf_noise_variance(self)
+        )
+        return log_likelihood - self._log_scale(dataset_names)
 
     def sample_predict(self, dataset, x0_input=None, return_covariance=False, return_variance=False):
 

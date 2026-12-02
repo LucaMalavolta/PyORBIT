@@ -21,6 +21,14 @@ When `common_jitter` is applied to a dataset, the local jitter flags of that dat
 
 The jitter boundaries are estimated automatically from the formal uncertainties of the datasets using the model. If more than one dataset shares the same common jitter, the default boundary is expanded to include the uncertainty ranges of all of them.
 
+## Model parameters
+
+The following parameters will be inherited from the common model.
+
+| Name | Parameter | Common? | Definition | Notes |
+| :--- | :-------- | :------ | :--------- | :---- |
+| `jitter` | Extra white-noise term added in quadrature to the dataset errors | common | `common_jitter` | Same units as the dataset errors |
+
 ## Keywords
 
 There are no model-wide keywords.
@@ -33,15 +41,15 @@ In the following example, two RV datasets share the same jitter parameter even i
 inputs:
   RV_HARPS_s01:
     file: datasets/HARPS_s01_PyORBIT.dat
-    kind: RV
+    kind: radial_velocity
     models:
-      - radial_velocities
+      - rv_planets
       - common_jitter_RV
   RV_HARPS_s02:
     file: datasets/HARPS_s02_PyORBIT.dat
-    kind: RV
+    kind: radial_velocity
     models:
-      - radial_velocities
+      - rv_planets
       - common_jitter_RV
 common:
   planets:
@@ -55,7 +63,7 @@ common:
   common_jitter_RV:
     model: common_jitter
 models:
-  radial_velocities:
+  rv_planets:
     planets:
       - b
 ```
@@ -83,11 +91,3 @@ common:
   common_jitter_Sindex:
     model: common_jitter
 ```
-
-## Model parameters
-
-The following parameters will be inherited from the common model.
-
-| Name | Parameter | Common? | Definition | Notes |
-| :--- | :-------- | :------ | :--------- | :---- |
-| `jitter` | Extra white-noise term added in quadrature to the dataset errors | common | `common_jitter` | Same units as the dataset errors |

@@ -9,7 +9,7 @@ In the [`S+LEAF documentation`](https://obswww.unige.ch/~delisle/spleaf/doc/_aut
 The quasi-periodic kernel is the preferred choice for the multidimensional GP. We follow the expression given by [Rajpaul et al. 2015](https://ui.adsabs.harvard.edu/abs/2015MNRAS.452.2269R/abstract):
 
 ```{math}
-:label: quasiperiodic_grunblatt
+:label: md_spleaf_quasiperiodic_covariance
 
 \gamma ^{(G,G)}_{i,j} = \exp{ \left \{-\frac{\sin^2{[\pi(t_i - t_j)/ P_\mathrm{rot}]}}{2 O_\mathrm{amp} ^2} - \frac{(t_i-t_j)^2}{2 P_\mathrm{dec}^2} \right \} }
 ```
@@ -37,6 +37,18 @@ The coefficients $\alpha$ and $\beta$ introduced in the [`S+LEAF` multiGP exampl
 - ``spleaf_multidimensional_esp_slow``
 - ``spleaf_multidimensional_exponentialsineperiodic_slow``
 - ``spleaf_multidimensional_esp_devel``
+
+## Model parameters
+
+The following parameters will be inherited from the common model (column *Common?: common*) or a different value will be assigned for each dataset (column *Common?: dataset*)
+
+| Name        | Parameter | Common?  | Definition  | Notes |
+| :---        | :-------- | :-------------  | :-----  | :---- |
+| Prot      | rotational period of the star $\theta$ | common | ``activity``     | |
+| Pdec      | Decay time scale of active regions $\lambda$ | common | ``activity``     | |
+| Oamp | Coherence scale $w$ | common | ``activity`` |   |
+| con_amp    | coefficient of $G(t)$ component | dataset | ``activity``     | |
+| rot_amp    | coefficient of $G^\prime (t)$ component | dataset | ``activity``     | |
 
 ## Keywords
 
@@ -74,9 +86,9 @@ This example is nearly identical to the one presented for the [multidimensional 
 inputs:
   RVdata:
     file: RVS_PyORBIT.dat
-    kind: RV
+    kind: radial_velocity
     models:
-      - radial_velocities
+      - rv_planets
       - gp_multidimensional
   BISdata:
     file: BIS_PyORBIT.dat
@@ -131,7 +143,7 @@ common:
         radius: ['Gaussian', 0.624, 0.005]
         density: ['Gaussian', 2.65, 0.08]
 models:
-  radial_velocities:
+  rv_planets:
     planets:
       - b
       - c
@@ -200,16 +212,3 @@ parameters:
 ...
 
 ```
-
-
-## Model parameters
-
-The following parameters will be inherited from the common model (column *Common?: common*) or a different value will be assigned for each dataset (column *Common?: dataset*)
-
-| Name        | Parameter | Common?  | Definition  | Notes |
-| :---        | :-------- | :-------------  | :-----  | :---- |
-| Prot      | rotational period of the star $\theta$ | common | ``activity``     | |
-| Pdec      | Decay time scale of active regions $\lambda$ | common | ``activity``     | |
-| Oamp | Coherence scale $w$ | common | ``activity`` |   |
-| con_amp    | coefficient of $G(t)$ component | dataset | ``activity``     | |
-| rot_amp    | coefficient of $G^\prime (t)$ component | dataset | ``activity``     | |

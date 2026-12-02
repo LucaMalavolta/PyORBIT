@@ -39,7 +39,7 @@ In this example, the full configuration file to fit a TESS light curve is report
 inputs:
   LCdata_TESS:
     file: ./HD189733_TESS_PyORBIT.dat
-    kind: Phot
+    kind: photometry
     models:
       - lc_model
 common:
@@ -106,7 +106,7 @@ common:
 
 **Stellar density** is expressed in Solar units, so a star with one Solar mass and one Solar radius will have a density equal to one. If you know mass anda radius of a star in Solar units, then the density will be simply $\rho_\star = M_\star / R_\star^3$, without multiplicative constants.
 
-**Limb darkening** coefficients are included under the `star` common model for conceptual reasons, although you must remeber that lightcurves obtained with different filters will require specific limb darkening paramters. When using a *quadratic* limb darkening law, you can use the parametrization introduced by [Kipping](https://ui.adsabs.harvard.edu/abs/2013MNRAS.435.2152K/abstract) cby simply activating the flag as in the example
+**Limb darkening** coefficients are included under the `star` common model for conceptual reasons, although you must remember that lightcurves obtained with different filters will require specific limb darkening paramters. When using a *quadratic* limb darkening law, you can use the parametrization introduced by [Kipping](https://ui.adsabs.harvard.edu/abs/2013MNRAS.435.2152K/abstract) cby simply activating the flag as in the example
 
 **Light curve modellling** can be performed either with `batman` ([Kreidberg 2015](https://ui.adsabs.harvard.edu/abs/2015PASP..127.1161K/abstract)) or `PyTransit` ([Pairviainen 2015](https://arxiv.org/abs/1504.07433)). You can choose the model by specifying `batman_transit` or `pytransit_transit` respectively.
 
@@ -124,27 +124,27 @@ In this example, we will add four light curves in Ic(Cousins) band from [Bakos e
 inputs:
   LCdata_TESS:
     file: HD189733_TESS_PyORBIT.dat
-    kind: Phot
+    kind: photometry
     models:
       - lc_model_TESS
   LCdata_Bakos2006_LC06:
     file: Bakos2006_LC06_PyORBIT.dat
-    kind: Phot
+    kind: photometry
     models:
       - lc_model_Ic_Cousins
   LCdata_Bakos2006_LC07:
     file: Bakos2006_LC07_PyORBIT.dat
-    kind: Phot
+    kind: photometry
     models:
       - lc_model_Ic_Cousins
   LCdata_Bakos2006_LC08:
     file: /Bakos2006_LC08_PyORBIT.dat
-    kind: Phot
+    kind: photometry
     models:
       - lc_model_Ic_Cousins
   LCdata_Bakos2006_LC09:
     file: Bakos2006_LC09_PyORBIT.dat
-    kind: Phot
+    kind: photometry
     models:
       - lc_model_Ic_Cousins
 common:
@@ -179,7 +179,7 @@ models:
     planets:
       - b
   lc_model_Ic_Cousins:
-    kind: batman_transit
+    model: batman_transit
     limb_darkening: limb_darkening_Ic_Cousins
     planets:
       - b

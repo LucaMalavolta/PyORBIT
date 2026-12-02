@@ -10,14 +10,14 @@ To perform a combined radial velocity and photometry fit we just need to merge t
 inputs:
   LCdata_TESS:
     file: ./HD189733_TESS_PyORBIT.dat
-    kind: Phot
+    kind: photometry
     models:
       - lc_model
   Bouchy2005_RV01_noRML:
     file: Bouchy2005_RV01_noRML_PyORBIT.dat
-    kind: RV
+    kind: radial_velocity
     models:
-      - radial_velocities
+      - rv_planets
 common:
   planets:
     b:
@@ -39,7 +39,7 @@ common:
       model: ld_quadratic
       parametrization: Kipping
 models:
-  radial_velocities:
+  rv_planets:
     planets:
       - b
   lc_model:
@@ -66,7 +66,7 @@ solver:
 
 In other words:
 
-- We include both datasets in the `input` sections
+- We include both datasets in the `inputs` section
 - We specify the boundaries for the planetary parameters that are involved in either the radial velocity modelling or the light curve modelling
 - We specify both models in `models`.
 
@@ -80,42 +80,42 @@ Finally, you can add as many datasets and model as you wish:
 inputs:
   Bouchy2005_RV01_noRML:
     file: Bouchy2005_RV01_noRML_PyORBIT.dat
-    kind: RV
+    kind: radial_velocity
     models:
-      - radial_velocities
+      - rv_planets
   Winn2006_RV02_noRML:
     file: Winn2006_RV02_noRML_PyORBIT.dat
-    kind: RV
+    kind: radial_velocity
     models:
-      - radial_velocities
+      - rv_planets
   Boisse2009_RV03_noRML:
     file: Boisse2009_RV03_noRML_PyORBIT.dat
-    kind: RV
+    kind: radial_velocity
     models:
-      - radial_velocities
+      - rv_planets
   LCdata_TESS:
     file: HD189733_TESS_PyORBIT.dat
-    kind: Phot
+    kind: photometry
     models:
       - lc_model_TESS
   LCdata_Bakos2006_LC06:
     file: Bakos2006_LC06_PyORBIT.dat
-    kind: Phot
+    kind: photometry
     models:
       - lc_model_Ic_Cousins
   LCdata_Bakos2006_LC07:
     file: Bakos2006_LC07_PyORBIT.dat
-    kind: Phot
+    kind: photometry
     models:
       - lc_model_Ic_Cousins
   LCdata_Bakos2006_LC08:
     file: Bakos2006_LC08_PyORBIT.dat
-    kind: Phot
+    kind: photometry
     models:
       - lc_model_Ic_Cousins
   LCdata_Bakos2006_LC09:
     file: Bakos2006_LC09_PyORBIT.dat
-    kind: Phot
+    kind: photometry
     models:
       - lc_model_Ic_Cousins
 common:
@@ -147,7 +147,7 @@ common:
         ld_c1: ['Gaussian', 0.45, 0.05]
         ld_c2: ['Gaussian', 0.13, 0.05]
 models:
-  radial_velocities:
+  rv_planets:
     planets:
       - b
   lc_model_TESS:
@@ -156,7 +156,7 @@ models:
     planets:
       - b
   lc_model_Ic_Cousins:
-    kind: batman_transit
+    model: batman_transit
     limb_darkening: limb_darkening_Ic_Cousins
     planets:
       - b

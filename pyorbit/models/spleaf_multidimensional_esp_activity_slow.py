@@ -1,10 +1,16 @@
 from pyorbit.subroutines.common import *
 from pyorbit.models.abstract_model import AbstractModel
 from pyorbit.models.abstract_gaussian_processes import AbstractGaussianProcesses
+from pyorbit.models.spleaf_multidimensional_esp_activity import (
+    _merge_spleaf_series,
+    _restore_spleaf_series_order,
+    _spleaf_rv_log_likelihood,
+)
 from pyorbit.keywords_definitions import *
 
 from scipy.linalg import cho_factor, cho_solve, lapack, LinAlgError
-from scipy import matrix, spatial
+from numpy import matrix
+from scipy import spatial
 import sys
 
 __all__ = ['SPLEAF_Multidimensional_ESP_slow']
@@ -99,10 +105,11 @@ class SPLEAF_Multidimensional_ESP_slow(AbstractModel, AbstractGaussianProcesses)
         """ when reloading the .p files, the object is not reinitialized, so we have to skip the
         incremental addition of datasets if they are already present  """
         if dataset.name_ref in self._dataset_nindex:
+            _restore_spleaf_series_order(self)
             return
 
         ## NEW Addded in PyORBIT v10.10
-        if (dataset.kind == 'RV' or dataset.kind == 'radial_velocity'):
+        if (dataset.kind in ('RV', 'radial_velocity')):
             #TODO remove option 'RV' in version PyORBIT version 12
             self._dataset_rvflag_dict[dataset.name_ref] = True
         else:
@@ -118,7 +125,7 @@ class SPLEAF_Multidimensional_ESP_slow(AbstractModel, AbstractGaussianProcesses)
         self.internal_coeff_deriv = np.empty(self._added_datasets)
 
         self.spleaf_time, self.spleaf_res, self.spleaf_err, self.spleaf_series_index = \
-            spleaf_cov.merge_series(self._dataset_x0, self._dataset_e2, self._dataset_e2)
+            _merge_spleaf_series(self._dataset_x0, self._dataset_e2, self._dataset_e2)
 
         self._set_derivative_option(mc, dataset, **kwargs)
 
@@ -162,49 +169,8 @@ class SPLEAF_Multidimensional_ESP_slow(AbstractModel, AbstractGaussianProcesses)
         return D.loglike(self.spleaf_res)
 
 
-    ## NEW Addded in PyORBIT v10.10
-    def lnlk_rvonly_compute(self):
-        """
-        Randomly reset the kernel with a probability of 0.1%
-        To prevent memory allocations issues I suspect are happening
-        """
-        random_selector = np.random.randint(1000)
-        if random_selector == 50:
-            self._reset_kernel()
-
-
-        input_param = np.concatenate(([self.internal_parameter_values['Prot'],
-                        self.internal_parameter_values['Pdec'],
-                        self.internal_parameter_values['Oamp']],
-                        self.internal_coeff_prime,
-                        self.internal_coeff_deriv,
-                        self.internal_jitter))
-
-        self.D_spleaf.set_param(input_param, self.D_param)
-        #self.D_spleaf.kernel['GP'].set_conditional_coef(series_id=None)
-        #gp_model  = self.D_spleaf.conditional(self.spleaf_res, self.spleaf_time)
-        #residuals = (self.spleaf_res - gp_model)
-        env = 1. / self.spleaf_err**2
-
-        rv_loglike = 0.0
-
-        for dataset_name, d_ind in self._dataset_nindex.items():
-            if not self._dataset_rvflag_dict[dataset_name]:
-                continue
-
-            dataset_selection = self.spleaf_series_index[d_ind]
-            n = len(dataset_selection)
-
-            self.D_spleaf.kernel['GP'].set_conditional_coef(series_id=d_ind)
-            gp_model = self.D_spleaf.conditional(self.spleaf_res, self.spleaf_time[dataset_selection])
-
-            residuals = (self.spleaf_res[dataset_selection] - gp_model)
-            rv_loglike += -0.5 * (n * np.log(2 * np.pi) + np.sum(residuals** 2 * env[dataset_selection] - np.log(env[dataset_selection])))
-
-            #rv_loglike += -0.5 * (n * np.log(2 * np.pi) + np.sum(residuals[dataset_selection] ** 2 * env[dataset_selection] - np.log(env[dataset_selection])))
-
-        return rv_loglike
-
+    def lnlk_rvonly_compute(self, dataset_names=None):
+        return _spleaf_rv_log_likelihood(self, dataset_names, self.spleaf_err**2)
 
     def sample_predict(self, dataset, x0_input=None, return_covariance=False, return_variance=False):
 

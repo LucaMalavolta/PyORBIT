@@ -84,7 +84,7 @@ master_doc = 'index'
 
 # General information about the project.
 project = u'PyORBIT'
-copyright = u'2016-2024, Luca Malavolta'
+copyright = u'2016-2026, Luca Malavolta'
 author = u'Luca Malavolta'
 contact = 'luca.malavolta at unipd.it'
 
@@ -142,7 +142,6 @@ html_theme_options = {
     "use_issues_button": True,
     #"home_page_in_toc": True,
     "show_navbar_depth": 3,
-    "logo_only": True,
     #"show_related": True
 }
 
@@ -151,7 +150,7 @@ html_theme_options = {
 # relative to this directory. They are copied after the builtin static files,
 # so a file named "default.css" will overwrite the builtin "default.css".
 html_static_path = ['_static']
-html_css_files = ["tippy.css"]
+html_css_files = ["tippy.css", "home.css"]
 
 
 # Custom sidebar templates, must be a dictionary that maps document names

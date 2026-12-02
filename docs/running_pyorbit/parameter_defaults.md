@@ -206,9 +206,9 @@ Let's take the case when a dataset is using two flags for jitter and two flags f
 inputs:
   RVdata:
     file: datasets/K2-141_RV_PyORBIT.dat
-    kind: RV
+    kind: radial_velocity
     models:
-      - radial_velocities
+      - rv_planets
       - tinygp_quasiperiodic
     boundaries:
       jitter_0: [ 0.00,   10.0]
@@ -359,6 +359,7 @@ Common object: `common: star: star_parameters`.
 | `line_contrast` | `[0.0, 100.0]` | `Linear` | `Uniform []` | `50.0` |
 | `line_fwhm` | `[0.0, 12.0]` | `Linear` | `Uniform []` | `6.0` |
 | `rv_center` | `[-300.0, 300.0]` | `Linear` | `Uniform []` | `0.0` |
+| `rv_offset` | `[-5.0, 5.0]` | `Linear` | `Uniform []` | `0.0` |
 | `veq_star` | `[0.0, 70.0]` | `Linear` | `Uniform []` | `1.6` |
 | `alpha_rotation` | `[0.0, 1.0]` | `Linear` | `Uniform []` | `0.6` |
 | `convective_c1` | `[0.0, 5.0]` | `Linear` | `Uniform []` | `0.0` |

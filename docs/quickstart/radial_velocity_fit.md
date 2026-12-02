@@ -49,9 +49,9 @@ Look at the example below:
 inputs:
     Bouchy2005_RV01_noRML:
         file: Bouchy2005_RV01_noRML_PyORBIT.dat
-        kind: RV
+        kind: radial_velocity
         models:
-        - radial_velocities
+        - rv_planets
 common:
     planets:
         b:
@@ -64,7 +64,7 @@ common:
             priors:
                 mass: ['Gaussian', 0.806, 0.048]
 models:
-    radial_velocities:
+    rv_planets:
         planets:
             - b
 parameters:
@@ -91,7 +91,7 @@ You can see that there are five main sections:
 - ``parameters``: values that are not system parameters per se, but are required to properly perform the analysis.
 - ``solver``: the parameters required by the samplers are all listed here.
 
-In this example, we will fit the ``Bouchy2005_RV01_noRML`` dataset with ``radial_velocity`` model encompassing only the planet ``b``. Note that the stellar mass is used only to convert the RV semi-amplitude into physical mass, while keeping into account the error associated to the stellar mass itself.
+In this example, we will fit the ``Bouchy2005_RV01_noRML`` dataset with the ``rv_planets`` model encompassing only the planet ``b``. Note that the stellar mass is used only to convert the RV semi-amplitude into physical mass, while keeping into account the error associated to the stellar mass itself.
 
 For more details on the configuration files, don't forget to check the [Prepare a configuration file](prepare_yaml) page.
 
@@ -137,7 +137,7 @@ omega                90.000000                              [fixed]
 mean_long                  264         -117          127    (15-84 p)
 ```
 
-More details on the interpretation of the results can be found in the page [Interpreting the output](results_interpretation).
+More details on the interpretation of the results can be found in the page [Interpreting the results](terminal_output).
 
 (note_on_orbital_parametrization)=
 ## Note on the orbital parametrization
@@ -172,7 +172,7 @@ In all cases it is possible to put a prior on the eccentricity, even if it is a 
 
 ## Multiple datasets
 
-To add more radial velocity datasets, you just need to include them in the `input` sections alongside with the model you want to use to analyze the, - in this case, still `radial_velocities`. The rest of the configuration file is unchanged.
+To add more radial velocity datasets, you just need to include them in the `inputs` section alongside with the model you want to use to analyze the, - in this case, still `rv_planets`. The rest of the configuration file is unchanged.
 
 In this example below, we have added RV measurements from [Winn et al. 2006](https://ui.adsabs.harvard.edu/abs/2006ApJ...653L..69W/abstract) and [Boisse et al. 2009](https://ui.adsabs.harvard.edu/abs/2009A%26A...495..959B/abstract).
 
@@ -181,19 +181,19 @@ In this example below, we have added RV measurements from [Winn et al. 2006](htt
 inputs:
   Bouchy2005_RV01_noRML:
     file: Bouchy2005_RV01_noRML_PyORBIT.dat
-    kind: RV
+    kind: radial_velocity
     models:
-      - radial_velocities
+      - rv_planets
   Winn2006_RV02_noRML:
     file: Winn2006_RV02_noRML_PyORBIT.dat
-    kind: RV
+    kind: radial_velocity
     models:
-      - radial_velocities
+      - rv_planets
   Boisse2009_RV03_noRML:
     file: Boisse2009_RV03_noRML_PyORBIT.dat
-    kind: RV
+    kind: radial_velocity
     models:
-      - radial_velocities
+      - rv_planets
 common:
    ...
 

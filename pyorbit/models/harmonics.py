@@ -24,8 +24,8 @@ class Harmonics(AbstractModel):
             self.sine_harmonics = kwargs['sine_harmonics_selection']
         else:
             n_sines = kwargs.get('sine_harmonics', 2)
-            self.sine_harmonics = np.arange(1, n_sines+1, dtype=np.int16)
-        if self.sine_harmonics is None or self.sine_harmonics == 'None':
+            self.sine_harmonics = np.arange(1, n_sines+1, dtype=np.int16).tolist()
+        if self.sine_harmonics is None or self.sine_harmonics is 'None':
             self.sine_harmonics = []
 
         for i_order in self.sine_harmonics:
@@ -37,7 +37,7 @@ class Harmonics(AbstractModel):
             self.cosine_harmonics = kwargs['cosine_harmonics_selection']
         else:
             n_cosines = kwargs.get('cosine_harmonics', 1)
-            self.cosine_harmonics = np.arange(1, n_cosines+1, dtype=np.int16)
+            self.cosine_harmonics = np.arange(1, n_cosines+1, dtype=np.int16).tolist()
         if self.cosine_harmonics is None or self.cosine_harmonics == 'None':
             self.cosine_harmonics = []
 

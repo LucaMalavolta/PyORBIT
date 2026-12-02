@@ -65,10 +65,14 @@ def results_summary(mc, theta,
                     chain_med=False,
                     return_samples=False,
                     is_starting_point=False,
-                    is_MAP=False):
+                    is_MAP=False,
+                    posterior_summary=None):
     # Function with two goals:
     # * Unfold and print out the output from theta
     # * give back a parameter name associated to each value in the result array
+
+    sampler_percentiles, parameter_percentiles, derived_percentiles = (
+        posterior_summary or ({}, {}, {}))
 
     if is_starting_point or is_MAP:
         fixed_warning = False
@@ -76,13 +80,13 @@ def results_summary(mc, theta,
         fixed_warning = True
 
 
-    print('====================================================================================================')
+    print('==============================================================================================================')
     if is_starting_point:
         print('     Starting point of the sample/optimization routines    ')
     else:
         print('     Statistics on the posterior of the sampler parameters     ')
 
-    print('====================================================================================================')
+    print('==============================================================================================================')
     print()
 
     dict_sampler_summary = {}
@@ -90,38 +94,45 @@ def results_summary(mc, theta,
     for dataset_name, dataset in mc.dataset_dict.items():
 
         print('----- dataset: ', dataset_name)
+        dataset_percentiles = sampler_percentiles.get(dataset_name, {})
         dict_sampler_summary[dataset_name] = {}
-        dict_sampler_summary[dataset_name]['dataset_variables'] = print_theta_bounds(dataset.sampler_parameters,
-                                                                                    theta,
-                                                                                    mc.bounds)
+        dict_sampler_summary[dataset_name]['dataset_variables'] = print_theta_bounds(
+            dataset.sampler_parameters, theta, mc.bounds,
+            posterior_percentiles=dataset_percentiles.get('dataset_variables'))
         for model_name in dataset.models:
             if len(mc.models[model_name].sampler_parameters[dataset_name])==0: continue
             print('----- dataset: {0:25s} ----- model: {1:30s}'.format(dataset_name,model_name))
-            dict_sampler_summary[dataset_name][model_name] = \
-            print_theta_bounds(mc.models[model_name].sampler_parameters[dataset_name], theta, mc.bounds)
+            dict_sampler_summary[dataset_name][model_name] = print_theta_bounds(
+                mc.models[model_name].sampler_parameters[dataset_name], theta, mc.bounds,
+                posterior_percentiles=dataset_percentiles.get(model_name))
 
     for model_name, model in mc.common_models.items():
         print('----- common model: ', model_name)
-        dict_sampler_summary[model_name] = \
-        print_theta_bounds(model.sampler_parameters, theta, mc.bounds)
+        dict_sampler_summary[model_name] = print_theta_bounds(
+            model.sampler_parameters, theta, mc.bounds,
+            posterior_percentiles=sampler_percentiles.get(model_name))
 
 
-    print('====================================================================================================')
+
+    print('==============================================================================================================')
     if is_starting_point:
         print('     Starting point projected onto the model parameter space     ')
     else:
         print('     Statistics on the model parameters obtained from the posteriors samples     ')
-    print('====================================================================================================')
+    print('==============================================================================================================')
     print()
 
     dict_parameters_summary = {}
 
     for dataset_name, dataset in mc.dataset_dict.items():
         dict_parameters_summary[dataset_name] = {}
+        dataset_percentiles = parameter_percentiles.get(dataset_name, {})
 
         print('----- dataset: ', dataset_name)
         parameter_values = dataset.convert(theta)
-        dict_parameters_summary[dataset_name]['dataset_variables'] = print_dictionary(parameter_values, fixed_warning=fixed_warning)
+        dict_parameters_summary[dataset_name]['dataset_variables'] = print_dictionary(
+            parameter_values, fixed_warning=fixed_warning,
+            posterior_percentiles=dataset_percentiles.get('dataset_variables'))
 
         print()
         for model_name in dataset.models:
@@ -129,7 +140,9 @@ def results_summary(mc, theta,
                 theta, dataset_name)
             if len(parameter_values)==0: continue
             print('----- dataset: {0:25s} ----- model: {1:30s}'.format(dataset_name,model_name))
-            dict_parameters_summary[dataset_name][model_name] = print_dictionary(parameter_values, fixed_warning=fixed_warning)
+            dict_parameters_summary[dataset_name][model_name] = print_dictionary(
+                parameter_values, fixed_warning=fixed_warning,
+                posterior_percentiles=dataset_percentiles.get(model_name))
 
     for model_name, model in mc.common_models.items():
         print('----- common model: ', model_name)
@@ -145,24 +158,26 @@ def results_summary(mc, theta,
             print_dictionary(parameter_values, recenter=recenter_pams, fixed_warning=fixed_warning)
 
         else:
-            dict_parameters_summary[model_name] = \
-            print_dictionary(parameter_values, fixed_warning=fixed_warning)
+            dict_parameters_summary[model_name] = print_dictionary(
+                parameter_values, fixed_warning=fixed_warning,
+                posterior_percentiles=parameter_percentiles.get(model_name))
 
-    print('====================================================================================================')
+    print('==============================================================================================================')
     if is_starting_point:
         print('     Derived parameters obtained from starting point     ')
     else:
         print('     Statistics on the derived parameters obtained from the posteriors samples     ')
-    print('====================================================================================================')
+    print('==============================================================================================================')
     print()
 
-    returned_samples, dict_derived_summary = get_planet_parameters(mc, theta, verbose=True)
+    returned_samples, dict_derived_summary = get_planet_parameters(
+        mc, theta, verbose=True, posterior_percentiles=derived_percentiles)
 
     if compute_lnprob:
         print()
-        print('====================================================================================================')
+        print('==============================================================================================================')
         print('     Statistics on the log-likelihood     ')
-        print('====================================================================================================')
+        print('==============================================================================================================')
         print()
 
         if len(np.shape(theta)) == 2:
@@ -178,9 +193,9 @@ def results_summary(mc, theta,
             print(' LN probability: %12f ' % (mc(theta)))
 
     print()
-    print('====================================================================================================')
-    print('     ------------------------------------------------------------------------------------------     ')
-    print('====================================================================================================')
+    print('==============================================================================================================')
+    print('     ----------------------------------------------------------------------------------------------------     ')
+    print('==============================================================================================================')
     print()
     print()
 
@@ -308,7 +323,7 @@ def results_derived(mc, theta):
     _, _ = get_planet_parameters(mc, theta, verbose=True)
 
 
-def get_planet_parameters(mc, theta, verbose=False):
+def get_planet_parameters(mc, theta, verbose=False, posterior_percentiles=None):
     """
     Derived parameters from the Common Models are listed
 
@@ -323,6 +338,7 @@ def get_planet_parameters(mc, theta, verbose=False):
 
     planet_parameters = {}
     derived_percentiles = {}
+    posterior_percentiles = posterior_percentiles or {}
 
     for common_name, common_model in mc.common_models.items():
 
@@ -415,6 +431,23 @@ def get_planet_parameters(mc, theta, verbose=False):
                     (constants.Msjup/constants.Msear)
                 derived_parameters['M_Mj'] = True
 
+            elif 'Me_Ms' in parameter_values.keys() and 'mass' in stellar_parameters.keys():
+
+                parameter_values['M_Me']  = parameter_values['Me_Ms'] * stellar_parameters['mass']
+                derived_parameters['M_Me'] = True
+
+                derived_parameters['K'] = True
+                derived_parameters['K'] = kepler_exo.kepler_compute_rv_semiamplitude(stellar_parameters['mass'],
+                                                              parameter_values['M_Me'] /
+                                                              constants.Msear,
+                                                              parameter_values['P'],
+                                                              parameter_values['i'],
+                                                              parameter_values['e'])
+
+                parameter_values['M_Mj'] = parameter_values['M_Me'] * \
+                    (constants.Msjup/constants.Msear)
+                derived_parameters['M_Mj'] = True
+
 
             if 'Tc' in parameter_values.keys():
                 if 'e' in parameter_values:
@@ -425,6 +458,13 @@ def get_planet_parameters(mc, theta, verbose=False):
                                                                            parameter_values['omega'],
                                                                            parameter_values['Omega'])
 
+                    derived_parameters['Tperi'] = True
+                    parameter_values['Tperi'] = kepler_exo.kepler_compute_deltaTperi_from_deltaTc(
+                        parameter_values['P'],
+                        parameter_values['Tc'] - mc.Tref,
+                        parameter_values['e'],
+                        parameter_values['omega']) + mc.Tref
+
             elif 'mean_long' in parameter_values.keys():
                 derived_parameters['Tc'] = True
                 parameter_values['Tc'] = mc.Tref + kepler_exo.kepler_compute_deltaTc_from_meanlong(parameter_values['P'],
@@ -432,6 +472,16 @@ def get_planet_parameters(mc, theta, verbose=False):
                                                                                   parameter_values['e'],
                                                                                   parameter_values['omega'],
                                                                                   parameter_values['Omega'])
+
+                derived_parameters['Tperi'] = True
+                parameter_values['Tperi'] = kepler_exo.kepler_compute_deltaTperi_from_meanlong(
+                        parameter_values['P'],
+                        parameter_values['mean_long'],
+                        parameter_values['e'],
+                        parameter_values['omega'],
+                        parameter_values['Omega']) + mc.Tref
+
+
 
             if 'R_Rs' in parameter_values.keys() and 'radius' in stellar_parameters.keys():
                 parameter_values['R_Rj'] = parameter_values['R_Rs'] * \
@@ -447,14 +497,21 @@ def get_planet_parameters(mc, theta, verbose=False):
 
             try:
                 k = parameter_values['R_Rs']
+                e = parameter_values['e']
+                omega = np.radians(parameter_values['omega'])
 
-                parameter_values['T_41'] = parameter_values['P'] / np.pi \
+                # Approximate eccentric transit durations from Winn (2010),
+                # eqs. 14-16 (arXiv:1001.2010).
+                transit_speed_correction = np.sqrt(1. - e**2) / (1. + e * np.sin(omega))
+                duration_scale = parameter_values['P'] / np.pi * transit_speed_correction
+
+                parameter_values['T_41'] = duration_scale \
                     * np.arcsin(1./parameter_values['a_Rs'] *
                                 np.sqrt((1. + k)**2 - parameter_values['b']**2)
                                 / np.sin(parameter_values['i']*constants.deg2rad))
                 derived_parameters['T_41'] = True
 
-                parameter_values['T_32'] = parameter_values['P'] / np.pi \
+                parameter_values['T_32'] = duration_scale \
                     * np.arcsin(1./parameter_values['a_Rs'] *
                                 np.sqrt((1. - k)**2 - parameter_values['b']**2)
                                 / np.sin(parameter_values['i']*constants.deg2rad))
@@ -498,8 +555,9 @@ def get_planet_parameters(mc, theta, verbose=False):
                     del parameter_values[par]
 
             if verbose:
-                derived_percentiles[common_name] = \
-                print_dictionary(parameter_values, fixed_warning=False)
+                derived_percentiles[common_name] = print_dictionary(
+                    parameter_values, fixed_warning=False,
+                    posterior_percentiles=posterior_percentiles.get(common_name))
 
     if verbose:
         return planet_parameters, derived_percentiles
@@ -710,8 +768,11 @@ def get_model(mc, theta, bjd_dict, **kwargs):
                     dataset.external_model = dynamical_output[dataset_name]
                     external_model = dynamical_output_x0[dataset_name].copy()
 
-                    model_out[dataset_name][model_name] = dynamical_output[dataset_name].copy()
-                    model_x0[dataset_name][model_name] = dynamical_output_x0[dataset_name].copy()
+                    model_out[dataset_name][model_name] = 0.
+                    model_x0[dataset_name][model_name] = 0.
+
+                    #model_out[dataset_name][model_name] = dynamical_output[dataset_name].copy()
+                    #model_x0[dataset_name][model_name] = dynamical_output_x0[dataset_name].copy()
 
 
             else:
@@ -756,8 +817,10 @@ def get_model(mc, theta, bjd_dict, **kwargs):
                 dataset.additive_model += model_out[dataset_name][model_name]
                 additive_model += model_x0[dataset_name][model_name]
 
+        
         dataset.compute_model()
         dataset.compute_residuals()
+
 
         model_x0[dataset_name]['complete'] += dataset.compute_model_from_arbitrary_datasets(additive_model,
                                                                                             unitary_model,
@@ -875,9 +938,25 @@ def get_model(mc, theta, bjd_dict, **kwargs):
 
                             x0_temp = x0_plot[id_start:id_end]
 
-                            x0_out[id_start:id_end], x0_var[id_start:id_end] = \
-                                mc.models[logchi2_gp_model].sample_predict(
-                                parameter_values, dataset, x0_temp, return_variance=compute_gp_variance)
+                            if compute_gp_variance:
+                                if internal_kernel:
+                                    x0_out[id_start:id_end], x0_var[id_start:id_end] = \
+                                        mc.models[logchi2_gp_model].sample_predict_internal(
+                                        dataset, x0_temp, return_variance=compute_gp_variance)
+                                else:
+                                    x0_out[id_start:id_end], x0_var[id_start:id_end] = \
+                                        mc.models[logchi2_gp_model].sample_predict(
+                                        parameter_values, dataset, x0_temp, return_variance=compute_gp_variance)
+                            else:
+
+                                if internal_kernel:
+                                    x0_out[id_start:id_end] = \
+                                        mc.models[logchi2_gp_model].sample_predict_internal(
+                                        dataset, x0_temp, return_variance=compute_gp_variance)
+                                else:
+                                    x0_out[id_start:id_end] = \
+                                        mc.models[logchi2_gp_model].sample_predict(
+                                        parameter_values, dataset, x0_temp, return_variance=compute_gp_variance)
 
                             if id_end < 0: break
 
@@ -1041,33 +1120,37 @@ def get_model(mc, theta, bjd_dict, **kwargs):
         return model_out, model_x0
 
 
-def print_theta_bounds(i_dict, theta, bounds):
+def print_theta_bounds(i_dict, theta, bounds, posterior_percentiles=None):
     format_string = '{0:12s}  {1:4d}  {2:12f} [{3:10.4f}, {4:10.4f}]'
 
     dict_out = {}
+    posterior_percentiles = posterior_percentiles or {}
 
     for par, i in i_dict.items():
         if len(np.shape(theta)) == 2:
-
-            dict_out[par] = compute_percentiles(theta[:, i])
-            theta_med = compute_value_sigma(theta[:, i])
-            s0, s1 = return_significant_figures(theta_med[0], theta_med[2], theta_med[1])
-            format_string_long = '{0:12s}  {1:4d}  {2:12.'+repr(max(s0,s1))+'f} {3:12.'+repr(s0)+'f} {4:12.'+repr(s1)+'f}   (15-84 p)   [{5:10.4f}, {6:10.4f}]'
-
-            print(
-                format_string_long.format(par, i, theta_med[0], theta_med[2], theta_med[1], bounds[i, 0], bounds[i, 1]))
+            percentiles = dict_out[par] = compute_percentiles(theta[:, i])
+            value = percentiles[3]
         else:
-            dict_out[par] = theta[i]
-            print(format_string.format(
-                par, i, theta[i], bounds[i, 0], bounds[i, 1]))
+            value = dict_out[par] = theta[i]
+            percentiles = posterior_percentiles.get(par)
+            if percentiles is None:
+                print(format_string.format(par, i, value, bounds[i, 0], bounds[i, 1]))
+                continue
+
+        lower_offset = percentiles[2] - value
+        upper_offset = percentiles[4] - value
+        s0, s1 = return_significant_figures(value, lower_offset, upper_offset)
+        format_string_long = '{0:12s}  {1:4d}  {2:12.'+repr(max(s0,s1))+'f} {3:12.'+repr(s0)+'f} {4:12.'+repr(s1)+'f}   (15-84 p)   [{5:10.4f}, {6:10.4f}]'
+        print(format_string_long.format(
+            par, i, value, lower_offset, upper_offset, bounds[i, 0], bounds[i, 1]))
     print()
     return dict_out
 
 
 def print_analysis_info(i_dict, bounds, spaces, priors, additional_kind, additonal_pams, fixed_pams):
-    format_string_v1 = '{0:12s}  id:{1:4d}  s:{2:11s} b:[{3:12.4f}, {4:12.4f}]   p:{5:s}  '
-    format_string_v2 = '{0:12s}  derived (no id, space, bound) {1:25s} p:{2:s}  '
-    format_string_v3 = '{0:12s}  fixed (no id, space, bound) {1:27s} p:{2:s}  '
+    format_string_v1 = '{0:26s}  id:{1:4d}  s:{2:11s} b:[{3:12.4f}, {4:12.4f}]   p:{5:s}  '
+    format_string_v2 = '{0:26s}  derived (no id, space, bound) {1:25s} p:{2:s}  '
+    format_string_v3 = '{0:26s}  fixed (no id, space, bound) {1:27s} p:{2:s}  '
     dict_output = {}
 
     for par, i in i_dict.items():
@@ -1167,12 +1250,19 @@ def return_significant_figures(perc0, perc1=None, perc2=None, are_percentiles=Fa
 
             return sig_minus, sig_plus
 
-def print_dictionary(parameter_values, recenter=[], fixed_warning=True):
+def print_dictionary(parameter_values, recenter=[], fixed_warning=True, posterior_percentiles=None):
     format_boundary = 0.00001
     dict_out = {}
+    posterior_percentiles = posterior_percentiles or {}
     for par_names, par_vals in parameter_values.items():
-        if np.size(par_vals) > 1:
-            if par_names in recenter:
+        is_distribution = np.size(par_vals) > 1
+        percentiles = posterior_percentiles.get(par_names)
+        if is_distribution or np.size(percentiles) > 1:
+            if not is_distribution:
+                dict_out[par_names] = par_vals
+                perc0, perc1, perc2 = (
+                    percentiles[2], np.asarray(par_vals).item(), percentiles[4])
+            elif par_names in recenter:
                 move_back = (
                     par_vals > recenter[par_names][0] + recenter[par_names][1] / 2.)
                 move_forw = (
@@ -1303,7 +1393,7 @@ def print_integrated_ACF(sampler_chain, theta_dict, nthin):
         i_sampler = np.arange(acf_len*3, n_sam, acf_len, dtype=np.int64)
 
         acf_trace = np.zeros([len(i_sampler), n_dim])
-        acf_diff = np.zeros([len(i_sampler), n_dim])
+        acf_diff = np.full(acf_trace.shape, np.inf)
 
         for id_sam, i_sam in enumerate(i_sampler):
 
@@ -1323,7 +1413,15 @@ def print_integrated_ACF(sampler_chain, theta_dict, nthin):
                 acf_current[i_dim] = taus[window]
 
             acf_trace[id_sam, :] = acf_current * 1.
-            acf_diff[id_sam, :] = np.abs(acf_current-acf_previous)/acf_current
+            # Only compare positive, finite autocorrelation times.
+            valid_acf = (
+                np.isfinite(acf_current) & (acf_current > 0.0)
+                & np.isfinite(acf_previous) & (acf_previous > 0.0)
+            )
+            acf_diff[id_sam, valid_acf] = (
+                np.abs(acf_current[valid_acf] - acf_previous[valid_acf])
+                / acf_current[valid_acf]
+            )
 
             converged = (i_sam > integrated_ACF*tolerance) \
                 & (acf_diff[id_sam, :] < 0.01) \

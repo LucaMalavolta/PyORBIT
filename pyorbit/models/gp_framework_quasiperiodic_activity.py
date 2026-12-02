@@ -1,10 +1,13 @@
 from pyorbit.subroutines.common import *
 from pyorbit.models.abstract_model import AbstractModel
-from pyorbit.models.abstract_gaussian_processes import AbstractGaussianProcesses
+from pyorbit.models.abstract_gaussian_processes import (
+    AbstractGaussianProcesses,
+    gaussian_log_likelihood,
+)
 from pyorbit.keywords_definitions import *
 
 from scipy.linalg import cho_factor, cho_solve, lapack, LinAlgError
-from scipy import matrix, spatial
+from numpy import matrix
 
 
 class GP_Framework_QuasiPeriodicActivity(AbstractModel, AbstractGaussianProcesses):
@@ -171,15 +174,6 @@ class GP_Framework_QuasiPeriodicActivity(AbstractModel, AbstractGaussianProcesse
             self._3res[2 * self._nx0:] = dataset.residuals
 
 
-    def _compute_distance(self, bjd0, bjd1):
-        X0 = np.array([bjd0]).T
-        X1 = np.array([bjd1]).T
-        return spatial.distance.cdist(X0, X1, lambda u, v: u-v), \
-            spatial.distance.cdist(X0, X1, 'sqeuclidean')
-        # Change after Rajpaul, Barragàn,  priv. comm.
-        #return spatial.distance.cdist(X0, X1, lambda u, v: v-u), \
-        #    spatial.distance.cdist(X0, X1, 'sqeuclidean')
-
     def _compute_cov_matrix(self, add_diagonal_errors=False, bjd0=None, bjd1=None, return_diag=False):
 
         if bjd0 is None:
@@ -319,6 +313,17 @@ class GP_Framework_QuasiPeriodicActivity(AbstractModel, AbstractGaussianProcesse
         #                   np.dot(self._3res, alpha) + d)
         # except:
         #    return -np.inf
+
+    def lnlk_rvonly_compute(self, dataset_names=None):
+        if dataset_names is not None and not dataset_names:
+            return 0.0
+        if not self.check_hyperparameter_values(self.internal_parameter_values):
+            return -np.inf
+
+        # The legacy framework stores velocities in the first observation block.
+        rv = slice(0, self._nx0)
+        covariance = self._compute_cov_matrix(add_diagonal_errors=True)[rv, rv]
+        return gaussian_log_likelihood(self._3res[rv], covariance)
 
     def sample_predict(self, dataset, x0_input=None, return_covariance=False, return_variance=False):
 

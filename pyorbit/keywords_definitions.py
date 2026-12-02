@@ -1,3 +1,6 @@
+keywords_reference_time = {'Tref', 'T_ref', 'tref', 't_ref',
+    'reference_time', 'reference_time', 'reference_epoch', 'reference_epoch'}
+
 keywords_stellar_rotation = ['use_stellar_rotation',
                             'use_stellar_rotation_period',
                             'use_rotation_period',
@@ -73,6 +76,11 @@ keywords_detrending_common_parameters = ['use_common_parameters',
 keywords_tc_list = ['Tc_predictions', 'tc_predictions', 'Tc_prediction', 'tc_prediction', 'Tc_pred', 'tc_pred',
                     'tc_list', 'Tc_list', 'tclist', 'Tclist',
                     'ttv_tc_list', 'TTV_Tc_list', 'TTV_tc_list']
+
+keywords_tc_tolerance = ['Tc_tolerance', 'tc_tolerance', 'Tc_tol', 'tc_tol', 'Tc_tols', 'tc_tols', 
+                            'ttv_tc_tolerance', 'TTV_Tc_tolerance', 'TTV_tc_tolerance']
+
+
 keywords_tc_flag = ['tc_flag', 'Tc_flag', 'tcflag', 'Tcflag',
                     'ttv_tc_flag', 'TTV_Tc_flag', 'TTV_tc_flag']
 
@@ -120,3 +128,46 @@ keywords_tc_priors = ['Tc_priors',
             'T_priors',
             'TC_priors',
         ]
+
+#NEW added in PyORBIT version 12
+keywords_rv_min = ['rv_min', 'rvmin', 'rv_start']
+keywords_rv_max = ['rv_max', 'rvmax', 'rv_end']
+keywords_rv_step = ['rv_step', 'rv_steps', 'rv_end']
+keywords_use_stellar_lines = ['use_stellar_line', 
+    'use_shared_line_parameters',
+    'use_stellar_lines',
+    'use_stellar_line_parameters']
+
+
+keywords_use_stellar_macroturbulence = ['use_stellar_macroturbulence', 
+    'use_shared_macroturbulence',
+    'use_star_macroturbulence']
+
+
+keywords_use_rv_offset = ['use_rv_offset', 
+    'fit_rv_offset',
+    'use_star_velocity',
+    'fit_star_velocity',
+    'use_rv_zero',
+    'fit_rv_zero',
+    'fit_ccf_center']
+
+keywords_use_instrument_rv_offset = ['use_instrument_rv_offset', 
+    'fit_instrument_rv_offset',
+    'use_instrument_star_velocity',
+    'fit_instrument_star_velocity',
+    'use_instrument_rv_zero_point',
+    'fit_instrument_rv_zero_point',
+    'use_instrument_rv_zero',
+    'fit_instrument_rv_zero',
+    'fit_instrument_ccf_center']
+
+keywords_use_dataset_rv_offset = ['use_dataset_rv_offset', 
+    'fit_dataset_rv_offset',
+    'use_dataset_star_velocity',
+    'fit_dataset_star_velocity',
+    'use_dataset_rv_zero_point',
+    'fit_dataset_rv_zero_point',
+    'use_dataset_rv_zero',
+    'fit_dataset_rv_zero',
+    'fit_dataset_ccf_center']
