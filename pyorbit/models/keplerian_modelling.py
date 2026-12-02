@@ -27,10 +27,7 @@ def _active_kepler():
       ``kepler_exo_jax`` is imported **lazily** here so the CPU path never loads
       a JAX-dependent module.
     * ``gpu: false`` (the default) -> the numpy ``kepler_exo`` functions and
-      ``scipy.stats.norm.pdf`` exactly as before, so the CPU path is unchanged.
-
-    The two sets are numerically identical under x64 (see
-    ``development/gpu_cpu_parity.py``), so results do not depend on the backend.
+      ``scipy.stats.norm.pdf``.
     """
     if gpu_backend.gpu_enabled():
         import jax
@@ -77,10 +74,6 @@ def _make_fused_rv_chain(variant):
     Python branching in the traced body). All per-evaluation values are
     *arguments*, so changing theta reuses the compiled graph without
     re-tracing.
-
-    The one-pass Halley quirk of ``kepler_E_jax`` is preserved exactly (it is
-    the documented parity anchor with the numpy solver) -- do NOT fix it here.
-    The ``gpu: false`` path never enters this code.
 
     Argument layout (unpositioned values not read for a given variant are
     passed as harmless constants):

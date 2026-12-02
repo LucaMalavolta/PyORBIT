@@ -1,90 +1,53 @@
-"""JAX (GPU) port of the RV-Keplerian solver from ``pyorbit.subroutines.kepler_exo``.
+"""JAX implementations of the Keplerian RV and orbital utilities.
 
-This module is the *only* place in PyORBIT that re-implements the Keplerian
-radial-velocity solver on JAX, and it is imported **lazily** -- only when the
-``gpu: true`` flag is enabled (see ``pyorbit.common.gpu_backend``). The CPU path
-(``gpu: false``, the default) never touches this file, so its behaviour is
-byte-for-byte unchanged.
-
-Every function here is a direct port of the corresponding numpy function in
-``kepler_exo.py`` (and ``common.py``), with the two JAX-specific changes the
-plan calls for:
-
-* ``kepler_E`` -- the shipped numpy solver performs **at most one**
-  Fulton/Halley 4th-order Newton step: its convergence bookkeeping
-  ``nd = np.sum(convd is True)`` is a Python *identity* check on an ndarray,
-  which is always False, so ``nd`` is always 0 and the ``while nd > 0`` loop
-  exits after the single pass. To keep the ``gpu: true`` result **bit-for-bit
-  identical** to ``gpu: false`` (Round 1's hard parity constraint) we replicate
-  exactly that one-pass behaviour -- a single Halley step on the
-  not-yet-converged elements, then stop -- rather than iterating to the
-  ``1e-12`` tolerance. (Converging further would *disagree* with the CPU;
-  see the note on ``kepler_E_jax`` and the latent-bug call-out there.)
-* ``kepler_compute_rv_deltabjd`` -- the ``if abs(ecc) < 1e-3`` / ``if ecc < 0``
-  branches become ``jax.lax.cond`` (the traced eccentricity cannot drive a
-  Python ``if``).
-
-All other functions are pure arithmetic and are a straight ``np`` -> ``jnp``
-port. Under x64 (``gpu: true`` forces ``jax_enable_x64``) the results are
-numerically identical to the numpy originals.
+PyORBIT loads this module when the GPU backend is enabled.
 """
 
 import jax
 import jax.numpy as jnp
 
 import pyorbit.subroutines.constants as constants
+from pyorbit.subroutines.kepler_exo import _KEPLER_MAX_ITERATIONS, _KEPLER_TOL, _kepler_step
 
 
 def kepler_E_jax(M_in, ecc):
-    """JAX port of ``kepler_exo.kepler_E`` (bit-for-bit, one-pass).
-
-    Solves Kepler's equation ``E - e sin(E) = M`` for the eccentric anomaly
-    ``E`` given the mean anomaly ``M`` and eccentricity ``e``.
-
-    **Why one pass and not a convergence loop:** the shipped numpy
-    ``kepler_E`` (``kepler_exo.py:84``) is *intended* to iterate to a ``1e-12``
-    tolerance, but its loop-exit line ``nd = np.sum(convd is True)`` is a Python
-    *identity* check (``ndarray is True`` is always False), so ``nd`` is always
-    0 and the loop runs exactly **once**. The shipped CPU result therefore
-    carries a residual of order ``1e-6`` at the highest eccentricities.
-
-    Round 1's hard requirement is that ``gpu: true`` reproduces ``gpu: false``
-    bit-for-bit, so we deliberately replicate that single-pass behaviour
-    (one Halley step on the not-yet-converged elements, frozen where the
-    initial guess already meets ``conv``) instead of converging further --
-    converging would be *more* accurate but would **disagree** with the CPU.
-
-    .. note:: The underlying one-iteration quirk is a latent bug in
-       ``kepler_exo.py``. If you want the full ``1e-12`` accuracy it *must* be
-       fixed in the **numpy** path and this JAX port **together**, in the same
-       round, or ``gpu:false`` and ``gpu:true`` will diverge.
-    """
+    """Solve Kepler's equation for the eccentric anomaly given M and e."""
     mx = jnp.atleast_1d(jnp.asarray(M_in)) % (2. * jnp.pi)
+    ecc = jnp.asarray(ecc, dtype=jnp.result_type(mx, ecc))
+    return _solve_kepler(mx, ecc)
 
-    # Using Fulton scheme
-    k = 0.85
-    e0 = mx + jnp.sign(jnp.sin(mx)) * k * ecc  # first guess at E
 
-    conv = 1.0e-12  # convergence criterion
-    # Elements whose initial guess already meets `conv` are left untouched,
-    # exactly like the numpy's `convd` mask.
-    not_conv = jnp.abs(e0 - ecc * jnp.sin(e0) - mx) > conv
+@jax.custom_jvp
+def _solve_kepler(mx, ecc):
+    # Fulton starter and the same residual tolerance as the NumPy solver.
+    e0 = mx + jnp.sign(jnp.sin(mx)) * 0.85 * ecc
+    tol = jnp.maximum(_KEPLER_TOL, jnp.finfo(e0.dtype).eps * jnp.maximum(1., mx))
+    ecc_sin = ecc * jnp.sin(e0)
 
-    se0 = jnp.sin(e0)
-    ce0 = jnp.cos(e0)
-    f = e0 - ecc * se0 - mx
-    f1 = 1. - ecc * ce0
-    f2 = ecc * se0
-    f3 = ecc * ce0
-    u1 = -f / f1
-    u2 = -f / (f1 + 0.5 * f2 * u1)
-    u3 = -f / (f1 + 0.5 * f2 * u2 + (1. / 6.) * f3 * u2 ** 2.)
-    u4 = -f / (f1 + 0.5 * f2 * u3 + (1. / 6.) * f3 * u3 ** 2 - (1. / 24.) * f2 * u3 ** 3)
+    def needs_update(state):
+        iteration, anomaly, ecc_sin = state
+        residual = anomaly - ecc_sin - mx
+        return (iteration < _KEPLER_MAX_ITERATIONS) & jnp.any(jnp.abs(residual) > tol)
 
-    # One Halley step; freeze the already-converged elements (numpy one-pass).
-    e0 = jnp.where(not_conv, e0 + u4, e0)
-    ecan_tmp = e0 % (2. * jnp.pi)
-    return ecan_tmp
+    def update(state):
+        iteration, anomaly, ecc_sin = state
+        residual = anomaly - ecc_sin - mx
+        correction = _kepler_step(residual, ecc_sin, ecc * jnp.cos(anomaly))
+        anomaly = jnp.where(jnp.abs(residual) > tol, anomaly + correction, anomaly)
+        return iteration + 1, anomaly, ecc * jnp.sin(anomaly)
+
+    _, anomaly, _ = jax.lax.while_loop(needs_update, update, (0, e0, ecc_sin))
+    return anomaly % (2. * jnp.pi)
+
+
+@_solve_kepler.defjvp
+def _solve_kepler_jvp(primals, tangents):
+    mx, ecc = primals
+    dmx, decc = tangents
+    anomaly = _solve_kepler(mx, ecc)
+    # Implicit derivative of E - e sin(E) = M.
+    danomaly = (dmx + jnp.sin(anomaly) * decc) / (1. - ecc * jnp.cos(anomaly))
+    return anomaly, danomaly
 
 
 def kepler_compute_rv_semiamplitude_jax(mass_primary, mass_secondary, period, inclination, eccentricity):
