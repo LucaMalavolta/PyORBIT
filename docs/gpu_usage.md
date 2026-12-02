@@ -225,7 +225,7 @@ Full-suite status: in the CPU env (`pyorbit`) the suite exits 0 with **5 PASS / 
 
 Read this before re-hunting any of these — each was investigated and resolved during the parity campaign.
 
-**One-pass Kepler solver (both legs, by design).** The CPU solver's loop-exit test `nd = np.sum(convd is True)` (`pyorbit/subroutines/kepler_exo.py` line 96) is a Python *identity* check on a NumPy array, so `nd` is always 0 and the `while` loop applies **exactly one** Halley update (Fulton scheme) — never iterating to the 1e-12 nominal tolerance. This quirk was **deliberately replicated** in `pyorbit/subroutines/kepler_exo_jax.py`, so parity is preserved **by construction** and the CPU and GPU legs agree to the bit. Consequence: absolute accuracy of the anomaly→RV chain is capped, with O(1e-6)-scale residuals at high eccentricity. Documented and **unfixed by design this round** — do not "fix" one leg without the other.
+**Kepler solver convergence.** The NumPy and JAX solvers apply fourth-order updates until the residual of Kepler's equation is within `1e-12` in float64, with a limit of 20 updates. The parity measurements above predate this change and used a single update in each backend.
 
 **ESP fix #1 — Bessel weights from cuPy (import crash).** `pyorbit/subroutines/esp_gpu.py` originally took the Bessel weights from `cupyx.scipy.special.ive`, but cuPy (official pin `cupy-cuda12x>=13,<14`) does **not** provide `ive`/`iv` — the GPU ESP path therefore crashed on import in the official `[gpu]` environment. Fixed: the weights are now computed with `scipy.special.ive` (identical to the math the CPU splEaF reference itself uses) and staged to the device as float64.
 
