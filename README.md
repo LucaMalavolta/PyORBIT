@@ -2,24 +2,18 @@
 ![PyORBIT logo](docs/_static/PyORBIT_logo_transp.png?raw=true)
 
 
-# PyORBIT
+# State-of-the-art modelling of astrometric, photometric, and spectroscopic data for exoplanet characterisation
 
-<figure id="pyorbit-logo">
-
-![](docs/_static/PyORBIT_logo_transp.png)
-
-<figcaption>
-
-State-of-the-art modelling of astrometric, photometric, and spectroscopic data for exoplanet characterisation
-
-</figcaption>
-</figure>
 
 [![GitHub][github-badge]][github-link]
 [![PyPI version fury.io](https://badge.fury.io/py/pyorbit-package.svg)](https://pypi.org/project/pyorbit-package/)
 
 
 ``PyORBIT`` is a robust, versatile framework for characterising planetary systems.
+
+First made public in January 2016, PyORBIT holds the record of being *the first Python package* for characterising exoplanet orbits while simultaneously modelling the activity of their host stars.
+
+
 With ``PyORBIT``, you can model astrometry, light curves, radial velocities, activity indices, and transit-time variations.
 In addition to the exoplanet signature, you can add to your model instrumental systematics and stellar activity,
 including Gaussian process regression with a variety of kernels. The code supports both Markov Chain Monte-Carlo samplers and Nested Sampling algorithms.
