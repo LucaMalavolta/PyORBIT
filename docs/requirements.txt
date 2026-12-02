@@ -4,7 +4,7 @@ sphinx-copybutton
 sphinx-tippy
 sphinx-hoverxref
 sphinx-subfigure
-numpy>=2.5.0
+numpy>=2.4.0
 myst-parser
 myst-nb
 numba>=0.68.0
