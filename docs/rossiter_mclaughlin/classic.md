@@ -152,7 +152,7 @@ keywords are the same as for the single-planet model.
 The HD 189733 example adds a second transiting body, `c`, with a fixed
 period and time of inferior conjunction. Both bodies contribute to the RM
 component, and `rv_planets` models the orbital RV from `b`.
-[Full HD 189733 multi-planet Classic RM YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/rossiter_mclaughlin/example03_HD189733_rossitermclaughlin_multiplanets.yaml)
+[Full HD 189733 multi-planet Classic RM YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/rossiter_mclaughlin/example11_HD189733_rossitermclaughlin_multiplanets_legacy.yaml)
 
 ```yaml
 common:

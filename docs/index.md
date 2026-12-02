@@ -26,7 +26,7 @@ For every parameter in the model, it is possible to set a prior, explore it in l
 or keep it fixed if necessary. Thanks to abstraction, it is virtually possible to implement any physical model you can think of.
 
 All the information you need to analyse your data is contained in an easy-to-use and portable configuration file in the ``yaml`` format.
-Alternatively, for easy automation, PyORBIT can be called as a Python function by passing a dictionary instead of a configuration file.
+Alternatively, for easy automation, `PyORBIT` can be called as a Python function by passing a dictionary instead of a configuration file.
 
 
 ## Documentation update
@@ -35,7 +35,7 @@ I have extensively updated the documentation, and several examples are now avail
 - [`PyORBIT` 12 Documentation](https://pyorbit.readthedocs.io/)
 - [`PyORBIT` examples repository](https://github.com/LucaMalavolta/PyORBIT_examples)
 
-If you want to know more about me, visit my [personal webpage](lucamalavolta.github.io).
+If you want to know more about me, visit my [personal webpage](https://lucamalavolta.github.io).
 
 ## Updates on version 12
 
