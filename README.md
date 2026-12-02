@@ -6,7 +6,7 @@
 
 <figure id="pyorbit-logo">
 
-![](_static/PyORBIT_logo_transp.png)
+![](docs/_static/PyORBIT_logo_transp.png)
 
 <figcaption>
 
@@ -91,34 +91,33 @@ If you want to know more about me, visit my [personal webpage](https://lucamalav
 
 **Improved speed**: after several failed attempts, I finally managed to apply the advice from the [emcee parallelisation page](https://emcee.readthedocs.io/en/stable/tutorials/parallel/) to the rather complex structure of PyORBIT. The speed-up is noticeable for large datasets (e.g., photometry).
 
-:::{admonition} No back-compatibility
-:class: caution
 
+**
 Version 12 is not compatible with the results obtained with previous versions.
 You can create a dedicated environment and install older versions through `pip`.
-:::
+**
 
 ## Collaborators
 
 A lot of people helped me in the development and testing of `PyORBIT`, this is an incomplete list (in alphabetical order):
 
-[Virginia Bettio&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0009-0009-7126-0268),
-[Luca Borsato&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0003-0066-9268),
-Caterina Guerra,
-[Pietro Leonardi&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-6026-9202),
-[Giacomo Mantovan&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0002-6871-6131),
-[Domenico Nardiello&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0003-1149-3659),
-[Alessandro Ruggieri&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-9349-1272),
-[Tiziano Zingales&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-6880-5356).
+[Virginia Bettio](https://orcid.org/0009-0009-7126-0268),  
+[Luca Borsato](https://orcid.org/0000-0003-0066-9268),  
+Caterina Guerra,  
+[Pietro Leonardi](https://orcid.org/0000-0001-6026-9202),  
+[Giacomo Mantovan](https://orcid.org/0000-0002-6871-6131),  
+[Domenico Nardiello](https://orcid.org/0000-0003-1149-3659),  
+[Alessandro Ruggieri](https://orcid.org/0000-0001-9349-1272),  
+[Tiziano Zingales](https://orcid.org/0000-0001-6880-5356).
 
 Several former UniPD students have used `PyORBIT` in their theses and provided valuable feedback to improve it:
 
-[Júlia Cristina Pacheco de Medeiros Mestre&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0009-0000-1532-6095),
-[Ricardo de León Barrios&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0002-7252-5370),
-Flutura Balaj,
-[Ilaria Giovannini&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0009-0005-9376-7044),
-Bianca Ponnekanti,
-[Davide Savio&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0009-0004-8166-8543).
+[Júlia Cristina Pacheco de Medeiros Mestre](https://orcid.org/0009-0000-1532-6095),  
+[Ricardo de León Barrios](https://orcid.org/0000-0002-7252-5370),  
+Flutura Balaj,  
+[Ilaria Giovannini](https://orcid.org/0009-0005-9376-7044),  
+Bianca Ponnekanti,  
+[Davide Savio](https://orcid.org/0009-0004-8166-8543).
 
 ## References
 
