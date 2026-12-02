@@ -1,0 +1,28 @@
+/* Keep the text heading available to assistive technology and keyboard users. */
+section#home > h1:not(:focus-within) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+#pyorbit-logo {
+    text-align: center;
+}
+
+#pyorbit-logo > p {
+    margin-bottom: 0.5rem;
+}
+
+#pyorbit-logo img {
+    width: 90%;
+    height: auto;
+}
+
+#pyorbit-logo figcaption p {
+    font-size: 1.40em;
+    text-align: center;
+    font-weight: bold;
+}

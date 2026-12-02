@@ -1,20 +1,17 @@
 (home)=
 
----
-title: PyORBIT
----
+# PyORBIT
 
-```{figure} _static/PyORBIT_logo_transp.png
-:width: 90%
-:align: center
-:name: pyorbit_logo
-:enumerated: false
+<figure id="pyorbit-logo">
+
+![](_static/PyORBIT_logo_transp.png)
+
+<figcaption>
 
 State-of-the-art modelling of astrometric, photometric, and spectroscopic data for exoplanet characterisation
 
-```
-
-
+</figcaption>
+</figure>
 
 [![GitHub][github-badge]][github-link]
 [![PyPI version fury.io](https://badge.fury.io/py/pyorbit-package.svg)](https://pypi.org/project/pyorbit-package/)
