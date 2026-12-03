@@ -1,22 +1,12 @@
 """
-GPU backend foundation for PyORBIT.
+GPU backend setup and model compatibility checks for PyORBIT.
 
-This module is the single place that decides whether PyORBIT runs its JAX-native
-models (tinygp GPs, pytransit transits, and the JAX port of the RV Keplerian
-solver) on a GPU, and it enforces the "gate + guide" contract:
+GPU mode enables JAX float64, selects a GPU, and validates the fit against
+the GPU allowlists. Supported paths include Keplerian RV, circular quadratic
+transits, tinygp, and the CuPy-based S+LEAF ESP likelihood. With GPU mode
+disabled, this module leaves JAX's platform configuration alone.
 
-  * ``gpu: false`` (the default) -> this module is a complete no-op. PyORBIT
-    behaves exactly as before: pure CPU, no JAX device change, no model rejected,
-    no new import side effects.
-  * ``gpu: true`` -> JAX is forced to float64 and its *default* backend is
-    retargeted to the GPU **before any sampling happens**. If a GPU is not
-    actually visible to the installed ``jaxlib``, an actionable
-    :class:`GPUSupportedModelError` is raised (never a silent CPU fallback).
-    Models that are not JAX-native are rejected up-front by :func:`gate`, with a
-    message naming the JAX equivalent to use.
-
-The module deliberately imports ``jax`` only inside functions so that importing
-``pyorbit`` in a CPU-only environment is unaffected.
+The JAX import in this module is deferred until GPU setup or evaluation.
 """
 
 from __future__ import print_function
@@ -37,8 +27,7 @@ __all__ = [
 
 
 class GPUSupportedModelError(Exception):
-    """Raised when a model is requested on the GPU that has no JAX backend, or
-    when ``gpu: true`` is requested but JAX cannot actually reach a GPU."""
+    """Raised when GPU setup fails or a fit uses unsupported models."""
 
     pass
 
@@ -71,7 +60,7 @@ def initialize(parameters=None):
     """Apply the GPU configuration described by ``parameters``.
 
     ``parameters`` is the ``parameters:`` section of the PyORBIT YAML config
-    (a plain dict). Recognised keys (all optional, all default to CPU):
+    (a plain dict). Recognised keys (all optional):
 
       * ``gpu``          -- master switch (default ``False``)
       * ``gpu_device``   -- CUDA device index (default ``0``)
@@ -136,13 +125,12 @@ def initialize(parameters=None):
         raise GPUSupportedModelError(
             "gpu: true was requested, but JAX cannot see any GPU.\n"
             + err_detail
-            + "Most likely cause: the CPU-only 'jaxlib' wheel is installed.\n"
-            "Fix -- install the PyORBIT [gpu] extra (modern JAX 0.6.2 CUDA stack), plus a CUDA driver:\n"
-            "    pip install pyorbit-package[gpu]\n"
-            "If your shell exports JAX_PLATFORMS=gpu, unset it first -- PyORBIT's pre-import hooks can't override an already-set bad export (on jaxlib 0.6.x it resolves to the absent 'rocm' backend).\n"
-            "If a GPU is present but JAX still reports none, launch with:\n"
-            "    export JAX_PLATFORMS=cuda\n"
-            "    python PyORBIT_Run.py <sampler> <config>"
+            + "Install the PyORBIT CUDA 12 extra from the source checkout:\n"
+            "    python -m pip install -e '.[gpu]'\n"
+            "For a PyPI installation, use: python -m pip install 'pyorbit-package[gpu]'\n"
+            "Check the NVIDIA driver with nvidia-smi and review CUDA_VISIBLE_DEVICES.\n"
+            "In the same Python environment, check JAX in a fresh process:\n"
+            "    JAX_PLATFORMS=cuda python -c \"import jax; print(jax.devices())\""
         )
 
     # Always float64 on the GPU (user decision: no float32 path).
@@ -154,14 +142,12 @@ def initialize(parameters=None):
     # Retarget JAX's *default* backend to the GPU for subsequently-created
     # arrays. This must happen before any sampling, and it does: initialize() is
     # called immediately after the config is parsed and before the sampler ever
-    # evaluates mc(theta). tinygp/pytransit kernels, jitted on first call during
+    # evaluates mc(theta). tinygp and the JAX transit kernel, jitted during
     # sampling, inherit this GPU default.
     try:
         jax.config.update("jax_platform_name", "gpu")
     except Exception:
-        # Fallback env paths run pre-import, where the concrete 'cuda' key is
-        # required (on jaxlib 0.6.x 'JAX_PLATFORMS=gpu' resolves to the absent
-        # 'rocm' implementation and kills backend init).
+        # Use the concrete CUDA platform for environment-based selection.
         os.environ.setdefault("JAX_PLATFORM_NAME", "cuda")
         os.environ.setdefault("JAX_PLATFORMS", "cuda")
 
@@ -176,11 +162,8 @@ def initialize(parameters=None):
     if default_backend != "gpu":
         raise GPUSupportedModelError(
             "gpu: true was requested and JAX sees a GPU, but the default backend "
-            "resolved to '{0}'. The GPU would NOT be used; refusing to silently "
-            "fall back to the CPU.\n"
-            "Fix: install the CUDA jaxlib wheel, or set JAX_PLATFORMS=cuda and "
-            "CUDA_VISIBLE_DEVICES before launching, or run:\n"
-            "    python PyORBIT_Run.py <sampler> <config>\n"
+            "resolved to '{0}'. Restart with JAX_PLATFORMS=cuda and set "
+            "CUDA_VISIBLE_DEVICES before importing PyORBIT or JAX.\n"
             "Visible devices: {1}".format(default_backend, jax.devices())
         )
 
@@ -333,20 +316,14 @@ def _class_allowed(instance, allowed):
 
 
 def _redirect_message(cls, redirect):
-    """Actionable "use this JAX model instead" message for a rejected class."""
+    """Return GPU compatibility guidance for a rejected class."""
     if cls in redirect:
         return redirect[cls]
     n = cls.__name__.lower()
-    if "celerite" in n or "spleaf" in n:
-        return "use the tinygp_* equivalent"
     if "batman" in n:
-        return "use pytransit_transit"
-    if "dynamical" in n:
-        return "the TRADES integrator is not JAX-portable in Round 1 (CPU-only)"
-    if "rossiter" in n or "mclaughlin" in n:
-        return "no JAX backend in Round 1 (CPU-only)"
-    if "spiderman" in n:
-        return "not JAX-native in Round 1 (CPU-only)"
+        return "use batman_transit for a circular orbit with quadratic limb darkening"
+    if "celerite" in n or "spleaf" in n:
+        return "check for a compatible tinygp_* kernel"
     if (
         "gpgaussianprocess" in n
         or "gpframework" in n
@@ -354,11 +331,11 @@ def _redirect_message(cls, redirect):
         or "quasiperiodic" in n
     ) and "tiny" not in n:
         return "use a tinygp_* Gaussian process"
-    return "not JAX-native in Round 1 (CPU-only)"
+    return "no supported PyORBIT GPU implementation"
 
 
 def gate(models, common_models=None):
-    """Reject any model in the fit that is not JAX-native, failing fast.
+    """Reject models and common objects outside the GPU allowlists.
 
     ``models`` and ``common_models`` are the ``{name: model_object}`` dicts owned
     by the ModelContainer. Membership is checked by the object's **class**
@@ -396,9 +373,9 @@ def gate(models, common_models=None):
 
     if problems:
         lines = [
-            "gpu: true was requested, but the following objects in the fit are not JAX-native:"
+            "gpu: true was requested, but the following objects in the fit are outside the GPU allowlists:"
         ]
         for name, cls, msg in problems:
             lines.append("  * {0} ({1}): {2}".format(name, cls.__name__, msg))
-        lines.append("Remove them from the fit, or set `gpu: false` to run on the CPU.")
+        lines.append("Remove them from the fit, or set `gpu: false` to disable PyORBIT's GPU dispatch.")
         raise GPUSupportedModelError("\n".join(lines))

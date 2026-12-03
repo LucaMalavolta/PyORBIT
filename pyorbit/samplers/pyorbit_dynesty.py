@@ -26,28 +26,32 @@ __all__ = ["pyorbit_dynesty"]
 
 @contextmanager
 def _gpu_pool_ctx(gpu_workers, config_in, input_datasets, mc, vram_fraction=None):
-    """Spawn K dynesty workers that share the GPU (each VRAM-capped) so the
-    sampler's independent live points are evaluated concurrently.
+    """Share one GPU across spawned dynesty workers with per-worker XLA settings."""
+    from dynesty.pool import Pool
 
-    dynesty's pool uses ``mp.get_context('spawn')`` -- each worker is a fresh
-    interpreter that builds its own CUDA context (no fork-after-CUDA). The
-    per-process VRAM cap is set *before* the workers spawn (they inherit the
-    environment), and the master is told to reuse its already-built container
-    for the in-master prior transform so it does not open a second JAX context.
-    """
-    os.environ['XLA_PYTHON_CLIENT_PREALLOCATE'] = 'false'
     if vram_fraction is None:
         vram_fraction = min(0.30, max(0.05, 0.90 / (gpu_workers + 1)))
-    os.environ['XLA_PYTHON_CLIENT_MEM_FRACTION'] = str(vram_fraction)
+    allocator_env = {
+        'XLA_PYTHON_CLIENT_PREALLOCATE': 'false',
+        'XLA_PYTHON_CLIENT_MEM_FRACTION': str(vram_fraction),
+    }
+    previous_allocator_env = {key: os.environ.get(key) for key in allocator_env}
+    os.environ.update(allocator_env)
     dynesty_pool.set_master_mc(mc)
-    import dynesty
-    pool = dynesty.pool.Pool(gpu_workers,
-                             dynesty_pool.pool_loglike,
-                             dynesty_pool.pool_priors,
-                             logl_args=(config_in, input_datasets),
-                             ptform_args=(config_in, input_datasets))
-    with pool:
-        yield pool
+    try:
+        with Pool(gpu_workers,
+                  dynesty_pool.pool_loglike,
+                  dynesty_pool.pool_priors,
+                  logl_args=(config_in, input_datasets),
+                  ptform_args=(config_in, input_datasets)) as pool:
+            yield pool
+    finally:
+        dynesty_pool.set_master_mc(None)
+        for key, value in previous_allocator_env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
 
 """
 def show(filepath):
@@ -160,17 +164,17 @@ def pyorbit_dynesty(config_in, input_datasets=None, return_output=None, run_nest
     maxcall = mc.nested_sampling_parameters.get('maxcall', None)
     use_threading_pool = mc.nested_sampling_parameters.get('use_threading_pool', True)
 
-    # Step 2: fill the GPU with K concurrent workers. ``gpu_workers > 1``
-    # enables dynesty's spawn-based pool (CUDA-safe: fresh interpreter per
-    # worker, each builds its own CUDA context -- no fork-after-CUDA), so the
-    # sampler's independent live points are evaluated concurrently and the GPU
-    # / VRAM stay busy instead of idling between per-point round-trips.
-    # Default 1 = unchanged single-process behaviour.
-    gpu_workers = int(config_in['parameters'].get('gpu_workers', 1))
-    gpu_vram_fraction = config_in['parameters'].get('gpu_vram_fraction', None)
+    parameters = config_in['parameters']
+    gpu_enabled = gpu_backend.gpu_enabled()
+    gpu_workers = (
+        int(parameters.get('gpu_workers', 1))
+        if parameters.get('gpu', False) and gpu_enabled
+        else 1
+    )
+    gpu_vram_fraction = parameters.get('gpu_vram_fraction')
     use_worker_pool = gpu_workers > 1
 
-    if gpu_backend.gpu_enabled() and use_threading_pool and not use_worker_pool:
+    if gpu_enabled and use_threading_pool and not use_worker_pool:
         # Forking a worker after the parent has used CUDA is unsafe, and the
         # spawn pool is not requested here, so fall back to the single-process
         # path (both 'use_threading_pool' branches below take the no-pool route).
@@ -178,7 +182,7 @@ def pyorbit_dynesty(config_in, input_datasets=None, return_output=None, run_nest
         print()
         use_threading_pool = False
 
-    # Precedence: spawn worker pool (K processes) > CPU fork pool > single-process.
+    # The GPU worker pool takes precedence over the ordinary CPU pool.
     if use_worker_pool:
         use_threading_pool = False
 

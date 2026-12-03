@@ -1,4 +1,14 @@
+---
+orphan: true
+---
+
 # Audit GPU di PyORBIT 12 — 2 dicembre 2026
+
+Questo documento conserva il rapporto relativo a una patch preparata sul commit
+`a5685f1`. Per i comandi applicabili al checkout attuale, i risultati verificati
+e la riproduzione storica, consulta la [guida GPU](gpu_usage.md). Il solver di
+Keplero è stato aggiornato dopo la base esaminata. I dati e le configurazioni
+dell'esempio dynesty di Kepler-63 b sono presenti nel commit della PR #96.
 
 Base verificata: `main`, commit `a5685f102415b96d54c453d2b77c88e7714fbd7d`
 («Docs update», 2 dicembre 2026, 10:46:17 UTC).

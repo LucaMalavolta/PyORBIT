@@ -33,7 +33,7 @@ An independent implementation that relies only on basic packages is maintained f
 - required common object: `activity`
 - implemented using  [`tinygp`](https://tinygp.readthedocs.io/en/stable/), version >=0.3.0
 
-- GPU acceleration supported (instruction incoming)
+- GPU acceleration is available for the tinygp implementation. See {ref}`gpu_usage`.
 - Read [Caveats on the use of `tinyGP`](../running_pyorbit/tinygp_caveats) carefully
 
 **model name**: `gp_quasiperiodic`

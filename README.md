@@ -47,7 +47,7 @@ If you want to know more about me, visit my [personal webpage](https://lucamalav
 
 **CHEOPS detrending**: this feature was already here (and used in several publications) but never properly exposed in the documentation 
 
-**GPU acceleration for the heaviest tasks**: Gaussian process regression and transit modelling can now use GPU-accelerated computation. 
+**GPU acceleration** is available for selected RV, transit, and Gaussian process models. See [GPU settings and supported models](docs/gpu_usage.md).
 
 
 :::{admonition} Keep `PyORBIT` updated!

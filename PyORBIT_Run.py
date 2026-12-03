@@ -42,11 +42,7 @@ def _preconfigure_gpu():
         return
 
     # gpu: true -- advertise the GPU to jaxlib before it is imported.
-    # NOTE: use the concrete 'cuda' key, not the 'gpu' alias. On jaxlib 0.6.x
-    # a pre-import 'JAX_PLATFORMS=gpu' resolves to the (absent) 'rocm'
-    # implementation and kills backend init; 'cuda' is correct on both the
-    # 0.4.x and 0.6.x stacks. The *runtime* name remains 'gpu'
-    # (default_backend() == 'gpu'), so gpu_backend.initialize() is unaffected.
+    # Select NVIDIA CUDA explicitly before importing JAX.
     os.environ["PYORBIT_GPU"] = "1"
     os.environ.setdefault("JAX_PLATFORMS", "cuda")
     os.environ.setdefault("JAX_PLATFORM_NAME", "cuda")

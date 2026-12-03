@@ -28,7 +28,7 @@ The coefficients $X_c$ and $X_c$ are thus renamed in *con_amp* and *rot_amp*, wi
 
 **model name**: ``tinygp_multidimensional_quasiperiodic``
 - required common objects: ``activity``
-- GPU acceleration supported (instruction incoming)
+- GPU acceleration is available for the tinygp implementation. See {ref}`gpu_usage`.
 - Read [Caveats on the use of `tinyGP`](../running_pyorbit/tinygp_caveats) carefully
 
 **model name**: ``gp_multidimensional_quasiperiodic``

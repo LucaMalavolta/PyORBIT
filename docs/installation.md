@@ -96,6 +96,12 @@ python ~/CODE/PyORBIT/PyORBIT_Run.py emcee configuration_file.yaml
 python ~/CODE/PyORBIT/PyORBIT_Results.py emcee configuration_file.yaml -all
 ```
 
+## NVIDIA GPU installation
+
+The `gpu` extra installs the CUDA 12 dependencies for supported models.
+See {ref}`gpu_usage` for the installation command, model requirements,
+and device and sampler settings.
+
 ## TRADES installation for (photo)dynamical analysis
 
 `TRADES` is freely available on [this GitHub repository](https://github.com/lucaborsato/trades) by Luca Borsato; however, it is not pip-installable due to the Fortran compilation.
