@@ -909,10 +909,6 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
     # -------------------------------------------------------------------------
 
     def compute_rml_exomoon(self, parameter_values, dataset, x0_input=None, multiple_planets=None):
-        #def compute(self, star_dictionary, planet_dictionary, moon_dictionary, times, exptime):
-
-
-        # The stellar part is recomputed only if the star has changed.
 
         for key, key_val in self.parameter_values.items():
             if np.isnan(key_val):
@@ -923,7 +919,6 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
 
         if self.use_dataset_rv_offset:
             self._precompute(parameter_values, dataset)
-
 
         ld_par = self._limb_darkening_coefficients(parameter_values)
         star = self.star
