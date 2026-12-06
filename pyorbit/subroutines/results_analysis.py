@@ -903,7 +903,7 @@ def get_model(mc, theta, bjd_dict, **kwargs):
                         for i_gp in tqdm(range(max_iterations)):
 
                             if (id_end+array_length >= x0_len):
-                                id_end = -1
+                                id_end = x0_len   # to the end: [id_start:-1] left the last point out
                             x0_temp = x0_plot[id_start:id_end]
 
                             if compute_gp_variance:
@@ -926,7 +926,7 @@ def get_model(mc, theta, bjd_dict, **kwargs):
                                         mc.models[logchi2_gp_model].sample_predict(
                                         parameter_values, dataset, x0_temp, return_variance=compute_gp_variance)
 
-                            if id_end < 0: break
+                            if id_end >= x0_len: break
 
                             id_start += array_length
                             id_end += array_length
@@ -934,7 +934,7 @@ def get_model(mc, theta, bjd_dict, **kwargs):
                         for i_gp in range(max_iterations):
 
                             if (id_end+array_length >= x0_len):
-                                id_end = -1
+                                id_end = x0_len   # to the end: [id_start:-1] left the last point out
 
                             x0_temp = x0_plot[id_start:id_end]
 
@@ -958,7 +958,7 @@ def get_model(mc, theta, bjd_dict, **kwargs):
                                         mc.models[logchi2_gp_model].sample_predict(
                                         parameter_values, dataset, x0_temp, return_variance=compute_gp_variance)
 
-                            if id_end < 0: break
+                            if id_end >= x0_len: break
 
                             id_start += array_length
                             id_end += array_length
@@ -1044,7 +1044,7 @@ def get_model(mc, theta, bjd_dict, **kwargs):
                     #print("{0:4.1f}%".format(100/max_iterations*i_gp), end = '')
 
                     if (id_end+array_length >= x0_len):
-                        id_end = -1
+                        id_end = x0_len   # to the end: [id_start:-1] left the last point out
 
                     x0_temp = x0_plot[id_start:id_end]
 
@@ -1057,7 +1057,7 @@ def get_model(mc, theta, bjd_dict, **kwargs):
                             mc.models[logchi2_gp_model].sample_predict(
                             mc.dataset_dict[dataset_name], x0_temp, return_variance=False)
 
-                    if id_end < 0: break
+                    if id_end >= x0_len: break
 
                     id_start += array_length
                     id_end += array_length
@@ -1068,7 +1068,7 @@ def get_model(mc, theta, bjd_dict, **kwargs):
                     #print("{0:4.1f}%".format(100/max_iterations*i_gp), end = '')
 
                     if (id_end+array_length >= x0_len):
-                        id_end = -1
+                        id_end = x0_len   # to the end: [id_start:-1] left the last point out
 
                     x0_temp = x0_plot[id_start:id_end]
 
@@ -1081,7 +1081,7 @@ def get_model(mc, theta, bjd_dict, **kwargs):
                             mc.models[logchi2_gp_model].sample_predict(
                             mc.dataset_dict[dataset_name], x0_temp, return_variance=False)
 
-                    if id_end < 0: break
+                    if id_end >= x0_len: break
 
                     id_start += array_length
                     id_end += array_length

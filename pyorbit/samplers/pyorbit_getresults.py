@@ -100,12 +100,11 @@ def _results_worker_evaluate(item):
         theta_name, theta_id = item
         sampler_chain = _results_worker_payload["sampler_chain"]
         step_sampling = _results_worker_payload["step_sampling"]
-        rhat = np.asarray(
-            [
-                GelmanRubin_v2(sampler_chain[:, :steps, theta_id])
-                for steps in step_sampling
-            ]
-        )
+        # one pass over the chain (cumulative sums) instead of recomputing the
+        # statistic from scratch for every step, which costs O(nsteps**2); same
+        # values as [GelmanRubin_v2(sampler_chain[:, :steps, theta_id]) for steps
+        # in step_sampling] to rounding (~1e-14)
+        rhat = GelmanRubin_v2_trace(sampler_chain[:, :, theta_id], step_sampling)
         return theta_name, theta_id, rhat
     raise ValueError(
         "Unknown results worker operation: {0}".format(_results_worker_operation)
@@ -2290,8 +2289,15 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
             )
 
             fig = plt.figure(figsize=(12, 12))
-            for xw in range(0, plot_x_nwalkers):
-                plt.scatter(x_range, sampler_chain[xw, :, ii], s=2, alpha=0.2, c="k")
+            # all the walkers in a single scatter call, in the same (walker-major)
+            # drawing order and with the same style as one call per walker
+            plt.scatter(
+                np.tile(x_range, plot_x_nwalkers),
+                sampler_chain[:, :, ii].reshape(-1),
+                s=2,
+                alpha=0.2,
+                c="k",
+            )
             plt.axvline(nburnin / nthin, c="r")
             plt.savefig(file_name, bbox_inches="tight", dpi=300)
             plt.close(fig)
