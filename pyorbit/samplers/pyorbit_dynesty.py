@@ -116,7 +116,12 @@ def _run_or_resume(dynesty, checkpoint, pool, sampler_args, sampler_kwargs, run_
     if dsampler is not None:
         print('Restoring Dynamic Nested Sampling{0}'.format(label))
         sys.stdout.flush()
-        dsampler.run_nested(resume=True, **run_kwargs)
+        resume_kwargs = dict(run_kwargs)
+        if resume_kwargs.get('maxcall', None) is not None:
+            # dynesty counts the call limit of the baseline run from the restore, not
+            # from the start of the fit: give it what is left of the limit
+            resume_kwargs['maxcall_init'] = max(1, int(resume_kwargs['maxcall']) - int(dsampler.ncall))
+        dsampler.run_nested(resume=True, **resume_kwargs)
     else:
         dsampler = dynesty.DynamicNestedSampler(*sampler_args, **sampler_kwargs)
         if pool is None:
