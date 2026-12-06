@@ -1,11 +1,14 @@
 #!/bin/bash
 # Tests of the emcee driver and of the results stage of this tree (compute node, 4 cores, about 20 minutes):
-#     tests_fast/emcee_tests.sh [steps|results|all]
+#     tests_fast/emcee_tests.sh [steps|results|vector|all]
 #   steps    1  nsteps 1000, nsave 300: exactly 1000 steps are run (exact_nsteps default)
 #            2  the same with exact_nsteps: False: 1200 steps, as PyORBIT 12.0.1
 #            3  stopped after the first save and started again: continues to exactly 1000 steps
 #   results  4  pyorbit_results -all of the unmodified PyORBIT 12 and of this tree on the SAME short GP chain:
 #               Gelman-Rubin values, plots and output files compared (results_compare.py)
+#   vector   5  short GP emcee with PYORBIT_FAST=0 (pool of processes) and with the compiled likelihood on threads:
+#               times, and both chains checked by the unmodified PyORBIT 12 (emcee_chain_check.py)
+#            6  a run saved by this tree is continued by the unmodified PyORBIT 12
 # Each test prints one line starting with PASS or FAIL; the last line is "EMCEE TESTS: n failed".
 . "$(dirname "$(readlink -f "$0")")/env.sh"
 WHAT=${1:-all}
@@ -63,5 +66,38 @@ if [ $WHAT = results ] || [ $WHAT = all ]; then
     (cd ref; t0=$(date +%s); REF $E12/pyorbit_results emcee t.yaml -all > results.log 2>&1; echo "   reference pyorbit_results -all: exit $?, $(( $(date +%s) - t0 )) s")
     (cd new; t0=$(date +%s); NEW $TREE/bin/pyorbit_results emcee t.yaml -all > results.log 2>&1; echo "   this tree pyorbit_results -all: exit $?, $(( $(date +%s) - t0 )) s")
     NEW $TREE/tests_fast/results_compare.py ref new; verdict $? "4 results stage: reference against this tree on the same chain"
+fi
+
+if [ $WHAT = vector ] || [ $WHAT = all ]; then
+    # ---- 5: GP emcee with the compiled likelihood on threads; chain checked by the unmodified PyORBIT 12
+    rm -rf $W/v $W/vp; mkdir -p $W/v $W/vp
+    cd $W/vp; config gp2p t.yaml 300 600 300 200
+    t0=$(date +%s); PYORBIT_FAST=0 NEW $TREE/bin/pyorbit_run emcee t.yaml > run.log 2>&1; rcp=$?; tp=$(( $(date +%s) - t0 ))
+    cd $W/v; config gp2p t.yaml 300 600 300 200
+    t0=$(date +%s); NEW $TREE/bin/pyorbit_run emcee t.yaml > run.log 2>&1; rc=$?; tv=$(( $(date +%s) - t0 ))
+    ok=0
+    grep -aq "PyORBIT-fast vectorized evaluation: True" run.log || ok=1
+    grep -aq "PyORBIT-fast vectorized evaluation: False" ../vp/run.log || ok=1
+    [ $rc = 0 ] && [ $rcp = 0 ] || ok=1
+    REF $TREE/tests_fast/emcee_chain_check.py t.yaml > check.log 2>&1 || ok=1
+    sed 's/^/   /' check.log | tail -4
+    (cd ../vp; REF $TREE/tests_fast/emcee_chain_check.py t.yaml > check.log 2>&1) || ok=1
+    verdict $ok "5 GP emcee, PyDE 300 generations + 600 steps on 4 cores: PYORBIT_FAST=0 (pool of processes) $tp s, compiled on threads $tv s (exit $rcp / $rc); both chains reproduced by the unmodified PyORBIT 12"
+
+    # ---- 6: a run saved by this tree is continued by the unmodified PyORBIT 12
+    rm -rf $W/c; mkdir -p $W/c; cd $W/c
+    config nogp2p t.yaml 200 600 300 200
+    sed -i "s/^  safe_reload: .*/  safe_reload: True/" t.yaml
+    NEW $TREE/bin/pyorbit_run emcee t.yaml > run_1.log 2>&1      # PyDE
+    NEW $TREE/bin/pyorbit_run emcee t.yaml > run_2.log 2>&1      # 300 steps, saved by this tree (vectorized)
+    REF $E12/pyorbit_run emcee t.yaml > run_3.log 2>&1           # 300 more steps by the unmodified code
+    REF $E12/pyorbit_run emcee t.yaml > run_4.log 2>&1
+    n=$(steps_done ./t/emcee/ 2>/dev/null | tail -1)
+    ok=0
+    grep -aq "PyORBIT-fast vectorized evaluation: True" run_2.log || ok=1
+    grep -aq "emcee completed" run_4.log || ok=1
+    [ "$n" = 600 ] || ok=1
+    grep -aq "Traceback" run_3.log run_4.log && ok=1
+    verdict $ok "6 run saved by this tree (vectorized) and continued by the unmodified PyORBIT 12: chain has ${n:-?} steps (expected 600)"
 fi
 echo "EMCEE TESTS: $fails failed"
