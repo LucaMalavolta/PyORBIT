@@ -19,6 +19,7 @@ import numpy as np
 import multiprocessing
 import matplotlib.pyplot as plt
 from pyorbit.subroutines.common import np, nested_sampling_prior_compute
+import pyorbit.subroutines.constants as constants
 
 __all__ = ["pyorbit_nautilus"]
 
@@ -82,6 +83,10 @@ def show(filepath):
 #     calls), is updated from the points added since the last evaluation; see
 #     the comment in the sampler class. The decision it is used for is always
 #     taken with the value of nautilus.
+#  9. A Gaussian prior on a parameter sampled in a logarithmic (or sine, cosine)
+#     space is accepted, with the transformation the other nested samplers of
+#     PyORBIT use; PyORBIT 12 stops with "not implemented yet". The standard
+#     activity model (Gaussian prior on Oamp, sampled in Log_Base2) is such a case.
 
 _CORRUPT_PICKLE_ERRORS = (pickle.UnpicklingError, EOFError)
 
@@ -93,6 +98,34 @@ _F_LIVE_VERSIONS = ('1.0.5', '1.0.6')
 _SAMPLER_OPTIONS = ('n_update', 'n_like_new_bound', 'enlarge_per_dim', 'n_points_min', 'split_threshold',
                     'neural_network_kwargs', 'n_batch')
 _RUN_OPTIONS = ('f_live', 'n_shell', 'n_eff', 'n_like_max')
+
+
+class _SpaceDistribution(object):
+    """A prior given for the value of a parameter that is sampled in another space
+    (a logarithm, the sine or the cosine of an angle). nautilus.Prior asks a
+    distribution for isf only; this one returns it in the space of the sampler:
+    the values nested_sampling_prior_compute gives the other nested samplers,
+    f(norm.ppf(u)) with f the function of the space."""
+
+    spaces = ('Log_Base2', 'Logarithmic', 'Log_Base10', 'Log_Natural', 'Sine_Angle', 'Cosine_Angle')
+
+    def __init__(self, dist, space):
+        if space not in self.spaces:
+            raise ValueError('no transformation for the space {0!r}'.format(space))
+        self.dist = dist
+        self.space = space
+
+    def isf(self, q):
+        x = self.dist.isf(q)
+        if self.space in ('Log_Base2', 'Logarithmic'):
+            return np.log2(x)
+        if self.space == 'Log_Base10':
+            return np.log10(x)
+        if self.space == 'Log_Natural':
+            return np.log(x)
+        if self.space == 'Sine_Angle':
+            return np.sin(x * constants.deg2rad)
+        return np.cos(x * constants.deg2rad)
 
 
 class _StopRun(Exception):
@@ -554,14 +587,25 @@ def pyorbit_nautilus(config_in, input_datasets=None, return_output=None, run_nes
     nautilus_priors = Prior()
     for key, value in theta_info_dictionary.items():
 
-        if value[1][0] != 'Uniform' and value[3] != 'Linear':
+        # PyORBIT 12 stops here for every prior other than Uniform on a parameter that
+        # is not sampled in the Linear space. A Gaussian prior is accepted now, with
+        # the transformation nested_sampling_prior_compute applies for the other
+        # nested samplers (_SpaceDistribution); the other cases still stop, with a
+        # non-zero exit status.
+        if value[1][0] != 'Uniform' and value[3] != 'Linear' \
+                and not (value[1][0] == 'Gaussian' and value[3] in _SpaceDistribution.spaces):
             print(f"ERROR for parameter {key}: non-Linear exploration of parameter with non-Uniform priors not implemented yet")
             print(f"Please change to spaces: pam: Linear  for all parameters with non-Uniform priors, or change the priors to Uniform" )
-            quit()
+            sys.exit(1)
 
 
         if value[1][0] == 'Uniform':
             nautilus_priors.add_parameter(key, dist=(value[1][2][0], value[1][2][1]))
+        elif value[1][0] == 'Gaussian' and value[3] != 'Linear':
+            nautilus_priors.add_parameter(key, dist=_SpaceDistribution(
+                norm(loc=value[1][1][0], scale=value[1][1][1]), value[3]))
+            print('{0}: Gaussian prior on the value, sampled in the {1} space (PyORBIT 12 stops here; the '
+                  'transformation is that of the other nested samplers)'.format(key, value[3]))
         elif value[1][0] == 'Gaussian':
             nautilus_priors.add_parameter(key, dist=norm(loc=value[1][1][0], scale=value[1][1][1]))
         elif value[1][0] == 'Gamma':

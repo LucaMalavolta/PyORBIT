@@ -1,6 +1,6 @@
 #!/bin/bash
 # Tests of the Nautilus driver of this tree (run on a compute node with 4 cores):
-#     tests_fast/nautilus_tests.sh [identity|stop|checks|gp|all|1 ... 6]        ("all" = identity, stop, checks)
+#     tests_fast/nautilus_tests.sh [identity|stop|checks|gp|all|1 ... 7]        ("all" = identity, stop, checks)
 #   1  the same seed gives the same run, bit for bit, with the driver of the unmodified PyORBIT 12 (ref), this driver
 #      with the Python likelihood (py), with the compiled likelihood point by point (point), in batches (fast), and in
 #      batches with every f_live compared with the value of nautilus (check); wall times
@@ -11,7 +11,9 @@
 #   4  a run stopped here is continued by the unmodified PyORBIT 12, and a run of the unmodified PyORBIT 12 killed
 #      while it samples is continued here
 #   5  a checkpoint without its model container, and a truncated checkpoint, are reported and nothing is overwritten
-#   6  (gp) the two-planet S+LEAF model: wall time and log Z of the unmodified PyORBIT 12 and of this driver
+#   6  (gp) the two-planet S+LEAF model: wall time and log Z of the unmodified PyORBIT 12 and of this driver with
+#      Oamp in the Linear space, and of this driver with the configuration as it is (PyORBIT 12 refuses it)
+#   7  a Gaussian prior on a parameter sampled in a non-Linear space is transformed as by the other nested samplers
 # Every run has a seed and stops after a fixed number of likelihood calls (n_like_max): the two-planet model needs
 # far more calls than a test can afford to reach the default targets of nautilus.
 # Each test prints one line starting with PASS or FAIL; the last line is "NAUTILUS TESTS: n failed".
@@ -168,16 +170,34 @@ if want all checks 5; then
     fi
 fi
 
+if want all checks 7; then
+    # ---- 7: Gaussian prior on a parameter sampled in a non-Linear space
+    out=$(NEW $TREE/tests_fast/nautilus_prior_test.py 2>&1); rc=$?
+    echo "$out" | grep -a "^    "
+    verdict $rc "7 Gaussian prior in a non-Linear space: same values as the transformation of the other nested samplers ($(echo "$out" | grep -ac '^    ') cases)"
+fi
+
 if want gp 6; then
-    # ---- 6: S+LEAF model, the unmodified PyORBIT 12 and this driver
+    # ---- 6: S+LEAF model. PyORBIT 12 does not accept the Gaussian prior on Oamp in its logarithmic space, so the
+    #         comparison uses Oamp in the Linear space (lin); this driver also runs the configuration as it is (log)
     NCALL=${NAUTILUS_TEST_GP_NCALL:-40000}
     ok=0; summary=""
-    for v in ref fast; do
+    for v in ref_lin fast_lin fast_log; do
         newdir $W/n6/$v; config gp2p; sed -i "s/^    nlive_mult: .*/    nlive_mult: ${NAUTILUS_TEST_GP_NLIVE:-10}/" t.yaml
-        if [ $v = ref ]; then run_ref run.log; else run_new run.log; fi
+        [ $v = fast_log ] || sed -i "s/^      Oamp: \['Gaussian', \(.*\)\]$/      Oamp: ['Gaussian', \1]\n    spaces:\n      Oamp: Linear/" t.yaml
+        if [ $v = ref_lin ]; then run_ref run.log; else run_new run.log; fi
         [ "$(cat rc.txt 2>/dev/null)" = 0 ] && [ -f t/nautilus/results.p ] || ok=1
         summary="$summary $v $(wall .)"
     done
-    verdict $ok "6 S+LEAF model:$summary; ref / fast: $(compare $W/n6/ref $W/n6/fast); $(grep -a '^nautilus run' $W/n6/fast/run.log | tail -1 | cut -c1-220); $(grep -a '^work of nautilus' $W/n6/fast/run.log | tail -1 | cut -c1-200)"
+    grep -aq "^      Oamp: Linear" $W/n6/ref_lin/t.yaml || ok=1
+    for v in fast_lin fast_log; do grep -aq "Likelihood: batches on 4 thread" $W/n6/$v/run.log || ok=1; done
+    grep -aq "Gaussian prior on the value, sampled in the Log_Base2 space" $W/n6/fast_log/run.log || ok=1
+    # the unmodified driver on the configuration as it is: stops before sampling
+    newdir $W/n6/ref_log; config gp2p; run_ref run.log
+    refuses="exit $(cat rc.txt), $(grep -ac 'non-Linear exploration of parameter with non-Uniform priors not implemented yet' run.log) error message, results.p $([ -f t/nautilus/results.p ] && echo written || echo 'not written')"
+    echo "    ref_lin / fast_lin: $(compare $W/n6/ref_lin $W/n6/fast_lin)"
+    echo "    fast_lin / fast_log: $(compare $W/n6/fast_lin $W/n6/fast_log)"
+    for v in fast_lin fast_log; do echo "    $v: $(grep -a '^nautilus run' $W/n6/$v/run.log | tail -1 | cut -c1-230)"; echo "    $v: $(grep -a '^work of nautilus' $W/n6/$v/run.log | tail -1 | cut -c1-230)"; done
+    verdict $ok "6 S+LEAF model, $NCALL calls:$summary; the unmodified PyORBIT 12 on Oamp in its logarithmic space: $refuses"
 fi
 echo "NAUTILUS TESTS: $fails failed"
