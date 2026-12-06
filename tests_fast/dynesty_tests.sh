@@ -1,11 +1,13 @@
 #!/bin/bash
 # Tests of the dynesty driver of this tree (run on a compute node with 4 cores, about 15 minutes):
-#     tests_fast/dynesty_tests.sh [spleaf|tinygp|all]
+#     tests_fast/dynesty_tests.sh [spleaf|tinygp|workers|all]
 #   1  a double run (pfrac -1) from start to end: both result files, no checkpoint left
 #   2  stopped in the first run, started again: restored, keeps writing checkpoints, keeps its call limit
 #   3  stopped in the second run, started again: first run not repeated, second continued
 #   4  results.p next to a checkpoint (what PyORBIT 12.0.1 writes when it restores a run): continued, not skipped
 #   5  tinygp model: the double run completes in one invocation, one thread per worker
+#   6  queue_mult 4 and pin_workers on four cores: messages, workers on one core each, wall time and CPU efficiency
+#   7  a run started with the default queue is continued with queue_mult 4; pin_workers on a node without cores of its own
 # Each test prints one line starting with PASS or FAIL; the last line is "DYNESTY TESTS: n failed".
 . "$(dirname "$(readlink -f "$0")")/env.sh"
 WHAT=${1:-all}
@@ -117,5 +119,65 @@ if [ $WHAT = tinygp ] || [ $WHAT = all ]; then
     n2=$(ncall run.log | awk '{print $2}')
     us=""; [ -n "$n2" ] && [ -n "$a" ] && [ -n "$b" ] && us="second run $(( 1000000 * (b - a) / n2 )) us per call on 4 workers; "
     verdict $ok "5 tinygp double run in one invocation (exit $rc, $(( $(date +%s) - t0 )) s; ${us}calls: $(ncall run.log); threads/cpu per python process after 25 s: $threads)"
+fi
+
+if [ $WHAT = workers ] || [ $WHAT = all ]; then
+    # four CPUs of this process on four different physical cores stand in for the cores of a batch job
+    cores=$(for c in $(taskset -cp $$ | sed 's/.*: //' | tr ',' '\n' | awk -F- '{if (NF == 2) for (i = $1; i <= $2; i++) print i; else print $1}'); do
+                t=/sys/devices/system/cpu/cpu$c/topology
+                echo "$(cat $t/physical_package_id 2>/dev/null):$(cat $t/core_id 2>/dev/null) $c"
+            done | sort -u -k1,1 | awk '{print $2}' | sort -n | tail -4 | paste -sd,)
+    wconfig () {   # $1 maxcall, then the lines to add to solver/nested_sampling; one run, 406 live points
+        config t.yaml spleaf_multidimensional_esp $1 5
+        sed -i -e "s/^    nlive_mult: .*/    nlive_mult: 14/" -e "s/^    pfrac: .*/    pfrac: 0.0/" t.yaml
+        shift
+        for line in "$@"; do sed -i "/^    maxcall:/a\\    $line" t.yaml; done
+    }
+    timed_start () {   # the fit confined to the four cores, in the background; wall, user and system time in time.txt
+        ( TIMEFORMAT='%R %U %S'
+          { time taskset -c $cores env PYTHONPATH=$TREE $E12/python $TREE/bin/pyorbit_run dynesty t.yaml > run.log 2>&1; echo $? > rc.txt; } 2> time.txt ) & tpid=$!
+    }
+    eff () { awk '{printf "%.0f s, CPU time / (4 cores x wall time) %.0f %%", $1, 100 * ($2 + $3) / (4 * $1)}' time.txt 2>/dev/null; }
+    affinity () { for p in $(pgrep -u $(id -u) -f "pyorbit_run dynesty t.yaml"); do awk '/Cpus_allowed_list/ {print $2}' /proc/$p/status 2>/dev/null; done | sort | uniq -c | awk '{printf "%sx[%s] ", $1, $2}'; }
+
+    # ---- 6: the same fit with the queue of PyORBIT 12, with queue_mult 4, and with queue_mult 4 and pin_workers
+    summary=""; ok=0
+    for v in q1 q4 q4pin; do
+        rm -rf $W/t6$v; mkdir -p $W/t6$v; cd $W/t6$v
+        case $v in
+            q1) wconfig 400000 ;;
+            q4) wconfig 400000 "queue_mult: 4" ;;
+            q4pin) wconfig 400000 "queue_mult: 4" "pin_workers: true" ;;
+        esac
+        timed_start; aff=""
+        t0=$(date +%s)
+        while alive $tpid; do
+            sleep 5
+            [ -z "$aff" ] && [ $(( $(date +%s) - t0 )) -ge 40 ] && aff=$(affinity)
+        done
+        wait $tpid
+        [ "$(cat rc.txt 2>/dev/null)" = 0 ] && [ -f t/dynesty/results.p ] || ok=1
+        case $v in
+            q1) grep -aq "dynesty queue:" run.log && ok=1 ;;
+            q4) grep -aq "dynesty queue: 16 proposals per round for 4 workers" run.log || ok=1 ;;
+            q4pin) grep -aq "pin_workers: the 4 workers are bound to the cores $cores" run.log || ok=1
+                   [ "$(echo $aff | tr ' ' '\n' | grep -c '^1x\[[0-9]*\]$')" = 4 ] || ok=1 ;;
+        esac
+        summary="$summary $v: $(eff), calls $(ncall run.log), ln Z $(tr '\r' '\n' < run.log | grep -a '^logz:' | tail -1 | cut -d' ' -f2-), affinities $aff;"
+    done
+    verdict $ok "6 queue_mult and pin_workers on the cores $cores:$summary"
+
+    # ---- 7: a run started with the queue of PyORBIT 12 is continued with queue_mult 4; pin_workers without cores of its own
+    rm -rf $W/t7; mkdir -p $W/t7; cd $W/t7
+    wconfig 400000
+    start run_a.log; stop_when t/dynesty/dynesty.save 8
+    wconfig 400000 "queue_mult: 4" "pin_workers: true"
+    start run_b.log; wait $pid; rc=$?
+    ok=0
+    [ $rc = 0 ] && [ -f t/dynesty/results.p ] || ok=1
+    grep -aq "The checkpoint had a dynesty queue of 4 proposals; set to 16 for 4 workers" run_b.log || ok=1
+    grep -aq "not confined to cores of its own" run_b.log || ok=1
+    grep -aq "Restoring the sampler with the original queue_size" run_b.log && ok=1
+    verdict $ok "7 run continued with another queue, pin_workers without cores of its own (exit $rc; calls: $(ncall run_b.log); $(grep -a 'The checkpoint had' run_b.log | head -1))"
 fi
 echo "DYNESTY TESTS: $fails failed"
