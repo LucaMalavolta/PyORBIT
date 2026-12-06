@@ -104,6 +104,10 @@ def main():
     if args.python_path and py is not None:
         fn = py
     else:
+        if hasattr(mc, 'fast_setup'):       # what the sampler drivers of this tree do
+            t0 = time.time()
+            mc.fast_setup(verbose=True)
+            print('fast_setup: %.1f s' % (time.time() - t0))
         fn = mc.log_priors_likelihood
 
     def call(theta):
@@ -133,6 +137,31 @@ def main():
                 fn(th)
             best = min(best, (time.perf_counter() - t0) / len(tf))
         info['us_per_call'] = 1e6 * best
+    if info['fast_plan'] and not args.python_path:
+        # the batch evaluation (numba threads) must return what the single calls return,
+        # and the compiled ln-prior what mc.log_priors returns
+        import numba
+        lp, ll = mc.fast_logprob_batch(thetas)
+        batch = np.column_stack([lp, ll])
+        same = (batch == vals) | (np.isnan(batch) & np.isnan(vals))
+        info['batch_identical_to_single'] = bool(same.all())
+        info['batch_max_abs_diff'] = float(np.nanmax(np.where(same, 0.0, np.abs(batch - vals)))) if not same.all() else 0.0
+        saved = mc.include_priors
+        mc.include_priors = True
+        ref_prior = np.array([float(mc.log_priors(th)) for th in thetas])
+        new_prior = mc.fast_log_priors_batch(thetas)
+        mc.include_priors = saved
+        okp = np.isclose(ref_prior, new_prior, rtol=1e-10, atol=1e-10) | ((ref_prior == new_prior))
+        info['log_priors_batch_agree'] = bool(okp.all())
+        info['numba_threads'] = int(numba.get_num_threads())
+        if args.time and fin.any():
+            tf = np.ascontiguousarray(np.tile(thetas[fin], (max(1, 400 // int(fin.sum())), 1)))
+            best = np.inf
+            for rep in range(3):
+                t0 = time.perf_counter()
+                mc.fast_logprob_batch(tf)
+                best = min(best, (time.perf_counter() - t0) / len(tf))
+            info['us_per_call_batch'] = 1e6 * best
     with open(args.out + '_info.json', 'w') as fh:
         json.dump(info, fh, indent=1)
     print(json.dumps(info))

@@ -4,4 +4,4 @@
 #     tests_fast/snapshot.sh NAME
 . "$(dirname "$(readlink -f "$0")")/env.sh"
 dst=$DEV/snapshots/$1
-mkdir -p "$dst" && rsync -a --delete --exclude .git --exclude __pycache__ "$TREE/" "$dst/" && echo "$dst"
+mkdir -p "$dst" && rsync -a --delete --exclude .git --exclude __pycache__ --exclude .numba_cache "$TREE/" "$dst/" && echo "$dst"

@@ -52,3 +52,6 @@ pyorbit.egg-info/
 pyorbit_package.egg-info/
 # owner-local Claude Code guidance; excluded from the repo, kept on disk
 CLAUDE.md
+
+# numba cache of pyorbit.fast
+.numba_cache/

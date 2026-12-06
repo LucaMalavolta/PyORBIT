@@ -1,0 +1,1072 @@
+"""
+PyORBIT-fast plan compiler (PyORBIT 12).
+
+`build_plan(mc)` walks a fully set-up PyORBIT ModelContainer (after model_setup(),
+boundaries_setup(), initialize_logchi2()) and translates everything that the generic
+`ModelContainer._log_priors_likelihood_python` does for one theta into flat arrays:
+
+  * parameter transformations   theta -> physical "slots"  (get_var_val, get_var_exp_base2, ...)
+  * priors                      (kind, slot, parameters) in the exact accumulation order
+  * check_bounds                hard bounds + planet constraints (e range, period overlap, ordering)
+  * datasets                    offsets / jitters (masks), additive Keplerian RV models,
+                                Gaussian log-likelihood (model_logchi2)
+  * S+LEAF multidimensional ESP GP (spleaf_multidimensional_esp), with the conditions on its
+                                hyper-parameters that PyORBIT 12 enforces in lnlk_compute
+
+The arrays are packed into one int64 array (I) and one float64 array (F), and a single
+numba-compiled kernel evaluates (log_priors, log_likelihood).  Anything that is not
+explicitly supported raises `Unsupported`, and PyORBIT keeps using the original Python
+implementation: GPU runs, dynamical models, transits, models with several planets or a
+parent model, external datasets, correlated residuals, other GP models, RV models
+parametrised with the planet mass, ...  After building, the plan is validated against the
+original implementation on random parameter vectors; any mismatch disables it.
+"""
+import numpy as np
+from numba import njit, prange
+
+from pyorbit.subroutines import common as C
+from pyorbit.subroutines import constants
+
+__all__ = ['build_plan', 'FastPlan', 'Unsupported']
+
+
+class Unsupported(Exception):
+    pass
+
+
+# --------------------------------------------------------------------------------------
+# Kepler + GP kernels (sibling modules)
+# --------------------------------------------------------------------------------------
+from pyorbit.fast.kepler import kepler_rv_deltabjd_add as _kep_add
+from pyorbit.fast.kepler import kepler_meanlong_from_deltatc as _kep_tc2ml
+from pyorbit.fast.spleaf_esp import esp_multiseries_loglike as _esp_loglike
+_HAVE_SPLEAF = True
+
+
+# --------------------------------------------------------------------------------------
+# op codes
+# --------------------------------------------------------------------------------------
+OP_VAL, OP_FIX, OP_EXP2, OP_EXP, OP_EXP10, OP_SRE, OP_E2, OP_OMEGA, OP_ASIN, OP_ACOS, OP_SIN, OP_COS = range(12)
+
+_TRANSFORM_OPS = {
+    C.get_var_val: OP_VAL,
+    C.get_fix_val: OP_FIX,
+    C.get_var_exp_base2: OP_EXP2,
+    C.get_var_exp: OP_EXP2,          # get_var_exp is exp2 as well (legacy 'Logarithmic')
+    C.get_var_exp_natural: OP_EXP,
+    C.get_var_exp_base10: OP_EXP10,
+    C.get_2var_sre: OP_SRE,
+    C.get_2var_e: OP_E2,
+    C.get_2var_o: OP_OMEGA,
+    C.get_var_arcsine: OP_ASIN,
+    C.get_var_arccosine: OP_ACOS,
+    C.get_var_sin: OP_SIN,
+    C.get_var_sine: OP_SIN,
+    C.get_var_cosine: OP_COS,
+}
+
+PR_NONE, PR_CONST, PR_GAUSS, PR_HALFGAUSS, PR_NEGHALFGAUSS, PR_JEFFREYS, PR_MODJEFFREYS, \
+    PR_RAYLEIGH, PR_WHITENOISE, PR_BETA = range(10)
+
+LIK_NONE, LIK_CHI2, LIK_GP = 0, 1, 2
+SYS_JITTER, SYS_OFFSET = 0, 1
+
+# packed-field indices: (name, dtype)
+_FIELDS = [
+    ('slot_op', 'i'), ('slot_i0', 'i'), ('slot_i1', 'i'), ('slot_fix', 'f'),
+    ('pr_slot', 'i'), ('pr_kind', 'i'), ('pr_group', 'i'), ('pr_par', 'f'),          # pr_par: 6 per prior (p0,p1,b0,b1,c0,c1)
+    ('pl_P', 'i'), ('pl_e', 'i'), ('pl_elim', 'f'), ('pl_order', 'i'), ('pl_b', 'i'), ('pl_R', 'i'),
+    ('misc', 'i'),                                                                     # [n_ordered, gp_active, nharm, n_series, n_gpjit, (unused), cond01, cond02, cond03, cond04]
+    ('misc_f', 'f'),                                                                   # [decay_rotation_factor]
+    ('ds_start', 'i'), ('ds_n', 'i'), ('ds_lik', 'i'),
+    ('x0', 'f'), ('y', 'f'), ('e2', 'f'),
+    ('sys_ds', 'i'), ('sys_kind', 'i'), ('sys_slot', 'i'), ('sys_ptr', 'i'), ('sys_idx', 'i'),
+    ('kep_ds', 'i'), ('kep_slots', 'i'), ('kep_tc', 'i'), ('kep_tref', 'f'),          # kep_slots: 6 per entry (P,K,e,omega,mean_long|Tc,Omega)
+    ('gp_t', 'f'), ('gp_sid', 'i'), ('gp_err2', 'f'), ('gp_jterm', 'i'),
+    ('gp_pos', 'i'),                                                                   # merged position of each global data point (-1 if not in GP)
+    ('gp_alpha_slot', 'i'), ('gp_beta_slot', 'i'), ('gp_jit_src', 'i'),
+    ('gp_hyp_slot', 'i'),                                                              # Prot, Pdec, Oamp slots
+]
+_FIDX = {name: k for k, (name, _) in enumerate(_FIELDS)}
+NFIELDS = len(_FIELDS)
+# the kernel addresses fields by position; guard against accidental reordering
+assert [_FIDX[n] for n in ('slot_op', 'pr_slot', 'pl_P', 'misc', 'misc_f', 'ds_start', 'x0', 'sys_ds', 'kep_ds',
+                           'gp_t', 'gp_pos', 'gp_alpha_slot', 'gp_hyp_slot')] == [0, 4, 8, 14, 15, 16, 19, 22, 27, 31, 35, 36, 39]
+
+_RAD2DEG = float(constants.rad2deg)
+_DEG2RAD = float(constants.deg2rad)
+
+
+@njit(cache=True, nogil=True, inline='always')
+def _iv(I, k):
+    s = I[2 * k]
+    return I[s:s + I[2 * k + 1]]
+
+
+@njit(cache=True, nogil=True, inline='always')
+def _fv(I, F, k):
+    s = I[2 * k]
+    return F[s:s + I[2 * k + 1]]
+
+
+# --------------------------------------------------------------------------------------
+# numerics
+# --------------------------------------------------------------------------------------
+# numpy-identical pairwise summation (non-recursive: numba cannot load cached functions
+# that call recursive ones -- that segfaults).  Shared with the GP kernel.
+from pyorbit.fast.spleaf_esp import _np_sum as _np_sum_n
+
+
+@njit(cache=True, error_model='numpy', nogil=True)
+def _compute_slots(theta, slot_op, slot_i0, slot_i1, slot_fix, out):
+    for k in range(slot_op.size):
+        op = slot_op[k]
+        if op == 0:
+            out[k] = theta[slot_i0[k]]
+        elif op == 1:
+            out[k] = slot_fix[k]
+        elif op == 2:
+            out[k] = np.exp2(theta[slot_i0[k]])
+        elif op == 3:
+            out[k] = np.exp(theta[slot_i0[k]])
+        elif op == 4:
+            out[k] = 10. ** theta[slot_i0[k]]
+        elif op == 5:
+            a = theta[slot_i0[k]]
+            b = theta[slot_i1[k]]
+            out[k] = a * a + b * b
+        elif op == 6:
+            a = theta[slot_i0[k]]
+            b = theta[slot_i1[k]]
+            out[k] = np.sqrt(a * a + b * b)
+        elif op == 7:
+            out[k] = np.arctan2(theta[slot_i1[k]], theta[slot_i0[k]]) * _RAD2DEG
+        elif op == 8:
+            out[k] = np.arcsin(theta[slot_i0[k]]) * _RAD2DEG
+        elif op == 9:
+            out[k] = np.arccos(theta[slot_i0[k]]) * _RAD2DEG
+        elif op == 10:
+            out[k] = np.sin(theta[slot_i0[k]] * _DEG2RAD)
+        else:
+            out[k] = np.cos(theta[slot_i0[k]] * _DEG2RAD)
+
+
+@njit(cache=True, error_model='numpy', nogil=True)
+def _prior_value(kind, val, p):
+    # p = (p0, p1, b0, b1, c0, c1); c0/c1 are constants precomputed in Python
+    if kind == 0:
+        return 0.0
+    elif kind == 1:
+        return p[4]
+    elif kind == 2:
+        return -(val - p[0]) ** 2 / (2 * p[1] ** 2) - p[4] - p[5]
+    elif kind == 3:
+        if val >= p[0]:
+            y = (val - p[0]) / p[1]
+            return np.log(2 * (np.exp(-y ** 2 / 2.0) / p[4] / p[1]))
+        return -np.inf
+    elif kind == 4:
+        if val <= p[0]:
+            y = (val - p[0]) / p[1]
+            return np.log(2 * (np.exp(-y ** 2 / 2.0) / p[4] / p[1]))
+        return -np.inf
+    elif kind == 5:
+        return np.log(1. / (val * p[4]))
+    elif kind == 6 or kind == 8:
+        return np.log(1. / (p[0] * (1. + val / p[0])) * 1. / p[4])
+    elif kind == 7:
+        return np.log((val / p[0] ** 2 * np.exp(-0.5 * (val / p[0]) ** 2)) / p[4])
+    else:
+        # Beta distribution on (val-b0)/(b1-b0) with shape (p0, p1); p[4] = log B(p0, p1)
+        x = (val - p[2]) / (p[3] - p[2])
+        if x < 0.0 or x > 1.0:
+            return -np.inf
+        # xlogy semantics: a shape parameter equal to 1 contributes 0 even at x = 0 or 1
+        t1 = 0.0 if p[0] == 1.0 else (p[0] - 1.0) * np.log(x)
+        t2 = 0.0 if p[1] == 1.0 else (p[1] - 1.0) * np.log1p(-x)
+        return t1 + t2 - p[4]
+
+
+# --------------------------------------------------------------------------------------
+# the kernel
+# --------------------------------------------------------------------------------------
+@njit(cache=True, error_model='numpy', nogil=True)
+def _priors_sum(pv, I, F):
+    pr_slot = _iv(I, 4)
+    pr_kind = _iv(I, 5)
+    pr_group = _iv(I, 6)
+    pr_par = _fv(I, F, 7)
+    log_priors = 0.0
+    gsum = 0.0
+    cur = -1
+    for k in range(pr_slot.size):
+        g = pr_group[k]
+        if g != cur:
+            if cur >= 0:
+                log_priors += gsum
+            gsum = 0.0
+            cur = g
+        if pr_slot[k] >= 0:
+            gsum += _prior_value(pr_kind[k], pv[pr_slot[k]], pr_par[6 * k:6 * k + 6])
+    if cur >= 0:
+        log_priors += gsum
+    return log_priors
+
+
+@njit(cache=True, error_model='numpy', nogil=True)
+def _logprior_kernel(theta, I, F):
+    """ModelContainer.log_priors(theta) (no bounds check, as in the reference)."""
+    slot_op = _iv(I, 0)
+    pv = np.empty(slot_op.size)
+    _compute_slots(theta, slot_op, _iv(I, 1), _iv(I, 2), _fv(I, F, 3), pv)
+    lp = _priors_sum(pv, I, F)
+    if np.isnan(lp):
+        return -np.inf
+    return lp
+
+
+@njit(cache=True, error_model='numpy', parallel=True)
+def _logprior_batch_kernel(thetas, I, F, out):
+    for i in prange(thetas.shape[0]):
+        out[i] = _logprior_kernel(thetas[i], I, F)
+
+
+@njit(cache=True, error_model='numpy', nogil=True)
+def _logprob_kernel(theta, bounds, I, F):
+    ninf = -np.inf
+    ndim = bounds.shape[0]
+    for i in range(ndim):
+        if not (bounds[i, 0] < theta[i] < bounds[i, 1]):
+            return ninf, ninf
+
+    slot_op = _iv(I, 0)
+    nslot = slot_op.size
+    pv = np.empty(nslot)
+    _compute_slots(theta, slot_op, _iv(I, 1), _iv(I, 2), _fv(I, F, 3), pv)
+
+    misc = _iv(I, 14)
+    n_ordered = misc[0]
+
+    # ---- planet constraints (ModelContainer.check_bounds) ----
+    pl_P = _iv(I, 8)
+    pl_e = _iv(I, 9)
+    pl_elim = _fv(I, F, 10)
+    pl_order = _iv(I, 11)
+    pl_b = _iv(I, 12)
+    pl_R = _iv(I, 13)
+    npl = pl_P.size
+    ordered = np.zeros(n_ordered)
+    for j in range(npl):
+        P = pv[pl_P[j]]
+        if pl_order[j] >= 0:
+            ordered[pl_order[j]] = P
+        if pl_e[j] >= 0:
+            e = pv[pl_e[j]]
+            if not (pl_elim[2 * j] <= e < pl_elim[2 * j + 1]):
+                return ninf, ninf
+        if pl_b[j] >= 0:
+            if not (abs(pv[pl_b[j]]) <= 1 + pv[pl_R[j]]):
+                return ninf, ninf
+    for j in range(npl - 1):
+        Pj = pv[pl_P[j]]
+        m = np.inf
+        for k in range(j + 1, npl):
+            d = abs(pv[pl_P[k]] - Pj)
+            if d < m:
+                m = d
+        if m / Pj < 0.025:
+            return ninf, ninf
+    for j in range(n_ordered - 1):
+        m = np.inf
+        for k in range(j + 1, n_ordered):
+            d = ordered[k] - ordered[j]
+            if d < m:
+                m = d
+        if m < 0.0:
+            return ninf, ninf
+
+    # ---- priors, accumulated group by group exactly as the reference does ----
+    log_priors = _priors_sum(pv, I, F)
+
+    # ---- datasets ----
+    ds_start = _iv(I, 16)
+    ds_n = _iv(I, 17)
+    ds_lik = _iv(I, 18)
+    x0 = _fv(I, F, 19)
+    yv = _fv(I, F, 20)
+    e2 = _fv(I, F, 21)
+    ntot = x0.size
+    model = np.zeros(ntot)
+    jitter = np.zeros(ntot)
+
+    sys_ds = _iv(I, 22)
+    sys_kind = _iv(I, 23)
+    sys_slot = _iv(I, 24)
+    sys_ptr = _iv(I, 25)
+    sys_idx = _iv(I, 26)
+    for k in range(sys_ds.size):
+        v = pv[sys_slot[k]]
+        if sys_kind[k] == 0:
+            for q in range(sys_ptr[k], sys_ptr[k + 1]):
+                jitter[sys_idx[q]] += v
+        else:
+            for q in range(sys_ptr[k], sys_ptr[k + 1]):
+                model[sys_idx[q]] += v
+
+    kep_ds = _iv(I, 27)
+    kep_slots = _iv(I, 28)
+    kep_tc = _iv(I, 29)
+    kep_tref = _fv(I, F, 30)
+    for k in range(kep_ds.size):
+        d = kep_ds[k]
+        s0 = ds_start[d]
+        n = ds_n[d]
+        P = pv[kep_slots[6 * k + 0]]
+        K = pv[kep_slots[6 * k + 1]]
+        ecc = pv[kep_slots[6 * k + 2]]
+        om = pv[kep_slots[6 * k + 3]]
+        Om = pv[kep_slots[6 * k + 5]]
+        if kep_tc[k] == 1:
+            ml = _kep_tc2ml(P, pv[kep_slots[6 * k + 4]] - kep_tref[k], ecc, om, Om)
+        else:
+            ml = pv[kep_slots[6 * k + 4]]
+        _kep_add(x0[s0:s0 + n], K, P, ml, ecc, om, Om, model[s0:s0 + n])
+
+    log_likelihood = 0.0
+    gp_active = misc[1]
+    gp_pos = _iv(I, 35)
+    gp_res = np.empty(0)
+    if gp_active:
+        gp_res = np.zeros(_fv(I, F, 31).size)
+
+    log2pi = np.log(2 * np.pi)
+    for d in range(ds_start.size):
+        lk = ds_lik[d]
+        if lk == 0:
+            continue
+        s0 = ds_start[d]
+        n = ds_n[d]
+        if lk == 1:
+            buf = np.empty(n)
+            for i in range(n):
+                env = 1.0 / (e2[s0 + i] + jitter[s0 + i] ** 2.0)
+                r = yv[s0 + i] - model[s0 + i]
+                buf[i] = r ** 2 * env - np.log(env)
+            log_likelihood += -0.5 * (n * log2pi + _np_sum_n(buf, n))
+        else:
+            for i in range(n):
+                gp_res[gp_pos[s0 + i]] = yv[s0 + i] - model[s0 + i]
+
+    if gp_active:
+        nser = misc[3]
+        a_slot = _iv(I, 36)
+        b_slot = _iv(I, 37)
+        jsrc = _iv(I, 38)
+        hyp = _iv(I, 39)
+        alpha = np.empty(nser)
+        beta = np.empty(nser)
+        for s in range(nser):
+            alpha[s] = pv[a_slot[s]]
+            beta[s] = pv[b_slot[s]]
+        jsig = np.empty(jsrc.size)
+        for j in range(jsrc.size):
+            jsig[j] = jitter[jsrc[j]]
+        Prot = pv[hyp[0]]
+        Pdec = pv[hyp[1]]
+        Oamp = pv[hyp[2]]
+        # conditions on the hyper-parameters (check_hyperparameter_values): PyORBIT 12
+        # returns -inf from lnlk_compute when one of the requested conditions fails
+        ok = True
+        if misc[6] and not (Pdec ** 2 > (3. / 2. / np.pi) * Oamp ** 2 * Prot ** 2):
+            ok = False
+        if misc[7] and not (Pdec > 2. * Prot):
+            ok = False
+        if misc[8] and not (Pdec > 0.5 * Prot):
+            ok = False
+        if misc[9] and not (Pdec > _fv(I, F, 15)[0] * Prot):
+            ok = False
+        if ok:
+            log_likelihood += _esp_loglike(_fv(I, F, 31), _iv(I, 32), _fv(I, F, 33), _iv(I, 34),
+                                           Prot, Pdec, Oamp, alpha, beta, jsig, gp_res, misc[2])
+        else:
+            log_likelihood += ninf
+
+    if np.isnan(log_priors) or np.isnan(log_likelihood):
+        return ninf, ninf
+    return log_priors, log_likelihood
+
+
+@njit(cache=True, error_model='numpy', parallel=True)
+def _logprob_batch_kernel(thetas, bounds, I, F, out_lp, out_ll):
+    for i in prange(thetas.shape[0]):
+        lp, ll = _logprob_kernel(thetas[i], bounds, I, F)
+        out_lp[i] = lp
+        out_ll[i] = ll
+
+
+@njit(cache=True, error_model='numpy', nogil=True)
+def _logprob_serial_kernel(thetas, bounds, I, F, out_lp, out_ll):
+    for i in range(thetas.shape[0]):
+        lp, ll = _logprob_kernel(thetas[i], bounds, I, F)
+        out_lp[i] = lp
+        out_ll[i] = ll
+
+
+# --------------------------------------------------------------------------------------
+# Python side: plan construction
+# --------------------------------------------------------------------------------------
+class _Packer:
+    def __init__(self):
+        self.ints = {}
+        self.flts = {}
+
+    def set(self, name, arr):
+        kind = dict(_FIELDS)[name]
+        if kind == 'i':
+            self.ints[name] = np.ascontiguousarray(np.asarray(arr, dtype=np.int64).ravel())
+        else:
+            self.flts[name] = np.ascontiguousarray(np.asarray(arr, dtype=np.float64).ravel())
+
+    def pack(self):
+        hdr = np.zeros(2 * NFIELDS, dtype=np.int64)
+        ipieces, fpieces = [], []
+        ioff = 2 * NFIELDS
+        foff = 0
+        for k, (name, kind) in enumerate(_FIELDS):
+            if kind == 'i':
+                a = self.ints.get(name, np.zeros(0, dtype=np.int64))
+                hdr[2 * k] = ioff
+                hdr[2 * k + 1] = a.size
+                ipieces.append(a)
+                ioff += a.size
+            else:
+                a = self.flts.get(name, np.zeros(0, dtype=np.float64))
+                hdr[2 * k] = foff
+                hdr[2 * k + 1] = a.size
+                fpieces.append(a)
+                foff += a.size
+        I = np.concatenate([hdr] + ipieces).astype(np.int64)
+        F = np.concatenate(fpieces) if fpieces else np.zeros(0)
+        return np.ascontiguousarray(I), np.ascontiguousarray(F.astype(np.float64))
+
+
+class _Slots:
+    def __init__(self):
+        self.key2slot = {}
+        self.op, self.i0, self.i1, self.fix = [], [], [], []
+
+    def get(self, transformation, fixed, index):
+        op = _TRANSFORM_OPS.get(transformation, None)
+        if op is None:
+            raise Unsupported('parameter transformation {0}'.format(getattr(transformation, '__name__', transformation)))
+        if op == OP_FIX:
+            key = (op, -1, -1, float(fixed[index]))
+        elif op in (OP_SRE, OP_E2, OP_OMEGA):
+            key = (op, int(index[0]), int(index[1]), 0.0)
+        else:
+            key = (op, int(index), -1, 0.0)
+        if key not in self.key2slot:
+            self.key2slot[key] = len(self.op)
+            self.op.append(key[0])
+            self.i0.append(key[1])
+            self.i1.append(key[2])
+            self.fix.append(key[3])
+        return self.key2slot[key]
+
+    def constant(self, value):
+        """A slot holding a constant that is not a parameter of the fit (e.g. a default)."""
+        key = (OP_FIX, -1, -1, float(value))
+        if key not in self.key2slot:
+            self.key2slot[key] = len(self.op)
+            self.op.append(key[0])
+            self.i0.append(key[1])
+            self.i1.append(key[2])
+            self.fix.append(key[3])
+        return self.key2slot[key]
+
+
+def _prior_entry(kind, bounds, pams):
+    """Return (code, [p0, p1, b0, b1, c0, c1]) replicating subroutines.common.giveback_priors."""
+    p = [0.0] * 6
+    if kind == 'None':
+        return PR_NONE, p
+    if kind == 'Uniform':
+        p[4] = float(np.log(1. / (bounds[1] - bounds[0])))
+        return PR_CONST, p
+    if kind in ('Gaussian', 'Normal'):
+        p[0], p[1] = float(pams[0]), float(pams[1])
+        p[4] = float(0.5 * np.log(2 * np.pi))
+        p[5] = float(np.log(pams[1]))
+        return PR_GAUSS, p
+    if kind in ('HalfGaussian', 'PositiveHalfGaussian', 'NegativeHalfGaussian'):
+        p[0], p[1] = float(pams[0]), float(pams[1])
+        p[4] = float(np.sqrt(2 * np.pi))
+        return (PR_NEGHALFGAUSS if kind == 'NegativeHalfGaussian' else PR_HALFGAUSS), p
+    if kind in ('Jeffreys', 'TruncatedJeffreys'):
+        p[4] = float(np.log(bounds[1] / bounds[0]))
+        return PR_JEFFREYS, p
+    if kind in ('ModifiedJeffreys', 'TruncatedModifiedJeffreys', 'WhiteNoisePrior'):
+        p[0] = float(pams[0])
+        p[4] = float(np.log(1. + bounds[1] / pams[0]))
+        return (PR_WHITENOISE if kind == 'WhiteNoisePrior' else PR_MODJEFFREYS), p
+    if kind == 'TruncatedRayleigh':
+        p[0] = float(pams[0])
+        p[4] = float(1. - np.exp(-0.5 * (bounds[1] / pams[0]) ** 2))
+        return PR_RAYLEIGH, p
+    if kind in ('BetaDistribution', 'Beta'):
+        from scipy.special import betaln
+        p[0], p[1] = float(pams[0]), float(pams[1])
+        p[2], p[3] = float(bounds[0]), float(bounds[1])
+        p[4] = float(betaln(pams[0], pams[1]))
+        return PR_BETA, p
+    raise Unsupported('prior kind {0}'.format(kind))
+
+
+def _is_plain(obj, method_name, base):
+    return getattr(type(obj), method_name) is getattr(base, method_name)
+
+
+def build_plan(mc, verbose=True, validate=True):
+    from pyorbit.common.abstract_common import AbstractCommon
+    from pyorbit.common.dataset import Dataset
+    from pyorbit.models.abstract_model import AbstractModel
+    from pyorbit.models.keplerian_modelling import RVkeplerian
+
+    if mc.bounds is None or mc.ndim == 0:
+        raise Unsupported('model container not set up')
+    import pyorbit.common.gpu_backend as gpu_backend
+    if gpu_backend.gpu_enabled():
+        raise Unsupported('gpu: true (the compiled likelihood runs on the CPU)')
+    if getattr(mc, 'dynamical_model', None) is not None:
+        raise Unsupported('dynamical model')
+    if getattr(mc, 'parent_models', None):
+        raise Unsupported('parent models (models shared by several planets)')
+    from pyorbit.classes.model_container_abstract import ModelContainer
+    for attr in ('check_bounds', '_log_priors_likelihood_python'):
+        if getattr(type(mc), attr) is not getattr(ModelContainer, attr):
+            raise Unsupported('custom ModelContainer.' + attr)
+
+    slots = _Slots()
+    pk = _Packer()
+    pr_slot, pr_kind, pr_group, pr_par = [], [], [], []
+    group = [0]
+
+    def add_common_priors(model):
+        """AbstractCommon.return_priors"""
+        if not (_is_plain(model, 'convert', AbstractCommon) and _is_plain(model, 'return_priors', AbstractCommon)):
+            raise Unsupported('custom convert/return_priors in ' + type(model).__name__)
+        if getattr(model, 'multivariate_priors', False):
+            raise Unsupported('multivariate priors')
+        for pam in model.parameter_index:
+            s = slots.get(model.transformation[pam], model.fixed, model.parameter_index[pam])
+            code, par = _prior_entry(model.prior_kind[pam], model.bounds[pam], model.prior_pams[pam])
+            pr_slot.append(s)
+            pr_kind.append(code)
+            pr_group.append(group[0])
+            pr_par.extend(par)
+        group[0] += 1
+
+    def add_model_priors(model, dataset_name):
+        """AbstractModel.return_priors"""
+        if not (_is_plain(model, 'convert', AbstractModel) and _is_plain(model, 'return_priors', AbstractModel)):
+            raise Unsupported('custom convert/return_priors in ' + type(model).__name__)
+        if getattr(model, 'multivariate_priors', False):
+            raise Unsupported('multivariate priors')
+        for par in model.list_pams_dataset:
+            s = slots.get(model.transformation[dataset_name][par], model.fixed,
+                          model.parameter_index[dataset_name][par])
+            code, ppar = _prior_entry(model.prior_kind[dataset_name][par], model.bounds[dataset_name][par],
+                                      model.prior_pams[dataset_name][par])
+            pr_slot.append(s)
+            pr_kind.append(code)
+            pr_group.append(group[0])
+            pr_par.extend(ppar)
+        # an empty group still counts (adds 0.0) - keep a placeholder so ordering is preserved
+        if len(model.list_pams_dataset) == 0:
+            pr_slot.append(-1)
+            pr_kind.append(PR_NONE)
+            pr_group.append(group[0])
+            pr_par.extend([0.0] * 6)
+        group[0] += 1
+
+    def common_slot(common_refs, pam):
+        # the container fills parameter_values with dict.update over common_ref, in
+        # order: for a name defined by several common models the LAST one is used
+        for cref in reversed(list(common_refs)):
+            cm = mc.common_models[cref]
+            if pam in cm.parameter_index:
+                return slots.get(cm.transformation[pam], cm.fixed, cm.parameter_index[pam])
+        return None
+
+    def check_generic_model(model, model_name):
+        """What the container does for every model of a dataset before its own branch."""
+        if getattr(model, 'requires_secondary_star', False):
+            raise Unsupported('model with a secondary star ' + model_name)
+        if getattr(model, 'multiple_planets', None):
+            raise Unsupported('multiple_planets in ' + model_name)
+        if getattr(model, 'accepts_multiple_planets', False) or getattr(model, 'parent_model', None):
+            raise Unsupported('multi-planet / parent model ' + model_name)
+        if not (_is_plain(model, 'precompute', AbstractModel) and _is_plain(model, 'reset_precompute', AbstractModel)):
+            raise Unsupported('model with precompute ' + model_name)
+        if getattr(model, 'external_dataset', False):
+            raise Unsupported('external_dataset model ' + model_name)
+
+    # ---------------- planets / check_bounds ----------------
+    pl_P, pl_e, pl_elim, pl_order, pl_b, pl_R = [], [], [], [], [], []
+    for name, model in mc.common_models.items():
+        if model.model_class != 'planet':
+            continue
+        if 'P' not in model.parameter_index:
+            raise Unsupported('planet without period')
+        pl_P.append(slots.get(model.transformation['P'], model.fixed, model.parameter_index['P']))
+        if name in mc.ordered_planets:
+            o = mc.ordered_planets[name]
+            if not (isinstance(o, (int, np.integer)) and 0 <= int(o) < len(mc.ordered_planets)):
+                raise Unsupported('ordered_planets indices must be 0..n-1')
+            pl_order.append(int(o))
+        else:
+            pl_order.append(-1)
+        if 'e' in model.parameter_index:
+            pl_e.append(slots.get(model.transformation['e'], model.fixed, model.parameter_index['e']))
+            pl_elim.extend([float(model.bounds['e'][0]), float(model.bounds['e'][1])])
+        else:
+            pl_e.append(-1)
+            pl_elim.extend([0.0, 0.0])
+        if 'b' in model.parameter_index and 'R_Rs' in model.parameter_index:
+            pl_b.append(slots.get(model.transformation['b'], model.fixed, model.parameter_index['b']))
+            pl_R.append(slots.get(model.transformation['R_Rs'], model.fixed, model.parameter_index['R_Rs']))
+        else:
+            pl_b.append(-1)
+            pl_R.append(-1)
+        if 'phase_amp' in model.parameter_index and 'delta_occ' in model.parameter_index:
+            raise Unsupported('phase_amp/delta_occ constraint')
+
+    # ---------------- common priors ----------------
+    for name, model in mc.common_models.items():
+        add_common_priors(model)
+
+    # ---------------- GP model (at most one, spleaf_multidimensional_esp) ----------------
+    gp_name = None
+    gp_model = None
+    for dname, dataset in mc.dataset_dict.items():
+        for model_name in dataset.models:
+            m = mc.models.get(model_name, None)
+            if m is not None and getattr(m, 'internal_likelihood', False):
+                if gp_name is None:
+                    gp_name, gp_model = model_name, m
+                elif gp_name != model_name:
+                    raise Unsupported('more than one internal-likelihood model')
+
+    if gp_model is not None:
+        from pyorbit.models.spleaf_multidimensional_esp_activity import SPLEAF_Multidimensional_ESP
+        if type(gp_model) is not SPLEAF_Multidimensional_ESP:
+            raise Unsupported('GP model {0}'.format(type(gp_model).__name__))
+        if not _HAVE_SPLEAF:
+            raise Unsupported('compiled S+LEAF kernel not available')
+        if not getattr(gp_model, 'delayed_lnlk_computation', False):
+            raise Unsupported('non-delayed GP')
+        for flag in ('use_activity_Prot', 'use_activity_Pdec', 'use_stellar_rotation_period',
+                     'use_stellar_activity_decay'):
+            if getattr(gp_model, flag, False):
+                raise Unsupported('GP flag ' + flag)
+        from pyorbit.models.abstract_gaussian_processes import AbstractGaussianProcesses
+        for method in ('check_hyperparameter_values', 'update_parameter_values'):
+            if not _is_plain(gp_model, method, AbstractGaussianProcesses):
+                raise Unsupported('custom GP ' + method)
+
+    # ---------------- datasets ----------------
+    ds_start, ds_n, ds_lik = [], [], []
+    x0s, ys, e2s = [], [], []
+    sys_ds, sys_kind, sys_slot, sys_ptr, sys_idx = [], [], [], [0], []
+    kep_ds, kep_slots, kep_tc, kep_tref = [], [], [], []
+    gp_datasets = {}
+    offset = 0
+    ds_names = list(mc.dataset_dict.keys())
+    for d, (dname, dataset) in enumerate(mc.dataset_dict.items()):
+        if type(dataset) is not Dataset:
+            raise Unsupported('dataset class ' + type(dataset).__name__)
+        n = int(dataset.n)
+        if np.ndim(dataset.y) != 1 or dataset.y.size != n:
+            raise Unsupported('non 1-D dataset')
+        ds_start.append(offset)
+        ds_n.append(n)
+        x0s.append(np.asarray(dataset.x0, dtype=np.float64))
+        ys.append(np.asarray(dataset.y, dtype=np.float64))
+        e2s.append(np.asarray(dataset.e, dtype=np.float64) ** 2.0)
+
+        # Dataset.compute: loop over list_pams
+        for var in dataset.list_pams:
+            kind = dataset.variable_expanded[var]
+            if kind not in ('jitter', 'offset'):
+                continue
+            s = slots.get(dataset.transformation[var], dataset.fixed, dataset.parameter_index[var])
+            idx = np.flatnonzero(np.asarray(dataset.mask[var]).ravel()) + offset
+            sys_ds.append(d)
+            sys_kind.append(SYS_JITTER if kind == 'jitter' else SYS_OFFSET)
+            sys_slot.append(s)
+            sys_idx.extend(idx.tolist())
+            sys_ptr.append(len(sys_idx))
+
+        add_common_priors(dataset)  # Dataset.return_priors == AbstractCommon.return_priors
+
+        if 'none' in dataset.models or 'None' in dataset.models or not dataset.models:
+            ds_lik.append(LIK_NONE)
+            offset += n
+            continue
+
+        lik = LIK_CHI2
+        for model_name in dataset.models:
+            model = mc.models[model_name]
+            add_model_priors(model, dname)
+            check_generic_model(model, model_name)
+            if getattr(model, 'residuals_analysis', False):
+                raise Unsupported('residuals_analysis model ' + model_name)
+            if getattr(model, 'internal_likelihood', False):
+                lik = LIK_GP
+                continue
+            if getattr(model, 'jitter_model', False):
+                raise Unsupported('jitter model ' + model_name)
+            if getattr(dataset, 'dynamical', False) and getattr(model, 'dynamical_model', False):
+                raise Unsupported('dynamical model')
+            if model.unitary_model or model.normalization_model:
+                raise Unsupported('unitary/normalization model ' + model_name)
+            if type(model) is not RVkeplerian:
+                raise Unsupported('model {0} ({1})'.format(model_name, type(model).__name__))
+            for flag in ('use_mass', 'use_scaled_mass', 'use_stellar_scaled_mass'):
+                if getattr(model, flag, False):
+                    raise Unsupported('RV model with ' + flag)
+            if len(model.list_pams_dataset) > 0:
+                raise Unsupported('RV model with dataset parameters')
+            refs = model.common_ref
+            sl = []
+            for pam in ('P', 'K', 'e', 'omega'):
+                s = common_slot(refs, pam)
+                if s is None:
+                    raise Unsupported('RV model missing ' + pam)
+                sl.append(s)
+            if model.use_time_inferior_conjunction:
+                s = common_slot(refs, 'Tc')
+                kep_tc.append(1)
+            else:
+                s = common_slot(refs, 'mean_long')
+                kep_tc.append(0)
+            if s is None:
+                raise Unsupported('RV model missing mean_long/Tc')
+            sl.append(s)
+            # longitude of the ascending node: parameter_values.get("Omega", default_Omega)
+            s = common_slot(refs, 'Omega')
+            if s is None:
+                s = slots.constant(getattr(model, 'default_Omega', 0.0))
+            sl.append(s)
+            kep_ds.append(d)
+            kep_slots.extend(sl)
+            kep_tref.append(float(dataset.Tref))
+        if lik == LIK_GP:
+            gp_datasets[dname] = d
+        ds_lik.append(lik)
+        offset += n
+
+    ntot = offset
+    pk.set('ds_start', ds_start)
+    pk.set('ds_n', ds_n)
+    pk.set('ds_lik', ds_lik)
+    pk.set('x0', np.concatenate(x0s) if x0s else np.zeros(0))
+    pk.set('y', np.concatenate(ys) if ys else np.zeros(0))
+    pk.set('e2', np.concatenate(e2s) if e2s else np.zeros(0))
+    pk.set('sys_ds', sys_ds)
+    pk.set('sys_kind', sys_kind)
+    pk.set('sys_slot', sys_slot)
+    pk.set('sys_ptr', sys_ptr)
+    pk.set('sys_idx', sys_idx)
+    pk.set('kep_ds', kep_ds)
+    pk.set('kep_slots', kep_slots)
+    pk.set('kep_tc', kep_tc)
+    pk.set('kep_tref', kep_tref)
+
+    misc = np.zeros(10, dtype=np.int64)
+    misc_f = np.zeros(1)
+    misc[0] = len(mc.ordered_planets)
+    gp_pos = -np.ones(ntot, dtype=np.int64)
+
+    if gp_model is not None:
+        from pyorbit.models.abstract_gaussian_processes import AbstractGaussianProcesses as AGP
+        gp = gp_model
+        if set(gp._dataset_nindex.keys()) != set(gp_datasets.keys()):
+            raise Unsupported('GP datasets mismatch')
+        nser = int(gp._added_datasets)
+        t = np.asarray(gp.spleaf_time, dtype=np.float64)
+        n_gp = t.size
+        sid = -np.ones(n_gp, dtype=np.int64)
+        for s_i, idx in enumerate(gp.spleaf_series_index):
+            sid[np.asarray(idx)] = s_i
+        if np.any(sid < 0):
+            raise Unsupported('GP series index does not cover all merged points')
+        jterm = -np.ones(n_gp, dtype=np.int64)
+        for j, jm in enumerate(gp._jitter_mask):
+            jm = np.asarray(jm)
+            if jm.dtype == bool:
+                jm = np.flatnonzero(jm)
+            if np.any(jterm[jm] >= 0):
+                raise Unsupported('overlapping GP jitter masks')
+            jterm[jm] = j
+        a_slot = np.zeros(nser, dtype=np.int64)
+        b_slot = np.zeros(nser, dtype=np.int64)
+        jit_src = np.zeros(int(gp._added_jitters), dtype=np.int64)
+        hyp = None
+        for dname, d in gp_datasets.items():
+            dataset = mc.dataset_dict[dname]
+            d_ind = gp._dataset_nindex[dname]
+            positions = np.asarray(gp.spleaf_series_index[d_ind])
+            if positions.size != dataset.n:
+                raise Unsupported('GP series length mismatch')
+            gp_pos[ds_start[d]:ds_start[d] + dataset.n] = positions
+            # parameter_values of the GP: the common models, then the parameters of the GP
+            # model for this dataset (which would replace a common one of the same name)
+            gp_dataset_pams = gp.parameter_index.get(dname, {})
+            for p in ('con_amp', 'rot_amp'):
+                if p not in gp_dataset_pams:
+                    raise Unsupported('GP amplitude {0} is not a dataset parameter'.format(p))
+            for p in ('Prot', 'Pdec', 'Oamp'):
+                if p in gp_dataset_pams:
+                    raise Unsupported('GP hyper-parameter {0} defined per dataset'.format(p))
+            a_slot[d_ind] = slots.get(gp.transformation[dname]['con_amp'], gp.fixed,
+                                      gp.parameter_index[dname]['con_amp'])
+            b_slot[d_ind] = slots.get(gp.transformation[dname]['rot_amp'], gp.fixed,
+                                      gp.parameter_index[dname]['rot_amp'])
+            for j_jit in gp._dataset_njitter[dname]:
+                jmask = np.flatnonzero(np.asarray(gp._dataset_jitmask[j_jit]).ravel())
+                if jmask.size == 0:
+                    raise Unsupported('empty GP jitter mask')
+                jit_src[j_jit] = ds_start[d] + int(jmask[0])
+            h = tuple(common_slot(gp.common_ref, p) for p in ('Prot', 'Pdec', 'Oamp'))
+            if any(x is None for x in h):
+                raise Unsupported('GP hyper-parameters not found')
+            if hyp is None:
+                hyp = h
+            elif hyp != h:
+                raise Unsupported('GP hyper-parameters differ between datasets')
+        if np.any(np.isnan(np.asarray(gp.spleaf_err, dtype=float))):
+            raise Unsupported('nan errors in GP')
+        pk.set('gp_t', t)
+        pk.set('gp_sid', sid)
+        pk.set('gp_err2', np.asarray(gp.spleaf_err, dtype=np.float64) ** 2)
+        pk.set('gp_jterm', jterm)
+        pk.set('gp_alpha_slot', a_slot)
+        pk.set('gp_beta_slot', b_slot)
+        pk.set('gp_jit_src', jit_src)
+        pk.set('gp_hyp_slot', hyp)
+        misc[1] = 1
+        misc[2] = int(gp.n_harmonics)
+        misc[3] = nser
+        misc[4] = jit_src.size
+
+        # conditions on the hyper-parameters: PyORBIT 12 enforces in lnlk_compute those
+        # requested in the YAML file (each attribute is the condition or the always-true one)
+        def is_cond(fn, ref):
+            return getattr(fn, '__func__', fn) is getattr(ref, '__func__', ref)
+
+        for k, (attr, ref) in enumerate((('hyper_condition', AGP._hypercond_01),
+                                         ('rotdec_condition', AGP._hypercond_02),
+                                         ('halfrotdec_condition', AGP._hypercond_03),
+                                         ('rotdec_factor_condition', AGP._hypercond_04))):
+            fn = getattr(gp, attr)
+            if is_cond(fn, ref):
+                misc[6 + k] = 1
+            elif not is_cond(fn, AGP._hypercond_00):
+                raise Unsupported('unknown GP condition in ' + attr)
+        if misc[9]:
+            misc_f[0] = float(gp.decay_rotation_factor)
+
+    pk.set('gp_pos', gp_pos)
+    pk.set('misc', misc)
+    pk.set('misc_f', misc_f)
+    pk.set('slot_op', slots.op)
+    pk.set('slot_i0', slots.i0)
+    pk.set('slot_i1', slots.i1)
+    pk.set('slot_fix', slots.fix)
+    pk.set('pr_slot', pr_slot)
+    pk.set('pr_kind', pr_kind)
+    pk.set('pr_group', pr_group)
+    pk.set('pr_par', pr_par)
+    pk.set('pl_P', pl_P)
+    pk.set('pl_e', pl_e)
+    pk.set('pl_elim', pl_elim)
+    pk.set('pl_order', pl_order)
+    pk.set('pl_b', pl_b)
+    pk.set('pl_R', pl_R)
+
+    I, F = pk.pack()
+    plan = FastPlan(I, F, mc.ndim, gp_model is not None)
+    # parameters of the fit that set the eccentricity of each Keplerian: the validation
+    # places points on both sides of the circular-orbit branch of the Kepler solver
+    for k in range(len(kep_ds)):
+        s = kep_slots[6 * k + 2]
+        idx = tuple(int(i) for i in (slots.i0[s], slots.i1[s]) if i >= 0)
+        if idx and idx not in plan.ecc_theta:
+            plan.ecc_theta.append(idx)
+    plan.description ='PyORBIT-fast: compiled likelihood enabled ({0} parameters, {1} data points{2})'.format(
+        mc.ndim, ntot, ', S+LEAF GP' if gp_model is not None else '')
+    if validate:
+        plan.validate(mc, verbose=verbose)
+    if verbose:
+        print(plan.description)
+    return plan
+
+
+class FastPlan(object):
+
+    def __init__(self, I, F, ndim, has_gp):
+        import hashlib
+        self.I = I
+        self.F = F
+        self.ndim = ndim
+        self.has_gp = has_gp
+        h = hashlib.sha1(I.tobytes())
+        h.update(F.tobytes())
+        h.update(str(ndim).encode())
+        self.fingerprint = h.hexdigest()
+        self.description = ''
+        self.ecc_theta = []
+
+    def logprob(self, mc, theta):
+        th = np.asarray(theta, dtype=np.float64)
+        if th.ndim != 1 or th.shape[0] != self.ndim:
+            return mc._log_priors_likelihood_python(theta)
+        if not th.flags.c_contiguous:
+            th = np.ascontiguousarray(th)
+        return _logprob_kernel(th, mc.bounds, self.I, self.F)
+
+    def logprob_batch(self, mc, thetas, parallel=True):
+        thetas = np.ascontiguousarray(thetas, dtype=np.float64)
+        n = thetas.shape[0]
+        lp = np.empty(n)
+        ll = np.empty(n)
+        bounds = np.ascontiguousarray(mc.bounds, dtype=np.float64)
+        if parallel and n > 1:
+            _logprob_batch_kernel(thetas, bounds, self.I, self.F, lp, ll)
+        else:
+            _logprob_serial_kernel(thetas, bounds, self.I, self.F, lp, ll)
+        return lp, ll
+
+    def log_priors_batch(self, mc, thetas):
+        thetas = np.ascontiguousarray(np.atleast_2d(thetas), dtype=np.float64)
+        out = np.empty(thetas.shape[0])
+        _logprior_batch_kernel(thetas, self.I, self.F, out)
+        return out
+
+    # ------------------------------------------------------------------
+    def _compare(self, mc, th, rtol, atol, check_priors=True):
+        """Python implementation against the compiled kernel at one point: log-prior and
+        log-likelihood of the log-probability call, and the prior kernel against
+        mc.log_priors.  Returns True when the log-likelihood of the Python implementation
+        is finite there."""
+        ref_lp, ref_ll = mc._log_priors_likelihood_python(th.copy())
+        new_lp, new_ll = self.logprob(mc, th)
+        for a, b, what in ((ref_lp, new_lp, 'log_prior'), (ref_ll, new_ll, 'log_likelihood')):
+            a = float(a)
+            b = float(b)
+            if np.isfinite(a) or np.isfinite(b):
+                if not (np.isfinite(a) and np.isfinite(b)) or abs(a - b) > atol + rtol * abs(a):
+                    raise Unsupported('validation mismatch in {0}: python {1!r} vs compiled {2!r}'.format(what, a, b))
+                if a != b:
+                    self._max_rel = max(self._max_rel, abs(a - b) / max(abs(a), 1e-300))
+            elif not (a == b or (np.isnan(a) and np.isnan(b))):
+                raise Unsupported('validation mismatch (non-finite) in {0}: {1!r} vs {2!r}'.format(what, a, b))
+        if not check_priors:
+            return bool(np.isfinite(float(ref_ll)))
+        # mc.log_priors returns 0.0 when include_priors is False (all nested-sampling
+        # containers); compare the prior itself, independently of that flag
+        saved = getattr(mc, 'include_priors', True)
+        try:
+            mc.include_priors = True
+            a = float(mc.log_priors(th.copy()))
+        finally:
+            mc.include_priors = saved
+        b = float(_logprior_kernel(th, self.I, self.F))
+        if (np.isfinite(a) or np.isfinite(b)) and not (
+                np.isfinite(a) and np.isfinite(b) and abs(a - b) <= atol + rtol * abs(a)):
+            raise Unsupported('validation mismatch in log_priors: {0!r} vs {1!r}'.format(a, b))
+        return bool(np.isfinite(float(ref_ll)))
+
+    def validate(self, mc, n_random=400, n_finite_min=12, n_near=150, rtol=1e-9, atol=1e-9, verbose=True,
+                 seed=20261112):
+        """Compare against the original Python implementation; raise Unsupported on mismatch.
+
+        Points: n_random uniform draws in the box of the parameters and 20 near its centre.
+        At least n_finite_min of them must have a finite log-likelihood (otherwise only the
+        rejections would have been compared): when the first draws do not give that many,
+        further points are taken around the finite ones found so far and around the
+        starting point of the fit, and without n_finite_min finite points the plan is not
+        used.  Then n_near points around the finite ones: a third plain neighbours, a third
+        with the eccentricity of one planet moved to either side of the circular-orbit
+        branch of the Kepler solver, a third with one parameter exactly on one of its
+        bounds."""
+        rng = np.random.default_rng(seed)
+        lo = np.array(mc.bounds[:, 0], dtype=np.float64)
+        hi = np.array(mc.bounds[:, 1], dtype=np.float64)
+        width = hi - lo
+        self._max_rel = 0.0
+        thetas = []
+        for i in range(n_random):
+            u = rng.random(mc.ndim)
+            thetas.append(lo + width * (0.001 + 0.998 * u))
+        mid = 0.5 * (lo + hi)
+        for i in range(20):
+            thetas.append(mid + width * 0.05 * (rng.random(mc.ndim) - 0.5))
+        finite = []
+        n_checked = 0
+        for th in thetas:
+            n_checked += 1
+            if self._compare(mc, th, rtol, atol):
+                finite.append(th)
+        if len(finite) < n_finite_min:
+            seeds = list(finite)
+            start = getattr(mc, 'starting_point', None)
+            if start is not None:
+                start = np.asarray(start, dtype=np.float64)
+                if start.shape == lo.shape and np.all(np.isfinite(start)):
+                    seeds.append(start)
+            for k in range(20 * n_random):
+                if len(finite) >= n_finite_min:
+                    break
+                if seeds and k % 2 == 0:
+                    base = seeds[int(rng.integers(len(seeds)))]
+                    th = base + width * 0.02 * rng.standard_normal(mc.ndim)
+                    th = np.minimum(np.maximum(th, lo + 1e-6 * width), hi - 1e-6 * width)
+                else:
+                    th = lo + width * (0.001 + 0.998 * rng.random(mc.ndim))
+                n_checked += 1
+                if self._compare(mc, th, rtol, atol):
+                    finite.append(th)
+                    seeds.append(th)
+        if len(finite) < n_finite_min:
+            raise Unsupported('validation found only {0} points with a finite log-likelihood among {1} '
+                              '(at least {2} are needed to check the compiled likelihood)'.format(
+                                  len(finite), n_checked, n_finite_min))
+        seeds = list(finite)
+        for k in range(n_near):
+            base = seeds[int(rng.integers(len(seeds)))]
+            th = base + width * 0.01 * rng.standard_normal(mc.ndim)
+            th = np.minimum(np.maximum(th, lo + 1e-6 * width), hi - 1e-6 * width)
+            on_bound = False
+            if k % 3 == 1 and self.ecc_theta:
+                # |e| < 1e-3 is the circular-orbit branch: well inside it and around its limit
+                scale = (3e-4, 3e-2)[(k // 3) % 2]
+                for i in self.ecc_theta[int(rng.integers(len(self.ecc_theta)))]:
+                    value = scale * (2. * rng.random() - 1.)
+                    th[i] = min(max(value, lo[i] + 1e-9 * width[i]), hi[i] - 1e-9 * width[i])
+            elif k % 3 == 2:
+                i = int(rng.integers(mc.ndim))
+                th[i] = (lo[i], hi[i])[int(rng.integers(2))]
+                on_bound = True
+            n_checked += 1
+            # on a bound the log-probability call rejects the point before any prior is
+            # evaluated: the priors alone are not compared there (log of zero, ...)
+            if self._compare(mc, th, rtol, atol, not on_bound):
+                finite.append(th)
+        n_fin = len(finite)
+        self.validated = (n_checked, n_fin, self._max_rel)
+        if verbose:
+            print('PyORBIT-fast: validated against the original implementation on {0} points ({1} in-support), '
+                  'largest relative difference {2:.1e}'.format(n_checked, n_fin, self._max_rel))
+        return True
