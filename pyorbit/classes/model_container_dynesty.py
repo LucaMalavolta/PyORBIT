@@ -1,5 +1,216 @@
 from pyorbit.subroutines.common import np, nested_sampling_prior_compute
 from pyorbit.classes.model_container_abstract import ModelContainer
+import pyorbit.subroutines.constants as constants
+from scipy.special import ndtri as _ndtri
+import weakref
+
+
+def _fast_enabled():
+    try:
+        from pyorbit.fast import enabled
+        return enabled()
+    except Exception:
+        return False
+
+
+def _space_sine_angle(x):
+    # same expression as nested_sampling_prior_compute (PyORBIT 12: deg2rad)
+    return np.sin(x*constants.deg2rad)
+
+
+def _space_cosine_angle(x):
+    return np.cos(x*constants.deg2rad)
+
+
+# PyORBIT-fast: spaces whose transformation is applied (identically to
+# nested_sampling_prior_compute) after the Gaussian / half-Gaussian quantile
+_PRIOR_SPACE_FUNCTIONS = {
+    'Linear': None,
+    'Log_Base2': np.log2,
+    'Logarithmic': np.log2,
+    'Log_Base10': np.log10,
+    'Log_Natural': np.log,
+    'Sine_Angle': _space_sine_angle,
+    'Cosine_Angle': _space_cosine_angle,
+}
+
+# PyORBIT-fast: prior kinds evaluated with the vectorized quantile functions
+#   0: scipy.stats.norm.ppf(q, loc, scale)                = ndtri(q)*scale + loc
+#   1: scipy.stats.halfnorm.ppf(q, loc, scale)            = ndtri((1+q)/2.0)*scale + loc
+#   2: loc - scipy.stats.halfnorm.ppf(q, 0, scale)
+_PRIOR_KIND_CODES = {
+    'Gaussian': 0,
+    'Normal': 0,
+    'HalfGaussian': 1,
+    'PositiveHalfGaussian': 1,
+    'NegativeHalfGaussian': 2,
+}
+
+
+class _DynestyPriorTransform(object):
+    """Vectorized, bit-identical replacement of the per-dimension loop
+    nested_sampling_prior_compute(cube[i], priors[i][0], priors[i][2], spaces[i]).
+
+    Built lazily from (priors, spaces) and cached outside the model container
+    (never pickled, see _get_prior_transform).
+
+    Every dimension is assigned to one of three groups:
+      - Uniform:            val*(coeff[1]-coeff[0]) + coeff[0]
+      - Gaussian-like:      quantile function evaluated with scipy.special.ndtri
+                            (exactly what scipy.stats.norm/halfnorm.ppf do
+                            internally for 0 < q < 1), followed by the same space
+                            transformation as nested_sampling_prior_compute
+      - anything else:      original nested_sampling_prior_compute call
+    Gaussian-like points with q outside the open interval (0, 1) (q==0, q==1, NaN,
+    out of range) are delegated to the original function as well, so the scipy
+    edge-case handling (+-inf, NaN) is reproduced exactly.
+    """
+
+    def __init__(self, priors, spaces):
+        self.priors_ref = priors
+        self.spaces_ref = spaces
+        n = len(priors)
+        self.n = n
+
+        uni_idx, uni_lo, uni_width = [], [], []
+        g_idx, g_code, g_loc, g_scale, g_space = [], [], [], [], []
+        other_idx = []
+
+        for i in range(n):
+            kind = priors[i][0]
+            coeff = priors[i][2]
+            space = spaces[i]
+            try:
+                if kind == 'Uniform':
+                    c0 = np.float64(coeff[0])
+                    c1 = np.float64(coeff[1])
+                    # identical to the original only if the coefficients
+                    # are already double precision numbers
+                    if not (np.asarray(coeff[0]).dtype == np.float64
+                            and np.asarray(coeff[1]).dtype == np.float64):
+                        raise TypeError
+                    uni_idx.append(i)
+                    uni_lo.append(c0)
+                    uni_width.append(c1 - c0)
+                    continue
+
+                if kind in _PRIOR_KIND_CODES and space in _PRIOR_SPACE_FUNCTIONS:
+                    code = _PRIOR_KIND_CODES[kind]
+                    loc = np.float64(coeff[0])
+                    scale = np.float64(coeff[1])
+                    # scipy returns NaN (badvalue) when scale <= 0 or loc is NaN
+                    # (for the NegativeHalfGaussian, loc=0 inside halfnorm.ppf);
+                    # keep those (pathological) cases on the original path
+                    if not (scale > 0) or (code < 2 and not (loc == loc)):
+                        raise ValueError
+                    g_idx.append(i)
+                    g_code.append(code)
+                    g_loc.append(loc)
+                    g_scale.append(scale)
+                    g_space.append(space)
+                    continue
+            except (TypeError, ValueError, IndexError):
+                pass
+            other_idx.append(i)
+
+        # Uniform priors are evaluated on the full vector (width=lo=0 for the
+        # other dimensions, which are overwritten afterwards): same element-wise
+        # operations as the original, without gather/scatter
+        self.uni_idx = np.asarray(uni_idx, dtype=np.intp)
+        self.uni_lo = np.zeros(n, dtype=np.double)
+        self.uni_width = np.zeros(n, dtype=np.double)
+        self.uni_lo[self.uni_idx] = uni_lo
+        self.uni_width[self.uni_idx] = uni_width
+        self.all_uniform = len(uni_idx) == n
+
+        g_code = np.asarray(g_code, dtype=np.int64)
+        g_idx = np.asarray(g_idx, dtype=np.intp)
+        g_loc = np.asarray(g_loc, dtype=np.double)
+        g_scale = np.asarray(g_scale, dtype=np.double)
+
+        self.has_gauss = len(g_idx) > 0
+        self.g_idx = g_idx
+        # per kind: (cube indices, loc, scale)
+        self.g_kinds = []
+        for code in (0, 1, 2):
+            sel = g_code == code
+            if np.any(sel):
+                self.g_kinds.append((code, g_idx[sel].copy(), g_loc[sel].copy(), g_scale[sel].copy()))
+
+        # space transformations, grouped by space (cube indices)
+        self.g_space_groups = []
+        for space in sorted(set(g_space)):
+            func = _PRIOR_SPACE_FUNCTIONS[space]
+            if func is None:
+                continue
+            sel = np.asarray([s == space for s in g_space], dtype=bool)
+            self.g_space_groups.append((g_idx[sel].copy(), func))
+
+        self.other_idx = other_idx
+
+    def valid_for(self, priors, spaces):
+        return priors is self.priors_ref and spaces is self.spaces_ref and len(priors) == self.n
+
+    def __call__(self, cube, priors, spaces):
+        cube = np.asarray(cube, dtype=np.double)
+        if len(self.uni_idx):
+            # new array; NaN*0 is quiet and the unit cube never contains inf
+            theta = cube * self.uni_width + self.uni_lo
+            if self.all_uniform:
+                return theta
+        else:
+            theta = np.zeros(self.n, dtype=np.double)
+
+        if self.has_gauss:
+            # open-interval check; NaN compares False -> original path
+            if all(0.0 < x < 1.0 for x in cube[self.g_idx].tolist()):
+                for code, idx, loc, scale in self.g_kinds:
+                    if code == 0:
+                        # scipy.stats.norm.ppf(q, loc, scale)
+                        theta[idx] = _ndtri(cube[idx]) * scale + loc
+                    elif code == 1:
+                        # scipy.stats.halfnorm.ppf(q, loc, scale)
+                        theta[idx] = _ndtri((1+cube[idx])/2.0) * scale + loc
+                    else:
+                        # loc - scipy.stats.halfnorm.ppf(q, 0, scale)
+                        theta[idx] = loc - (_ndtri((1+cube[idx])/2.0) * scale + 0)
+                for idx, func in self.g_space_groups:
+                    theta[idx] = func(theta[idx])
+            else:
+                for i in self.g_idx:
+                    theta[i] = nested_sampling_prior_compute(
+                        cube[i], priors[i][0], priors[i][2], spaces[i])
+
+        for i in self.other_idx:
+            theta[i] = nested_sampling_prior_compute(
+                cube[i], priors[i][0], priors[i][2], spaces[i])
+
+        return theta
+
+
+def _dynesty_priors_reference(mc, cube):
+    theta = np.zeros(len(cube), dtype=np.double)
+
+    for i in range(0, len(cube)):
+        theta[i] = nested_sampling_prior_compute(
+            cube[i], mc.priors[i][0], mc.priors[i][2], mc.spaces[i])
+    return theta
+
+
+# PyORBIT-fast: the precomputed transformations live in a module-level cache keyed
+# (weakly) by the model container, so that nothing is added to the pickled object
+_PRIOR_TRANSFORM_CACHE = weakref.WeakKeyDictionary()
+
+
+def _get_prior_transform(mc):
+    try:
+        transform = _PRIOR_TRANSFORM_CACHE.get(mc, None)
+    except TypeError:
+        return _DynestyPriorTransform(mc.priors, mc.spaces)
+    if transform is None or not transform.valid_for(mc.priors, mc.spaces):
+        transform = _DynestyPriorTransform(mc.priors, mc.spaces)
+        _PRIOR_TRANSFORM_CACHE[mc] = transform
+    return transform
 
 
 class ModelContainerDynesty(ModelContainer):
@@ -22,13 +233,19 @@ class ModelContainerDynesty(ModelContainer):
 
         self.output_directory = None
 
-    def dynesty_priors(self, cube):
-        theta = np.zeros(len(cube), dtype=np.double)
+    def dynesty_priors_reference(self, cube):
+        """The loop of PyORBIT 12: one nested_sampling_prior_compute call per dimension."""
+        return _dynesty_priors_reference(self, cube)
 
-        for i in range(0, len(cube)):
-            theta[i] = nested_sampling_prior_compute(
-                cube[i], self.priors[i][0], self.priors[i][2], self.spaces[i])
-        return theta
+    def dynesty_priors(self, cube):
+        """PyORBIT-fast: the same values as dynesty_priors_reference with the
+        per-dimension quantities prepared once (PYORBIT_FAST=0: the original loop)."""
+        if not _fast_enabled():
+            return _dynesty_priors_reference(self, cube)
+        transform = _get_prior_transform(self)
+        if len(cube) != transform.n:
+            return _dynesty_priors_reference(self, cube)
+        return transform(cube, self.priors, self.spaces)
 
     def dynesty_call(self, theta):
 

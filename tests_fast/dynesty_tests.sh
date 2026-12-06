@@ -39,10 +39,16 @@ if [ $WHAT = spleaf ] || [ $WHAT = all ]; then
     grep -aq "Checkpoints: every 5 seconds" run.log || ok=1
     verdict $ok "1 double run complete in $(( $(date +%s) - t0 )) s (exit $rc; calls: $(ncall run.log); files: $(ls t/dynesty | tr '\n' ' '))"
 
+    grep -aq "PyORBIT-fast compiled likelihood available: True" run.log; verdict $? "1b the compiled likelihood is used by the workers (S+LEAF model)"
+    rm -rf $W/t1p; mkdir -p $W/t1p; cd $W/t1p
+    config t.yaml spleaf_multidimensional_esp 40000 5
+    t0=$(date +%s); PYORBIT_FAST=0; export PYORBIT_FAST; start run.log; wait $pid; rc=$?; unset PYORBIT_FAST
+    grep -aq "PyORBIT-fast compiled likelihood available: False" run.log; verdict $? "1c the same double run with PYORBIT_FAST=0 (Python likelihood): $(( $(date +%s) - t0 )) s (exit $rc; calls: $(ncall run.log))"
+
     # ---- 2: stopped in the first run
     rm -rf $W/t2; mkdir -p $W/t2; cd $W/t2
-    config t.yaml spleaf_multidimensional_esp 120000 5
-    start run_a.log; stop_when t/dynesty/dynesty_maxevidence.save 12
+    config t.yaml spleaf_multidimensional_esp 240000 5
+    start run_a.log; stop_when t/dynesty/dynesty_maxevidence.save 6
     c1=$(stat -c %Y t/dynesty/dynesty_maxevidence.save 2>/dev/null)
     start run_b.log
     seen=""
@@ -58,9 +64,9 @@ if [ $WHAT = spleaf ] || [ $WHAT = all ]; then
     [ $rc = 0 ] && [ -f t/dynesty/results.p ] && [ -f t/dynesty/results_maxevidence.p ] || ok=1
     [ $nsaves -ge 2 ] || ok=1
     n1=$(ncall run_b.log | awk '{print $1}')
-    [ -n "$n1" ] && [ $n1 -le 135000 ] || ok=1          # the call limit of the YAML still holds after the restore
+    [ -n "$n1" ] && [ $n1 -le 255000 ] || ok=1          # the call limit of the YAML still holds after the restore
     tr "\r" "\n" < run_b.log | grep -a "dlogz:" | grep -aq "> *0\.010" && ok=1     # and its stopping criterion (0.5, not the default)
-    verdict $ok "2 first run stopped and restored (exit $rc; checkpoints written after the restore: $nsaves; calls: $(ncall run_b.log); limit 120000)"
+    verdict $ok "2 first run stopped and restored (exit $rc; checkpoints written after the restore: $nsaves; calls: $(ncall run_b.log); limit 240000; calls at the stop: $(tr '\r' '\n' < run_a.log | grep -ao 'ncall: [0-9]*' | tail -1 | tr -dc 0-9))"
 
     # ---- 3: stopped in the second run
     rm -rf $W/t3; mkdir -p $W/t3; cd $W/t3
@@ -94,12 +100,12 @@ fi
 if [ $WHAT = tinygp ] || [ $WHAT = all ]; then
     # ---- 5: tinygp double run in one invocation
     rm -rf $W/t5; mkdir -p $W/t5; cd $W/t5
-    config t.yaml tinygp_multidimensional_quasiperiodic 15000 30
+    config t.yaml tinygp_multidimensional_quasiperiodic 40000 30
     t0=$(date +%s); start run.log 1200
     threads=""
     while alive $pid; do
         sleep 5
-        if [ -z "$threads" ] && [ $(( $(date +%s) - t0 )) -ge 60 ]; then
+        if [ -z "$threads" ] && [ $(( $(date +%s) - t0 )) -ge 25 ]; then
             main=$(pgrep -u $(id -u) -f "pyorbit_run dynesty t.yaml" | head -1)
             threads=$(ps -u $(id -u) -o pid,ppid,nlwp,pcpu,comm | awk '$5 ~ /python/ {printf "%s/%s%% ", $3, $4}')
         fi
@@ -110,6 +116,6 @@ if [ $WHAT = tinygp ] || [ $WHAT = all ]; then
     a=$(stat -c %Y t/dynesty/results_maxevidence.p 2>/dev/null); b=$(stat -c %Y t/dynesty/results.p 2>/dev/null)
     n2=$(ncall run.log | awk '{print $2}')
     us=""; [ -n "$n2" ] && [ -n "$a" ] && [ -n "$b" ] && us="second run $(( 1000000 * (b - a) / n2 )) us per call on 4 workers; "
-    verdict $ok "5 tinygp double run in one invocation (exit $rc, $(( $(date +%s) - t0 )) s; ${us}calls: $(ncall run.log); threads/cpu per python process after 60 s: $threads)"
+    verdict $ok "5 tinygp double run in one invocation (exit $rc, $(( $(date +%s) - t0 )) s; ${us}calls: $(ncall run.log); threads/cpu per python process after 25 s: $threads)"
 fi
 echo "DYNESTY TESTS: $fails failed"

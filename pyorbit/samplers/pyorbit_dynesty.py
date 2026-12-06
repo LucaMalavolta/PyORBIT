@@ -352,6 +352,16 @@ def pyorbit_dynesty(config_in, input_datasets=None, return_output=None, run_nest
 
     double_run = pfrac_value > 1.0 or pfrac_value < 0.0
 
+    # PyORBIT-fast (CPU): compiled log-likelihood, built and checked against the
+    # Python implementation here, before the pool is created, so that the forked
+    # workers inherit it. Models it does not cover are left as they are, without
+    # any likelihood evaluation in this process.
+    fast_available = False
+    if not gpu_enabled:
+        fast_available = mc.fast_setup(verbose=True)
+    print('PyORBIT-fast compiled likelihood available:', fast_available)
+    print()
+
     print('Checkpoints: every {0:.0f} seconds{1}'.format(
         checkpoint_every,
         '' if 'checkpoint_every' in mc.nested_sampling_parameters
