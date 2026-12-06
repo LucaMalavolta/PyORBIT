@@ -1,0 +1,7 @@
+#!/usr/bin/env python
+# PyORBIT 12 fast: drop-in replacement for the `pyorbit_run` console script
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+from pyorbit.pyorbit_run import pyorbit_run
+if __name__ == '__main__':
+    sys.exit(pyorbit_run())
