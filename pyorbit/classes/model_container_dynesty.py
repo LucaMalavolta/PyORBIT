@@ -38,4 +38,7 @@ class ModelContainerDynesty(ModelContainer):
         if  np.isnan(chi_out):
             chi_out = -np.inf
 
-        return chi_out
+        # A plain Python float: a JAX model returns a JAX value, and a worker of
+        # a process pool would send it back as such. Reading it starts JAX in the
+        # main process, and a pool forked after that deadlocks.
+        return float(chi_out)

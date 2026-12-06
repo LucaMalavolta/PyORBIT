@@ -9,6 +9,7 @@ from pyorbit.subroutines.io_subroutines import nested_sampling_save_to_cpickle, 
     dynesty_results_maxevidence_save_to_cpickle, dynesty_results_maxevidence_load_from_cpickle
 
 import pyorbit.subroutines.results_analysis as results_analysis
+import gc
 import os
 import sys
 import argparse
@@ -53,6 +54,93 @@ def _gpu_pool_ctx(gpu_workers, config_in, input_datasets, mc, vram_fraction=None
             else:
                 os.environ[key] = value
 
+
+# Seconds between two checkpoints when solver/nested_sampling/checkpoint_every
+# is not given. dynesty's own default is 60 s; one checkpoint of a long run is
+# hundreds of MB and takes tens of seconds to write, so at 60 s such a run
+# spends a third or more of its time saving.
+_DEFAULT_CHECKPOINT_EVERY = 900
+
+
+def _one_thread_per_worker():
+    """Each worker of a CPU pool evaluates one likelihood at a time: give it one
+    thread. Without this a JAX (tinygp) worker starts one thread per core of the
+    node, and the workers fight for the cores of the job. Variables already set
+    by the user are left alone. Has to run before the pool is created."""
+    os.environ.setdefault(
+        'XLA_FLAGS',
+        '--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1')
+    for name in ('OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS'):
+        os.environ.setdefault(name, '1')
+
+
+@contextmanager
+def _sampling_pool(use_worker_pool, use_threading_pool, num_threads, gpu_workers,
+                   config_in, input_datasets, mc, gpu_vram_fraction, loglike, ptform):
+    """The pool of one invocation, with the likelihood, the prior transform and
+    the queue size that go with it. ONE pool serves both runs of a double run:
+    a second pool forked after the first run can deadlock with JAX models."""
+    if use_worker_pool:
+        with _gpu_pool_ctx(gpu_workers, config_in, input_datasets, mc, gpu_vram_fraction) as pool:
+            yield pool, pool.loglike, pool.prior_transform, gpu_workers
+    elif use_threading_pool:
+        _one_thread_per_worker()
+        with multiprocessing.Pool(num_threads) as pool:
+            yield pool, loglike, ptform, num_threads
+    else:
+        yield None, loglike, ptform, None
+
+
+def _run_or_resume(dynesty, checkpoint, pool, sampler_args, sampler_kwargs, run_kwargs, label=''):
+    """Continue the dynamic nested sampling saved in ``checkpoint``, or start it.
+
+    A restored run gets the SAME ``run_nested`` arguments as a new one: dynesty
+    takes the checkpoint file, its interval, the stopping criterion, the call
+    limit and the weight function from the current call, not from the
+    checkpoint. With ``run_nested(resume=True)`` alone a restored run writes no
+    further checkpoint (what it samples is lost if it is stopped again) and
+    continues with dynesty's default settings."""
+    dsampler = None
+    if os.path.exists(checkpoint):
+        try:
+            if pool is None:
+                dsampler = dynesty.DynamicNestedSampler.restore(checkpoint)
+            else:
+                dsampler = dynesty.DynamicNestedSampler.restore(checkpoint, pool=pool)
+        except Exception as err:
+            dsampler = None
+            corrupt_checkpoint = checkpoint + '.corrupt'
+            os.replace(checkpoint, corrupt_checkpoint)
+            print('WARNING: could not restore checkpoint {0} ({1}); moved aside to {2} and starting a fresh run'.format(checkpoint, err, corrupt_checkpoint))
+
+    if dsampler is not None:
+        print('Restoring Dynamic Nested Sampling{0}'.format(label))
+        sys.stdout.flush()
+        dsampler.run_nested(resume=True, **run_kwargs)
+    else:
+        dsampler = dynesty.DynamicNestedSampler(*sampler_args, **sampler_kwargs)
+        if pool is None:
+            print('Running Dynamic Nested Sampling without parallelization')
+        else:
+            print('Running Dynamic Nested Sampling')
+        sys.stdout.flush()
+        dsampler.run_nested(**run_kwargs)
+    print()
+    return dsampler
+
+
+def _print_summary(results):
+    #taken from dynesty/dynesty/results.py  but without the nlive point causing an error
+    res = ("niter: {:d}\n"
+            "ncall: {:d}\n"
+            "eff(%): {:6.3f}\n"
+            "logz: {:6.3f} +/- {:6.3f}"
+            .format(results.niter, sum(results.ncall),
+                    results.eff, results.logz[-1], results.logzerr[-1]))
+
+    print()
+    print('Summary\n=======\n'+res)
+
 """
 def show(filepath):
     # open the output (pdf) file for the user
@@ -87,13 +175,22 @@ def pyorbit_dynesty(config_in, input_datasets=None, return_output=None, run_nest
         pars_input(config_in, mc, input_datasets)
         mc.output_directory = output_directory
 
+    # A finished fit has results.p and no checkpoint: the checkpoints are removed
+    # once the results are saved. results.p next to a checkpoint is the unfinished
+    # file older versions wrote when they restored a run (or a fit stopped between
+    # the two steps): the run is continued, and results.p is written again at the end.
     try:
         results = dynesty_results_load_from_cpickle(mc.output_directory)
-        print('Dynesty results already saved in the respective directory, run pyorbit_results')
-        if return_output:
-            return mc
+        if os.path.exists(save_checkpoint):
+            print('results.p found together with a checkpoint: the run did not finish, continuing it')
+            print()
+            del results
         else:
-            return
+            print('Dynesty results already saved in the respective directory, run pyorbit_results')
+            if return_output:
+                return mc
+            else:
+                return
     except FileNotFoundError:
         pass
 
@@ -163,6 +260,7 @@ def pyorbit_dynesty(config_in, input_datasets=None, return_output=None, run_nest
     dlogz = mc.nested_sampling_parameters.get('dlogz', 0.01)
     maxcall = mc.nested_sampling_parameters.get('maxcall', None)
     use_threading_pool = mc.nested_sampling_parameters.get('use_threading_pool', True)
+    checkpoint_every = float(mc.nested_sampling_parameters.get('checkpoint_every', _DEFAULT_CHECKPOINT_EVERY))
 
     parameters = config_in['parameters']
     gpu_enabled = gpu_backend.gpu_enabled()
@@ -247,263 +345,91 @@ def pyorbit_dynesty(config_in, input_datasets=None, return_output=None, run_nest
         nested_sampling_write_dummy_file(mc)
         nested_sampling_save_to_cpickle(mc)
 
-    if pfrac_value > 1.0 or  pfrac_value < 0.0:
-        print('Double run with 0/100 posterior/evidence split; then 100/0 posterior/evidence split')
-        print()
-        pfrac_value = 0.000
+    double_run = pfrac_value > 1.0 or pfrac_value < 0.0
 
-        print('Setting up the Dynamic Nested Sampling, posterior/evidence split = {0:4.3f}'.format(pfrac_value))
-        print()
+    print('Checkpoints: every {0:.0f} seconds{1}'.format(
+        checkpoint_every,
+        '' if 'checkpoint_every' in mc.nested_sampling_parameters
+        else ' (default; set solver/nested_sampling/checkpoint_every to change it)'))
+    print()
 
-        if use_worker_pool:
+    with _sampling_pool(use_worker_pool, use_threading_pool, num_threads, gpu_workers,
+                        config_in, input_datasets, mc, gpu_vram_fraction,
+                        dynesty_loglikelihood, dynesty_priors) as (pool, loglike, ptform, queue_size):
 
-            with _gpu_pool_ctx(gpu_workers, config_in, input_datasets, mc, gpu_vram_fraction) as pool:
+        sampler_args = (loglike, ptform, mc.ndim)
+        sampler_kwargs = dict(nlive=nlive,
+                              bound=mc.nested_sampling_parameters['bound'],
+                              sample=mc.nested_sampling_parameters['sample'])
+        if pool is not None:
+            sampler_kwargs.update(pool=pool,
+                                  queue_size=queue_size,
+                                  use_pool={'prior_transform': False})
 
-                # "Dynamic" nested sampling.
-
-                try:
-                    dsampler_maxevidence = dynesty.DynamicNestedSampler.restore(save_checkpoint_maxevidence, pool=pool)
-                    print('Restoring Dynamic Nested Sampling')
-                except Exception as err:
-                    if os.path.exists(save_checkpoint_maxevidence):
-                        corrupt_checkpoint = save_checkpoint_maxevidence + '.corrupt'
-                        os.replace(save_checkpoint_maxevidence, corrupt_checkpoint)
-                        print('WARNING: could not restore checkpoint {0} ({1}); moved aside to {2} and starting a fresh run'.format(save_checkpoint_maxevidence, err, corrupt_checkpoint))
-
-                    dsampler_maxevidence = dynesty.DynamicNestedSampler(pool.loglike,
-                                                            pool.prior_transform,
-                                                            mc.ndim,
-                                                            nlive=nlive,
-                                                            pool=pool,
-                                                            queue_size=gpu_workers,
-                                                            bound= mc.nested_sampling_parameters['bound'],
-                                                            sample= mc.nested_sampling_parameters['sample'],
-                                                            use_pool={
-                                                                'prior_transform': False},
-                                                            )
-                    print('Running Dynamic Nested Sampling')
-                    dsampler_maxevidence.run_nested(checkpoint_file=save_checkpoint_maxevidence, dlogz_init=dlogz, maxcall=maxcall, wt_kwargs={'pfrac': pfrac_value})
-                    print()
-                else:
-                    results_maxevidence = dsampler_maxevidence.results
-                    dynesty_results_maxevidence_save_to_cpickle(mc.output_directory, results_maxevidence)
-                    dsampler_maxevidence.run_nested(resume=True)
-
-
-
-        elif use_threading_pool:
-
-
-            with multiprocessing.Pool(num_threads) as pool:
-
-                # "Dynamic" nested sampling.
-
-                try:
-                    dsampler_maxevidence = dynesty.DynamicNestedSampler.restore(save_checkpoint_maxevidence, pool=pool)
-                    print('Restoring Dynamic Nested Sampling')
-                except Exception as err:
-                    if os.path.exists(save_checkpoint_maxevidence):
-                        corrupt_checkpoint = save_checkpoint_maxevidence + '.corrupt'
-                        os.replace(save_checkpoint_maxevidence, corrupt_checkpoint)
-                        print('WARNING: could not restore checkpoint {0} ({1}); moved aside to {2} and starting a fresh run'.format(save_checkpoint_maxevidence, err, corrupt_checkpoint))
-
-                    dsampler_maxevidence = dynesty.DynamicNestedSampler(dynesty_loglikelihood,
-                                                            dynesty_priors,
-                                                            mc.ndim,
-                                                            nlive=nlive,
-                                                            pool=pool,
-                                                            queue_size=num_threads,
-                                                            bound= mc.nested_sampling_parameters['bound'],
-                                                            sample= mc.nested_sampling_parameters['sample'],
-                                                            use_pool={
-                                                                'prior_transform': False},
-                                                            )
-                    print('Running Dynamic Nested Sampling')
-                    dsampler_maxevidence.run_nested(checkpoint_file=save_checkpoint_maxevidence, dlogz_init=dlogz, maxcall=maxcall, wt_kwargs={'pfrac': pfrac_value})
-                    print()
-                else:
-                    results_maxevidence = dsampler_maxevidence.results
-                    dynesty_results_maxevidence_save_to_cpickle(mc.output_directory, results_maxevidence)
-                    dsampler_maxevidence.run_nested(resume=True)
-
-
-
-        else:
-
-            try:
-                dsampler_maxevidence = dynesty.DynamicNestedSampler.restore(save_checkpoint_maxevidence)
-                print('Restoring Dynamic Nested Sampling for MaxEvidence')
-            except Exception as err:
-                if os.path.exists(save_checkpoint_maxevidence):
-                    corrupt_checkpoint = save_checkpoint_maxevidence + '.corrupt'
-                    os.replace(save_checkpoint_maxevidence, corrupt_checkpoint)
-                    print('WARNING: could not restore checkpoint {0} ({1}); moved aside to {2} and starting a fresh run'.format(save_checkpoint_maxevidence, err, corrupt_checkpoint))
-
-                dsampler_maxevidence = dynesty.DynamicNestedSampler(dynesty_loglikelihood,
-                                                        dynesty_priors,
-                                                        mc.ndim,
-                                                        nlive=nlive,
-                                                        bound= mc.nested_sampling_parameters['bound'],
-                                                        sample= mc.nested_sampling_parameters['sample'],
-                                                        )
-                print('Running Dynamic Nested Sampling')
-                dsampler_maxevidence.run_nested(checkpoint_file=save_checkpoint_maxevidence, dlogz_init=dlogz, maxcall=maxcall, wt_kwargs={'pfrac': pfrac_value})
-                print()
-            else:
-                results_maxevidence = dsampler_maxevidence.results
-                dynesty_results_maxevidence_save_to_cpickle(mc.output_directory, results_maxevidence)
-                dsampler_maxevidence.run_nested(resume=True)
-
-        print()
-
-        print('Getting the results')
-        results_maxevidence = dsampler_maxevidence.results
-
-        #taken from dynesty/dynesty/results.py  but without the nlive point causing an error
-        res = ("niter: {:d}\n"
-                "ncall: {:d}\n"
-                "eff(%): {:6.3f}\n"
-                "logz: {:6.3f} +/- {:6.3f}"
-                .format(results_maxevidence.niter, sum(results_maxevidence.ncall),
-                        results_maxevidence.eff, results_maxevidence.logz[-1], results_maxevidence.logzerr[-1]))
-
-        print()
-        print('Summary\n=======\n'+res)
-
-        print()
-        print()
-
-        """ A dummy file is created to let the cpulimit script to proceed with the next step"""
-        dynesty_results_maxevidence_save_to_cpickle(mc.output_directory, results_maxevidence)
-
-        pfrac_value = 1.000
-
-    if use_default:
-        print('Setting up the Dynamic Nested Sampling, number of live points = {0:6.0f}'.format(nlive))
-        print('Using default Dynesty hyperparameters')
-        print()
-    else:
-        print('Setting up the Dynamic Nested Sampling, number of live points = {0:6.0f}'.format(nlive))
-        print('                                        posterior/evidence split = {0:4.3f}'.format(pfrac_value))
-        print('                                        initial stopping criterion = {0:5.4f}'.format(dlogz))
-        print('                                        bound = ', mc.nested_sampling_parameters['bound'])
-        print('                                        sample = ', mc.nested_sampling_parameters['sample'])
-        print()
-
-    if use_worker_pool:
-
-        with _gpu_pool_ctx(gpu_workers, config_in, input_datasets, mc, gpu_vram_fraction) as pool:
-
-            try:
-                dsampler = dynesty.DynamicNestedSampler.restore(save_checkpoint, pool=pool)
-                print('Restoring Dynamic Nested Sampling')
-            except Exception as err:
-                if os.path.exists(save_checkpoint):
-                    corrupt_checkpoint = save_checkpoint + '.corrupt'
-                    os.replace(save_checkpoint, corrupt_checkpoint)
-                    print('WARNING: could not restore checkpoint {0} ({1}); moved aside to {2} and starting a fresh run'.format(save_checkpoint, err, corrupt_checkpoint))
-
-                dsampler = dynesty.DynamicNestedSampler(pool.loglike,
-                                                        pool.prior_transform,
-                                                        mc.ndim,
-                                                        nlive=nlive,
-                                                        pool=pool,
-                                                        queue_size=gpu_workers,
-                                                        bound= mc.nested_sampling_parameters['bound'],
-                                                        sample= mc.nested_sampling_parameters['sample'],
-                                                        use_pool={
-                                                            'prior_transform': False},
-                                                        )
-
-                print('Running Dynamic Nested Sampling')
-                if use_default:
-                    dsampler.run_nested(checkpoint_file=save_checkpoint, maxcall=maxcall)
-                else:
-                    dsampler.run_nested(checkpoint_file=save_checkpoint, dlogz_init=dlogz, maxcall=maxcall, wt_kwargs={'pfrac': pfrac_value})
-                print()
-            else:
-                results = dsampler.results
-                dynesty_results_save_to_cpickle(mc.output_directory, results)
-                dsampler.run_nested(resume=True)
-
-    elif use_threading_pool:
-
-        with multiprocessing.Pool(num_threads) as pool:
-
-            try:
-                dsampler = dynesty.DynamicNestedSampler.restore(save_checkpoint, pool=pool)
-                print('Restoring Dynamic Nested Sampling')
-            except Exception as err:
-                if os.path.exists(save_checkpoint):
-                    corrupt_checkpoint = save_checkpoint + '.corrupt'
-                    os.replace(save_checkpoint, corrupt_checkpoint)
-                    print('WARNING: could not restore checkpoint {0} ({1}); moved aside to {2} and starting a fresh run'.format(save_checkpoint, err, corrupt_checkpoint))
-
-                dsampler = dynesty.DynamicNestedSampler(dynesty_loglikelihood,
-                                                        dynesty_priors,
-                                                        mc.ndim,
-                                                        nlive=nlive,
-                                                        pool=pool,
-                                                        queue_size=num_threads,
-                                                        bound= mc.nested_sampling_parameters['bound'],
-                                                        sample= mc.nested_sampling_parameters['sample'],
-                                                        use_pool={
-                                                            'prior_transform': False},
-                                                        )
-
-                print('Running Dynamic Nested Sampling')
-                if use_default:
-                    dsampler.run_nested(checkpoint_file=save_checkpoint, maxcall=maxcall)
-                else:
-                    dsampler.run_nested(checkpoint_file=save_checkpoint, dlogz_init=dlogz, maxcall=maxcall, wt_kwargs={'pfrac': pfrac_value})
-                print()
-            else:
-                results = dsampler.results
-                dynesty_results_save_to_cpickle(mc.output_directory, results)
-                dsampler.run_nested(resume=True)
-    else:
-        try:
-            dsampler = dynesty.DynamicNestedSampler.restore(save_checkpoint)
-            print('Restoring Dynamic Nested Sampling')
-        except Exception as err:
-            if os.path.exists(save_checkpoint):
-                corrupt_checkpoint = save_checkpoint + '.corrupt'
-                os.replace(save_checkpoint, corrupt_checkpoint)
-                print('WARNING: could not restore checkpoint {0} ({1}); moved aside to {2} and starting a fresh run'.format(save_checkpoint, err, corrupt_checkpoint))
-
-            dsampler = dynesty.DynamicNestedSampler(dynesty_loglikelihood,
-                                                    dynesty_priors,
-                                                    mc.ndim,
-                                                    nlive=nlive,
-                                                    bound= mc.nested_sampling_parameters['bound'],
-                                                    sample= mc.nested_sampling_parameters['sample'])
-
-            print('Running Dynamic Nested Sampling without parallelization')
-            if use_default:
-                dsampler.run_nested(checkpoint_file=save_checkpoint, maxcall=maxcall)
-            else:
-                dsampler.run_nested(checkpoint_file=save_checkpoint, dlogz_init=dlogz, maxcall=maxcall, wt_kwargs={'pfrac': pfrac_value})
+        if double_run:
+            print('Double run with 0/100 posterior/evidence split; then 100/0 posterior/evidence split')
             print()
+            pfrac_value = 0.000
+
+            print('Setting up the Dynamic Nested Sampling, posterior/evidence split = {0:4.3f}'.format(pfrac_value))
+            print()
+
+            # "Dynamic" nested sampling.
+            dsampler_maxevidence = _run_or_resume(
+                dynesty, save_checkpoint_maxevidence, pool, sampler_args, sampler_kwargs,
+                dict(checkpoint_file=save_checkpoint_maxevidence,
+                     checkpoint_every=checkpoint_every,
+                     dlogz_init=dlogz,
+                     maxcall=maxcall,
+                     wt_kwargs={'pfrac': pfrac_value}),
+                label=' for MaxEvidence')
+
+            print()
+
+            print('Getting the results')
+            results_maxevidence = dsampler_maxevidence.results
+            _print_summary(results_maxevidence)
+
+            print()
+            print()
+
+            """ A dummy file is created to let the cpulimit script to proceed with the next step"""
+            dynesty_results_maxevidence_save_to_cpickle(mc.output_directory, results_maxevidence)
+
+            # the first run is on disk (results and checkpoint): free its memory
+            # before the second run starts
+            del dsampler_maxevidence, results_maxevidence
+            gc.collect()
+
+            pfrac_value = 1.000
+
+        if use_default:
+            print('Setting up the Dynamic Nested Sampling, number of live points = {0:6.0f}'.format(nlive))
+            print('Using default Dynesty hyperparameters')
+            print()
+            run_kwargs = dict(checkpoint_file=save_checkpoint,
+                              checkpoint_every=checkpoint_every,
+                              maxcall=maxcall)
         else:
-            results = dsampler.results
-            dynesty_results_save_to_cpickle(mc.output_directory, results)
-            dsampler.run_nested(resume=True)
+            print('Setting up the Dynamic Nested Sampling, number of live points = {0:6.0f}'.format(nlive))
+            print('                                        posterior/evidence split = {0:4.3f}'.format(pfrac_value))
+            print('                                        initial stopping criterion = {0:5.4f}'.format(dlogz))
+            print('                                        bound = ', mc.nested_sampling_parameters['bound'])
+            print('                                        sample = ', mc.nested_sampling_parameters['sample'])
+            print()
+            run_kwargs = dict(checkpoint_file=save_checkpoint,
+                              checkpoint_every=checkpoint_every,
+                              dlogz_init=dlogz,
+                              maxcall=maxcall,
+                              wt_kwargs={'pfrac': pfrac_value})
+
+        dsampler = _run_or_resume(dynesty, save_checkpoint, pool, sampler_args, sampler_kwargs, run_kwargs)
 
     print()
 
     print('Getting the results')
     results = dsampler.results
-
-    #taken from dynesty/dynesty/results.py  but without the nlive point causing an error
-    res = ("niter: {:d}\n"
-            "ncall: {:d}\n"
-            "eff(%): {:6.3f}\n"
-            "logz: {:6.3f} +/- {:6.3f}"
-            .format(results.niter, sum(results.ncall),
-                    results.eff, results.logz[-1], results.logzerr[-1]))
-
-    print()
-    print('Summary\n=======\n'+res)
+    _print_summary(results)
 
     print()
 
@@ -513,12 +439,14 @@ def pyorbit_dynesty(config_in, input_datasets=None, return_output=None, run_nest
     #nested_sampling_save_to_cpickle(mc)
     dynesty_results_save_to_cpickle(mc.output_directory, results)
 
-    try:
-        os.remove(save_checkpoint)
-        os.remove(save_checkpoint_maxevidence)
-    except:
-        pass
-    
+    # the results are saved: the checkpoints are not needed any more (each one
+    # removed on its own, a single-run fit has no MaxEvidence checkpoint)
+    for checkpoint in (save_checkpoint, save_checkpoint_maxevidence):
+        try:
+            os.remove(checkpoint)
+        except OSError:
+            pass
+
     if return_output:
         return mc
     else:
