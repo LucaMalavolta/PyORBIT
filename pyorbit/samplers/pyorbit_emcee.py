@@ -79,6 +79,51 @@ def _emcee_vectorize_gate(version_str):
     )
 
 
+def _emcee_solver_option(config_in, key, default):
+    """Read an option from the emcee solver section of the YAML (same section
+    names as pars_input); ``default`` when it is not given."""
+    value = default
+    try:
+        conf_solver = config_in["solver"]
+        for conf_name in ["zeus", "mcmc", "affine", "emcee"]:
+            if (
+                conf_name in conf_solver
+                and conf_solver[conf_name] is not None
+                and key in conf_solver[conf_name]
+            ):
+                value = conf_solver[conf_name][key]
+    except (KeyError, TypeError, AttributeError):
+        pass
+    return value
+
+
+def _emcee_chunk_lengths(nsteps_todo, nsave, thin, exact_nsteps):
+    """Lengths of the successive ``run_mcmc`` calls when ``nsave`` > 0.
+
+    ``exact_nsteps`` False: ``ceil(nsteps_todo / nsave)`` chunks of ``nsave``
+    steps, i.e. up to ``nsave - 1`` steps more than requested (with
+    nsteps 200000 and nsave 150000: 300000 steps).
+
+    ``exact_nsteps`` True: chunks of ``nsave`` steps (rounded down to a
+    multiple of ``thin``) and a last chunk with the remainder, the total being
+    ``nsteps_todo`` rounded up to a multiple of ``thin``. emcee stores one
+    sample every ``thin`` steps counted from the beginning of each ``run_mcmc``
+    call, so chunk lengths that are multiples of ``thin`` keep the chain
+    regularly thinned and ``completed_nsteps = chain.shape[1] * thin`` exact.
+    """
+    nsteps_todo = int(nsteps_todo)
+    nsave = int(nsave)
+    thin = max(1, int(thin))
+    if not exact_nsteps:
+        return [nsave] * int(np.ceil(nsteps_todo / nsave))
+    total = int(np.ceil(nsteps_todo / thin)) * thin
+    chunk = max(thin, (nsave // thin) * thin)
+    lengths = [chunk] * (total // chunk)
+    if total % chunk:
+        lengths.append(total % chunk)
+    return lengths
+
+
 def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
 
     try:
@@ -285,8 +330,8 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
 
     emcee_input_moves = mc.emcee_parameters.get("moves", "stretch")
 
+    emcee_moves = []
     if type(emcee_input_moves) == dict:
-        emcee_moves = []
         for key, val in emcee_input_moves.items():
             if key not in moves_definition:
                 print(
@@ -644,12 +689,40 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
             **emcee_vec_kwargs,
         )
 
+    # solver/emcee/exact_nsteps (default True): run the number of steps asked
+    # for, not ceil(nsteps / nsave) * nsave. False gives the previous behaviour.
+    exact_nsteps = bool(_emcee_solver_option(config_in, "exact_nsteps", True))
+
     if mc.emcee_parameters["nsave"] > 0:
         print("Saving temporary steps")
         print()
-        niter = int(np.ceil(nsteps_todo / mc.emcee_parameters["nsave"]))
+        chunk_lengths = _emcee_chunk_lengths(
+            nsteps_todo,
+            mc.emcee_parameters["nsave"],
+            mc.emcee_parameters["thin"],
+            exact_nsteps,
+        )
+        if exact_nsteps:
+            legacy_total = int(
+                np.ceil(int(nsteps_todo) / int(mc.emcee_parameters["nsave"]))
+            ) * int(mc.emcee_parameters["nsave"])
+            print(
+                "solver/emcee/exact_nsteps: True -> {0:d} steps to be performed, "
+                "saved every {1:d} steps".format(
+                    int(np.sum(chunk_lengths)),
+                    int(chunk_lengths[0]) if chunk_lengths else 0,
+                )
+            )
+            if legacy_total != int(np.sum(chunk_lengths)):
+                print(
+                    "   (exact_nsteps: False would run {0:d} steps "
+                    "= ceil({1:d} / nsave) * nsave)".format(
+                        legacy_total, int(nsteps_todo)
+                    )
+                )
+            print()
 
-        for i in range(0, niter):
+        for i, nsteps_chunk in enumerate(chunk_lengths):
             if (
                 mc.emcee_parameters["use_threading_pool"]
                 and not gpu_backend.gpu_enabled()
@@ -658,7 +731,7 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
                     sampler.pool = pool
                     population, prob, state, prior = sampler.run_mcmc(
                         population,
-                        int(mc.emcee_parameters["nsave"]),
+                        int(nsteps_chunk),
                         thin=mc.emcee_parameters["thin"],
                         rstate0=state,
                         progress=progress_bar,
@@ -667,14 +740,14 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
             else:
                 population, prob, state, prior = sampler.run_mcmc(
                     population,
-                    int(mc.emcee_parameters["nsave"]),
+                    int(nsteps_chunk),
                     thin=mc.emcee_parameters["thin"],
                     rstate0=state,
                     progress=progress_bar,
                     skip_initial_state_check=emcee_skip_check,
                 )
 
-            sampled += mc.emcee_parameters["nsave"]
+            sampled += int(nsteps_chunk)
             theta_dict = results_analysis.get_theta_dictionary(mc)
             emcee_save_to_cpickle(
                 mc,
@@ -715,6 +788,12 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
             state, sampler = emcee_simpler_load_from_cpickle(emcee_dir_output)
 
     else:
+        if exact_nsteps:
+            # emcee stores nsteps // thin samples: a multiple of thin keeps
+            # completed_nsteps = chain.shape[1] * thin >= nsteps (no spurious resume)
+            thin_int = max(1, int(mc.emcee_parameters["thin"]))
+            nsteps_todo = int(np.ceil(int(nsteps_todo) / thin_int)) * thin_int
+
         if mc.emcee_parameters["use_threading_pool"] and not gpu_backend.gpu_enabled():
             with multiprocessing.Pool(num_threads) as pool:
                 sampler.pool = pool
