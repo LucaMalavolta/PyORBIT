@@ -1,6 +1,6 @@
 #!/bin/bash
 # Tests of the Nautilus driver of this tree (run on a compute node with 4 cores):
-#     tests_fast/nautilus_tests.sh [identity|stop|checks|gp|all|1 ... 7]        ("all" = identity, stop, checks)
+#     tests_fast/nautilus_tests.sh [identity|stop|checks|gp|speedups|gpfast|all|1 ... 10]   ("all" = identity, stop, checks)
 #   1  the same seed gives the same run, bit for bit, with the driver of the unmodified PyORBIT 12 (ref), this driver
 #      with the Python likelihood (py), with the compiled likelihood point by point (point), in batches (fast), and in
 #      batches with every f_live compared with the value of nautilus (check); wall times
@@ -14,6 +14,11 @@
 #   6  (gp) the two-planet S+LEAF model: wall time and log Z of the unmodified PyORBIT 12 and of this driver with
 #      Oamp in the Linear space, and of this driver with the configuration as it is (PyORBIT 12 refuses it)
 #   7  a Gaussian prior on a parameter sampled in a non-Linear space is transformed as by the other nested samplers
+#   8  (speedups) nautilus_options fast_bounds: the same run as without it, bit for bit; also with every replaced
+#      function compared with the one of nautilus while it runs, and killed and started again
+#   9  (speedups) nautilus_options fast_trainer: the compiled trainer against scikit-learn's training, then whole runs
+#      with float64, float32 and with both speed-ups (not the default run by design: they must finish)
+#  10  (gpfast) the S+LEAF model: default, fast_bounds (same run) and fast_bounds + fast_trainer; wall times
 # Every run has a seed and stops after a fixed number of likelihood calls (n_like_max): the two-planet model needs
 # far more calls than a test can afford to reach the default targets of nautilus.
 # Each test prints one line starting with PASS or FAIL; the last line is "NAUTILUS TESTS: n failed".
@@ -31,7 +36,7 @@ config () {   # $1 model (a file of $DEV/cfg), then lines to add to solver/neste
     local model=$1; shift
     sed -e "s/^  cpu_threads: .*/  cpu_threads: 4/" -e "s/^    checkpoint_every: .*/    checkpoint_every: 5/" \
         -e "s/^    nlive_mult: .*/    nlive_mult: $NLIVE/" $DEV/cfg/$model.yaml > t.yaml
-    sed -i "/^    checkpoint_every:/a\\    seed: $SEED\n    nautilus_options: {n_like_max: $NCALL}" t.yaml
+    sed -i "/^    checkpoint_every:/a\\    seed: $SEED\n    nautilus_options: {n_like_max: $NCALL$NOPT}" t.yaml
     for line in "$@"; do sed -i "/^    checkpoint_every:/a\\    $line" t.yaml; done
 }
 newdir () { rm -rf $1; mkdir -p $1; cd $1; }
@@ -199,5 +204,69 @@ if want gp 6; then
     echo "    fast_lin / fast_log: $(compare $W/n6/fast_lin $W/n6/fast_log)"
     for v in fast_lin fast_log; do echo "    $v: $(grep -a '^nautilus run' $W/n6/$v/run.log | tail -1 | cut -c1-230)"; echo "    $v: $(grep -a '^work of nautilus' $W/n6/$v/run.log | tail -1 | cut -c1-230)"; done
     verdict $ok "6 S+LEAF model, $NCALL calls:$summary; the unmodified PyORBIT 12 on Oamp in its logarithmic space: $refuses"
+fi
+
+if want speedups bounds 8; then
+    # ---- 8: fast_bounds (nautilus_fast_bounds.py): the same run as without it, bit for bit; also with every
+    #         replaced function compared with the one of nautilus as it runs (NONNN_CHECK=1), and killed + restarted
+    uninterrupted
+    ok=0; summary="default $(wall $W/n1/fast)"
+    for v in fb fbcheck fbkill; do
+        newdir $W/n8/$v; NOPT=", fast_bounds: true" config nogp2p
+        case $v in
+            fb) run_new run.log ;;
+            fbcheck) run_new run.log NONNN_CHECK=1 ;;
+            fbkill) start_new run_a.log; signal_when KILL t/nautilus/checkpoint.hdf5 12; wait $pid 2>/dev/null; sleep 2
+                    run_new run.log
+                    grep -aq "Continuing the nautilus run saved in" run.log || ok=1 ;;
+        esac
+        [ "$(cat rc.txt 2>/dev/null)" = 0 ] && [ -f t/nautilus/results.p ] || ok=1
+        grep -aq "by nautilus_fast_bounds version" run.log || ok=1
+        summary="$summary, $v $(wall .)"
+        c=$(compare $W/n1/fast $W/n8/$v); echo "    default / $v: $c"
+        [ "${c%%;*}" = IDENTICAL ] || ok=1
+    done
+    for v in n1/fast n8/fb; do echo "    $v: $(grep -a '^work of nautilus' $W/$v/run.log | tail -1 | cut -c1-230)"; done
+    verdict $ok "8 fast_bounds, same seed, same run: $summary"
+fi
+
+if want speedups trainer 9; then
+    # ---- 9: fast_trainer (nautilus_fast_mlp.py): the trainer against scikit-learn on its own, then whole runs.
+    #         The rounding differs, so a run is not the default run: it has to finish and to give a comparable log Z
+    out=$(NEW $TREE/tests_fast/nautilus_trainer_test.py 2>&1); rc=$?
+    echo "$out" | grep -a "^    "
+    [ $rc = 0 ] || echo "$out" | tail -5
+    verdict $rc "9a the compiled trainer against the training of scikit-learn"
+    uninterrupted
+    ok=0; summary="default $(wall $W/n1/fast)"
+    for v in ft64 ft32 fbt32; do
+        case $v in ft64) o=", fast_trainer: float64";; ft32) o=", fast_trainer: float32";; fbt32) o=", fast_bounds: true, fast_trainer: float32";; esac
+        newdir $W/n9/$v; NOPT="$o" config nogp2p; run_new run.log
+        [ "$(cat rc.txt 2>/dev/null)" = 0 ] && [ -f t/nautilus/results.p ] || ok=1
+        grep -aq "network training by nautilus_fast_mlp" run.log || ok=1
+        summary="$summary, $v $(wall .)"
+        echo "    default / $v: $(compare $W/n1/fast $W/n9/$v)"
+        echo "    $v: $(grep -a '^work of nautilus' run.log | tail -1 | cut -c1-230)"
+    done
+    verdict $ok "9b fast_trainer, whole runs (not the default run by design): $summary"
+fi
+
+if want gpfast 10; then
+    # ---- 10: S+LEAF model (Oamp Linear, as test 6): default, fast_bounds (same run), fast_bounds + fast_trainer
+    NCALL=${NAUTILUS_TEST_GP_NCALL:-40000}
+    ok=0; summary=""
+    for v in default fb fbt32; do
+        case $v in default) o="";; fb) o=", fast_bounds: true";; fbt32) o=", fast_bounds: true, fast_trainer: float32";; esac
+        newdir $W/n10/$v; NOPT="$o" config gp2p; sed -i "s/^    nlive_mult: .*/    nlive_mult: ${NAUTILUS_TEST_GP_NLIVE:-10}/" t.yaml
+        sed -i "s/^      Oamp: \['Gaussian', \(.*\)\]$/      Oamp: ['Gaussian', \1]\n    spaces:\n      Oamp: Linear/" t.yaml
+        run_new run.log
+        [ "$(cat rc.txt 2>/dev/null)" = 0 ] && [ -f t/nautilus/results.p ] || ok=1
+        summary="$summary $v $(wall .)"
+        echo "    $v: $(grep -a '^nautilus run' run.log | tail -1 | cut -c1-230)"; echo "    $v: $(grep -a '^work of nautilus' run.log | tail -1 | cut -c1-230)"
+    done
+    c=$(compare $W/n10/default $W/n10/fb); echo "    default / fb: $c"
+    [ "${c%%;*}" = IDENTICAL ] || ok=1
+    echo "    default / fbt32: $(compare $W/n10/default $W/n10/fbt32)"
+    verdict $ok "10 S+LEAF model, $NCALL calls:$summary"
 fi
 echo "NAUTILUS TESTS: $fails failed"
