@@ -248,6 +248,10 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
 
     safe_reload = config_in["parameters"].get("safe_reload", False)
 
+    # processes for the autocorrelation report printed at every save (same numbers on any count); none are forked
+    # from a process that holds a GPU context
+    acf_workers = 1 if gpu_backend.gpu_enabled() else num_threads
+
     print("parameters/safe_reload flag (must be True for tinygp): ", safe_reload)
     print()
 
@@ -284,7 +288,7 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
         results_analysis.print_bayesian_info(mc)
 
         results_analysis.print_integrated_ACF(
-            sampler_chain, theta_dict, mc.emcee_parameters["thin"]
+            sampler_chain, theta_dict, mc.emcee_parameters["thin"], workers=acf_workers
         )
 
         """ In case the current startin point comes from a previous analysis """
@@ -881,7 +885,7 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
             )
 
             results_analysis.print_integrated_ACF(
-                sampler.chain, theta_dict, mc.emcee_parameters["thin"]
+                sampler.chain, theta_dict, mc.emcee_parameters["thin"], workers=acf_workers
             )
 
             results_analysis.results_summary(mc, flatchain)
@@ -946,7 +950,7 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
         )
 
         results_analysis.print_integrated_ACF(
-            sampler.chain, theta_dict, mc.emcee_parameters["thin"]
+            sampler.chain, theta_dict, mc.emcee_parameters["thin"], workers=acf_workers
         )
 
         results_analysis.results_summary(mc, flatchain)

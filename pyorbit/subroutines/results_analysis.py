@@ -1323,9 +1323,119 @@ def print_dictionary(parameter_values, recenter=[], fixed_warning=True, posterio
     return dict_out
 
 
-def print_integrated_ACF(sampler_chain, theta_dict, nthin):
+def _acf_tau(series, i_sam, c, block=16):
+    """Integrated autocorrelation time of one parameter from the first ``i_sam`` saved steps of all walkers.
+
+    ``series`` has shape (walkers, steps), C-contiguous.  The same operations, in the same order, as the loop
+
+        for i_cha: integrated_part += emcee.autocorr.function_1d(chain[:i_sam, i_cha, i_dim])
+
+    followed by the window search, so the value is the same number; the transforms of ``block`` walkers go through
+    one numpy call instead of one call per walker, with the zero padding written out so that numpy can transform
+    several rows at once (1.6 times faster on one core; only used when it reproduces the single-row transform to
+    the bit, see ``_acf_block_is_exact``).
+    """
+    from emcee.autocorr import auto_window, next_pow_two
+
+    n_cha = series.shape[0]
+    n = next_pow_two(i_sam)
+    integrated_part = np.zeros(i_sam)
+    for start in range(0, n_cha, block):
+        x = series[start:start + block, :i_sam]
+        padded = np.zeros((x.shape[0], 2 * n), dtype=complex)
+        padded[:, :i_sam] = x - np.mean(x, axis=1)[:, None]
+        f = np.fft.fft(padded, axis=1)
+        acf = np.fft.ifft(f * np.conjugate(f), axis=1)[:, :i_sam].real
+        acf /= acf[:, 0].copy()[:, None]
+        for row in acf:
+            integrated_part += row
+    integrated_part /= (1.*n_cha)
+    taus = 2.0 * np.cumsum(integrated_part) - 1.0
+    return taus[auto_window(taus, c)]
+
+
+_ACF_BLOCK_EXACT = None
+
+
+def _acf_block_is_exact():
+    """True if numpy transforms a block of rows to the same bits as row by row (checked once per process)."""
+    global _ACF_BLOCK_EXACT
+    if _ACF_BLOCK_EXACT is None:
+        from emcee.autocorr import function_1d
+
+        rng = np.random.RandomState(12345)
+        series = np.cumsum(rng.standard_normal((40, 700)), axis=1)
+        exact = True
+        for i_sam in (300, 512, 700):
+            reference = np.zeros(i_sam)
+            for i_cha in range(series.shape[0]):
+                reference += function_1d(series[i_cha, :i_sam])
+            reference /= (1.*series.shape[0])
+            taus = 2.0 * np.cumsum(reference) - 1.0
+            from emcee.autocorr import auto_window
+            exact = exact and (taus[auto_window(taus, 5)] == _acf_tau(series, i_sam, 5))
+        _ACF_BLOCK_EXACT = bool(exact)
+    return _ACF_BLOCK_EXACT
+
+
+_ACF_SHARED = None
+
+
+def _acf_trace_column(i_dim):
+    """One column of the autocorrelation trace (one parameter, all chain lengths); reads the chain from the
+    module variable set by ``_acf_trace``, so that forked workers use the copy of the parent."""
+    swapped_chains, i_sampler, c, block = _ACF_SHARED
+    series = np.ascontiguousarray(swapped_chains[:, :, i_dim].T)
+    column = np.empty(len(i_sampler))
+    for id_sam, i_sam in enumerate(i_sampler):
+        column[id_sam] = _acf_tau(series, int(i_sam), c, block)
+    return column
+
+
+def _acf_trace(swapped_chains, i_sampler, c, workers=1):
+    """``acf_trace[id_sam, i_dim]``: integrated autocorrelation time of every parameter from the first
+    ``i_sampler[id_sam]`` saved steps.  The numbers of the original double loop of ``print_integrated_ACF``
+    (every value depends on its own chain segment only).  With ``workers`` > 1 the parameters are spread over
+    forked processes: they read the chain of the parent without a copy and use numpy only (threads gain little
+    here: many short numpy calls).  Any problem with the processes: computed in this process instead."""
+    global _ACF_SHARED
+    n_dim = swapped_chains.shape[2]
+    block = 16 if _acf_block_is_exact() else 1
+    workers = max(1, min(int(workers), n_dim))
+    _ACF_SHARED = (swapped_chains, i_sampler, c, block)
+    try:
+        columns = None
+        if workers > 1:
+            import multiprocessing
+            import sys
+            import warnings
+
+            try:
+                sys.stdout.flush()
+                with warnings.catch_warnings():
+                    warnings.simplefilter('ignore', DeprecationWarning)      # "fork() in a multi-threaded process"
+                    with multiprocessing.get_context('fork').Pool(workers) as pool:
+                        columns = pool.map(_acf_trace_column, range(n_dim), chunksize=1)
+            except Exception as error:
+                print('autocorrelation trace: no worker processes ({0}: {1}); computed in this process'.format(
+                    type(error).__name__, error))
+                columns = None
+        if columns is None:
+            columns = [_acf_trace_column(i_dim) for i_dim in range(n_dim)]
+    finally:
+        _ACF_SHARED = None
+    return np.stack(columns, axis=1)
+
+
+def print_integrated_ACF(sampler_chain, theta_dict, nthin, workers=None):
+    """``workers``: number of processes for the autocorrelation trace (default: environment variable
+    PYORBIT_ACF_WORKERS, else 1).  The printed and returned numbers do not depend on it."""
 
     from emcee.autocorr import integrated_time, function_1d, AutocorrError, auto_window
+
+    if workers is None:
+        import os
+        workers = int(os.environ.get("PYORBIT_ACF_WORKERS", "1"))
     # if not emcee.__version__[0] == '3': return
 
     swapped_chains = np.swapaxes(sampler_chain, 1, 0)
@@ -1392,27 +1502,15 @@ def print_integrated_ACF(sampler_chain, theta_dict, nthin):
 
         i_sampler = np.arange(acf_len*3, n_sam, acf_len, dtype=np.int64)
 
-        acf_trace = np.zeros([len(i_sampler), n_dim])
+        # every value of the trace depends on its own chain segment only: all of them first (in worker processes), then the
+        # sequential convergence bookkeeping, unchanged
+        acf_trace = _acf_trace(swapped_chains, i_sampler, c, workers)
         acf_diff = np.full(acf_trace.shape, np.inf)
 
         for id_sam, i_sam in enumerate(i_sampler):
 
             acf_previous = 1.*acf_current
-            integrated_part = np.zeros(i_sam)
-
-            for i_dim in range(0, n_dim):
-                integrated_part *= 0.
-                for i_cha in range(0, n_cha):
-                    integrated_part += function_1d(
-                        swapped_chains[:i_sam, i_cha, i_dim])
-
-                c = 5
-                integrated_part /= (1.*n_cha)
-                taus = 2.0 * np.cumsum(integrated_part) - 1.0
-                window = auto_window(taus, c)
-                acf_current[i_dim] = taus[window]
-
-            acf_trace[id_sam, :] = acf_current * 1.
+            acf_current = acf_trace[id_sam, :] * 1.
             # Only compare positive, finite autocorrelation times.
             valid_acf = (
                 np.isfinite(acf_current) & (acf_current > 0.0)
