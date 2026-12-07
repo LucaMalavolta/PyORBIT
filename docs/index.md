@@ -57,7 +57,7 @@ If you want to know more about me, visit my [personal webpage](https://lucamalav
 
 **GPU acceleration** is available for selected RV, transit, and Gaussian process models. See {ref}`gpu_usage`.
 
-** New Logo!** Also, ask me for the stickers if you see me around!
+**New Logo!** Also, ask me for the stickers if you see me around!
 
 :::{admonition} Keep `PyORBIT` updated!
 :class: tip
@@ -107,7 +107,7 @@ A lot of people helped me in the development and testing of `PyORBIT`, this is a
 
 [Virginia Bettio&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0009-0009-7126-0268),
 [Luca Borsato&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0003-0066-9268),
-Caterina Guerra,
+[Caterina Guerra,&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0009-0005-9850-776X),
 [Pietro Leonardi&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-6026-9202),
 [Giacomo Mantovan&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0002-6871-6131),
 [Domenico Nardiello&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0003-1149-3659),
