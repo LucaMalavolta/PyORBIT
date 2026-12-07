@@ -131,7 +131,7 @@ class SinusoidPolynomialModulation(AbstractModel):
             try:
                 self.reference_dataset = kwargs.get('reference_dataset')
             except:
-                self.reference_kind = kwargs.get('reference_kind', 'RV')
+                self.reference_kind = kwargs.get('reference_kind', 'radial_velocity')
 
 
         for i_order in range(self.starting_order, self.order+1):
@@ -148,8 +148,8 @@ class SinusoidPolynomialModulation(AbstractModel):
         try:
             mc.common_models[self.common_poly_ref].fix_list['x_zero'] = np.asarray([kwargs['x_zero'], 0.0000], dtype=np.double)
         except (KeyError, ValueError):
-            if np.amin(dataset.x) < mc.Tref < np.amax(dataset.x):
-                self.x_zero = mc.Tref
+            if np.amin(dataset.x) < mc.reference_time < np.amax(dataset.x):
+                self.x_zero = mc.reference_time
             elif not self.x_zero:
                 self.x_zero = np.average(dataset.x)
             mc.common_models[self.common_poly_ref].fix_list['x_zero'] = np.asarray([self.x_zero, 0.0000])
@@ -182,4 +182,4 @@ class SinusoidPolynomialModulation(AbstractModel):
         else:
             return parameter_values['sine_amp'] \
                 * np.sin(x0_input/parameter_values['sine_period'] - parameter_values['sine_phase']*deg2rad ) \
-                * polynomial.polyval((x0_input+dataset.Tref-parameter_values['x_zero']-x_offset)/self.time_interval, coeff)
+                * polynomial.polyval((x0_input+dataset.reference_time-parameter_values['x_zero']-x_offset)/self.time_interval, coeff)

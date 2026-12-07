@@ -110,7 +110,7 @@ Model-wide keywords, with the default value in boldface.
 * accepted values: any value in the same units and reference system as the
   dataset times | **automatically selected**
 * set the polynomial reference time; for `polynomial_trend`,
-  `shared_polynomial_trend` and `local_polynomial_trend`, PyORBIT uses `Tref`
+  `shared_polynomial_trend` and `local_polynomial_trend`, PyORBIT uses `reference_timerence_timerence_time`
   when it lies within the relevant time span and otherwise uses an average
   dataset time. For a subset model, the corresponding keywords are
   `x_zero_sub0`, `x_zero_sub1`, and so on, and their defaults are the average

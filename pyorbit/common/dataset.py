@@ -64,7 +64,7 @@ class Dataset(AbstractCommon):
         self.default_fixed = {}
         self.recenter_pams = {}
 
-        self.Tref = None
+        self.reference_time = None
         self.residuals = None
         self.residuals_for_regression = None
         self.model = None
@@ -84,13 +84,13 @@ class Dataset(AbstractCommon):
         self.compute_model_plot = True
 
     def check_internal_consistency(self):
-        if np.abs(self.x - self.Tref).min() > 1e6:
+        if np.abs(self.x - self.reference_time).min() > 1e6:
             print("UNRECOVERABLE ERROR dataset {0:s} :".format(self.name_ref))
             print(
                 "   The internal reference time is not consistent with the input time"
             )
             print("   Average dataset epoch: {0:.4f}".format(np.mean(self.x)))
-            print("   Reference time:        {0:.4f}".format(self.Tref))
+            print("   Reference time:        {0:.4f}".format(self.reference_time))
             print()
             quit()
 
@@ -187,10 +187,10 @@ class Dataset(AbstractCommon):
         return data_input
 
     def define_dataset_base(
-        self, data_input, Tref, update=False, flag_shutdown_jitter=False
+        self, data_input, reference_time, update=False, flag_shutdown_jitter=False
     ):
         # Add a flag to save internally the input dataset
-        self.Tref = Tref
+        self.reference_time = reference_time
         if self.kind == "transit_time":
             """ Special input reading from T0 files """
             self.n_transit = np.asarray(data_input[:, 0], dtype=np.int16)
@@ -247,7 +247,7 @@ class Dataset(AbstractCommon):
             x_range = np.max(self.x) - np.min(self.x)
             y_range = np.max(self.y) - np.min(self.y)
             y_trend = np.abs(y_range / x_range)
-            y_diff = np.abs(np.mean(self.x) - self.Tref) * y_trend + 10.0
+            y_diff = np.abs(np.mean(self.x) - self.reference_time) * y_trend + 10.0
             self.generic_default_bounds = {
                 "offset": [np.min(self.y) - y_diff, np.max(self.y) + y_diff],
                 "jitter": [np.min(self.e) / 100.0, 10 * np.max(self.e)],
@@ -263,7 +263,7 @@ class Dataset(AbstractCommon):
                 "offset", data_input[:, self.offset_column]
             )
 
-        self.x0 = self.x - self.Tref
+        self.x0 = self.x - self.reference_time
         self._setup_systematic_mask("jitter", data_input[:, self.jitter_column])
         self._setup_systematic_mask("offset", data_input[:, self.offset_column])
 

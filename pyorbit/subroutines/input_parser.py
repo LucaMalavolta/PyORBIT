@@ -298,8 +298,32 @@ def pars_input(config_in, mc, input_datasets=None, reload_emcee=False, reload_af
     #TODO: Added in PyORBIT version 12 beta
     """ First thing we do, we get the referecen time, that now is a global parameter, 
     and we assign it to all the datasets."""
+
+    #TODO Remove safety check in PyORBIT version 13
+    if not hasattr(mc ,'reference_time'):
+        if hasattr(mc ,'Tref'):
+            mc.reference_time = mc.Tref
+        else:
+            mc.reference_time = 2460000.000
+
+    #TODO added in PyORBIT version 12
     for key in keywords_reference_time:
-        mc.Tref = np.asarray(conf_parameters.get(key, mc.Tref))
+        mc.reference_time = np.asarray(conf_parameters.get(key, mc.reference_time))
+    mc.reference_time = mc.reference_time
+
+    #TODO Remove safety check in PyORBIT version 13
+    if not hasattr(mc ,'bjd_offset'):
+        mc.bjd_offset = 0.0
+    for key in keywords_offset_reference_time:
+        mc.bjd_offset = np.asarray(conf_parameters.get(key, mc.bjd_offset))
+
+    #TODO Remove safety check in PyORBIT version 13
+    if not hasattr(mc ,'gaia_reference_time'):
+        mc.gaia_reference_time = 2457936.87477064
+
+    mc.gaia_reference_time -= mc.bjd_offset
+    for key in keywords_gaia_reference_time:
+        mc.gaia_reference_time = np.asarray(conf_parameters.get(key, mc.gaia_reference_time))
 
     """ Beginning of snippet dedicated to the reloading of parameters that are not involved in the fit procedure"""
     if reload_emcee or reload_affine:
@@ -415,7 +439,7 @@ def pars_input(config_in, mc, input_datasets=None, reload_emcee=False, reload_af
 
 
         mc.dataset_dict[dataset_name].define_dataset_base(
-            data_input, mc.Tref, False, shutdown_jitter)
+            data_input, mc.reference_time, False, shutdown_jitter)
         mc.dataset_dict[dataset_name].check_internal_consistency()
 
         if 'boundaries' in dataset_conf:
@@ -854,19 +878,6 @@ def pars_input(config_in, mc, input_datasets=None, reload_emcee=False, reload_af
         if min_plan == 1:
             for p_name in  mc.ordered_planets:
                 mc.ordered_planets[p_name] -=1
-
-    #if 'Tref' in conf_parameters:
-    #    mc.Tref = np.asarray(conf_parameters['Tref'])
-    #    for dataset_name in mc.dataset_dict:
-    #        mc.dataset_dict[dataset_name].common_Tref(mc.Tref)
-
-    if 'time_offset' in conf_parameters: 
-        mc.bjd_offset = np.asarray(conf_parameters['time_offset'])
-    else:
-        mc.bjd_offset = 0.0
-
-    if 'bjd_offset' in conf_parameters: 
-        mc.bjd_offset = np.asarray(conf_parameters['bjd_offset'])
 
 
     if 'star_mass' in conf_parameters:

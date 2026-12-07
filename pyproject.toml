@@ -1,14 +1,15 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "pyorbit-package"
-version = "12.0.0"
+version = "12.0.2"
 requires-python = ">=3.14"
 description = "PyORBIT: a code for exoplanet orbital parameters and stellar activity"
 readme = "README.md"
-license = { file = "LICENSE" }
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [
     { name = "Luca Malavolta", email = "luca.malavolta@unipd.it" },
 ]
@@ -44,6 +45,7 @@ dependencies = [
     "george>=0.4.0",
     "dynesty>=3.1.0",
     "ultranest>=3.4.4",
+    "pytrades",
     "uncertainties",
     "lmfit",
     "shapely",

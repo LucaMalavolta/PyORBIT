@@ -24,10 +24,7 @@ if _pyorbit_os.environ.get("PYORBIT_GPU", "") not in (
     "no",
     "off",
 ):
-    # Concrete 'cuda' key, not the 'gpu' alias: on jaxlib 0.6.x a pre-import
-    # 'JAX_PLATFORMS=gpu' resolves to the absent 'rocm' implementation and
-    # kills backend init. 'cuda' works on both the 0.4.x and 0.6.x stacks.
-    # (The runtime name stays 'gpu'; see gpu_backend.initialize().)
+    # Select NVIDIA CUDA explicitly before importing JAX.
     _pyorbit_os.environ.setdefault("JAX_PLATFORMS", "cuda")
     _pyorbit_os.environ.setdefault("JAX_PLATFORM_NAME", "cuda")
     _pyorbit_os.environ.setdefault("JAX_ENABLE_X64", "true")
@@ -52,4 +49,4 @@ from .samplers.pyorbit_getresults import *
 from .subroutines.input_parser import yaml_parser
 
 
-__version__ = "12.0.0"
+__version__ = "12.0.2"

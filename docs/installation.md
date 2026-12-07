@@ -57,9 +57,14 @@ Note that the name is `pyorbit-package` and not `pyorbit`, as the former was alr
 In a few cases, I created a GitHub fork of those packages that have incompatibility issues with Python 3.14 or Numpy 2. GitHub forks cannot be installed through PyPI, so it is necessary to proceed manually.
 
 ```{code} bash
+rm extra_requirements.txt
 wget https://raw.githubusercontent.com/LucaMalavolta/PyORBIT/main/extra_requirements.txt
 pip install -r extra_requirements.txt
 ```
+
+```{warning}
+ You may encounter several dependency errors if an old `extra_requirements.txt` file already exists in your folder. Delete the old file before downloading the updated version.
+ ```
 
 %```{tip}
 %The requirement file has weaker constraints on package versioning (see below), so remember to install `PyORBIT` first  to avoid version incompatibilities
@@ -95,6 +100,12 @@ Keep in mind that you can still run PyORBIT by specifying the full path of the c
 python ~/CODE/PyORBIT/PyORBIT_Run.py emcee configuration_file.yaml
 python ~/CODE/PyORBIT/PyORBIT_Results.py emcee configuration_file.yaml -all
 ```
+
+## NVIDIA GPU installation
+
+The `gpu` extra installs the CUDA 12 dependencies for supported models.
+See {ref}`gpu_usage` for the installation command, model requirements,
+and device and sampler settings.
 
 ## TRADES installation for (photo)dynamical analysis
 

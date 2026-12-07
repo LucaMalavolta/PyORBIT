@@ -46,7 +46,7 @@ def pyorbit_multinest(config_in, input_datasets=None, return_output=None):
     #os.system("mkdir -p " +polychord_dir_output + "chains/clusters")
 
     print()
-    print('Reference Time Tref: ', mc.Tref)
+    print('Reference Time: ', mc.reference_time)
     print()
     print('*************************************************************')
     print()

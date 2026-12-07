@@ -78,7 +78,7 @@ def pyorbit_ultranest_stepsampler(config_in, input_datasets=None, return_output=
     print('Minimum number of effective samples:', mc.nested_sampling_parameters['min_ess'])
 
     print()
-    print('Reference Time Tref: ', mc.Tref)
+    print('Reference Time: ', mc.reference_time)
     print()
     print('*************************************************************')
     print()

@@ -119,7 +119,7 @@ def pyorbit_emcee_mpi(config_in, input_datasets=None, return_output=None):
 
         if mc.emcee_parameters['nsteps'] <= mc.emcee_parameters['completed_nsteps']:
 
-            print('Reference Time Tref: ', mc.Tref)
+            print('Reference Time: ', mc.reference_time)
             print()
             print('Dimensions = ', mc.ndim)
             print('Nwalkers = ', mc.emcee_parameters['nwalkers'])
@@ -217,7 +217,7 @@ def pyorbit_emcee_mpi(config_in, input_datasets=None, return_output=None):
 
     print('Include priors: ', mc.include_priors)
     print()
-    print('Reference Time Tref: ', mc.Tref)
+    print('Reference Time: ', mc.reference_time)
     print()
     print('Dimensions = ', mc.ndim)
     print('Nwalkers = ', mc.emcee_parameters['nwalkers'])

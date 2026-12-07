@@ -28,7 +28,7 @@ The coefficients $X_c$ and $X_c$ are thus renamed in *con_amp* and *rot_amp*, wi
 
 **model name**: ``tinygp_multidimensional_quasiperiodic``
 - required common objects: ``activity``
-- GPU acceleration supported (instruction incoming)
+- GPU acceleration is available for the tinygp implementation. See {ref}`gpu_usage`.
 - Read [Caveats on the use of `tinyGP`](../running_pyorbit/tinygp_caveats) carefully
 
 **model name**: ``gp_multidimensional_quasiperiodic``
@@ -164,7 +164,7 @@ models:
         con_amp: [-50., 50.]
       derivative: False
 parameters:
-  Tref: 59200.00
+  reference_timerence_timerence_time: 59200.00
   safe_reload: True
   low_ram_plot: True
   plot_split_threshold: 1000

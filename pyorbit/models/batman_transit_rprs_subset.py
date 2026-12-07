@@ -34,7 +34,7 @@ class Batman_Transit_RpRs_Subset(AbstractModel, AbstractTransit):
         self.code_options = {}
 
         self.dataset_x0 ={}
-        self.dataset_Tref = {}
+        #self.dataset_Tref = {}
 
     def initialize_model(self, mc, **kwargs):
 
@@ -123,7 +123,7 @@ class Batman_Transit_RpRs_Subset(AbstractModel, AbstractTransit):
 
         self.batman_params.a = parameter_values['a_Rs']
         self.batman_params.inc = parameter_values['i']
-        self.batman_params.t0 = parameter_values['Tc'] - dataset.Tref
+        self.batman_params.t0 = parameter_values['Tc'] - dataset.reference_time
 
         self.batman_params.per = parameter_values['P']  # orbital period
         # planet radius (in units of stellar radii)

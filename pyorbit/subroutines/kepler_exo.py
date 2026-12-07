@@ -1,8 +1,5 @@
-import sys
-#sys.path.insert(0, '/Users/malavolta/Astro/CODE/PyORBIT/')
-
 from pyorbit.subroutines.common import np
-from scipy.optimize import fsolve, newton
+from scipy.optimize import fsolve
 import pyorbit.subroutines.constants as constants
 
 __all__ = ["kepler_E", "kepler_compute_rv_semiamplitude", "kepler_compute_rv", "kepler_compute_rv_deltabjd", "kepler_compute_deltaTc_from_meanlong",
@@ -19,88 +16,47 @@ def f1_keplerE(ecan_tmp, ecc, mx):
     ## f' = 1-e*cosE
     return (1. - ecc * np.cos(ecan_tmp)) % (2 * np.pi)
 
+_KEPLER_TOL = 1.0e-12
+_KEPLER_MAX_ITERATIONS = 20  # Bound the solve if an update stalls.
+
+
+def _kepler_step(residual, ecc_sin, ecc_cos):
+    """Fourth-order correction for Kepler's equation."""
+    f1 = 1. - ecc_cos
+    u1 = -residual / f1
+    u2 = -residual / (f1 + 0.5 * ecc_sin * u1)
+    u3 = -residual / (f1 + 0.5 * ecc_sin * u2 + (1. / 6.) * ecc_cos * u2 ** 2)
+    return -residual / (
+        f1 + 0.5 * ecc_sin * u3 + (1. / 6.) * ecc_cos * u3 ** 2
+        - (1. / 24.) * ecc_sin * u3 ** 3
+    )
+
+
 def kepler_E(M_in, ecc):
-    """ Solves Kepler's equation to find the eccentric anomaly, E, given the mean anomaly, M, and eccentricity, e.
-    """
+    """Solve Kepler's equation for the eccentric anomaly given M and e."""
     mx = np.atleast_1d(M_in) % (2. * np.pi)
+    # Fulton starter.
+    e0 = mx + np.sign(np.sin(mx)) * 0.85 * ecc
+    mx = np.broadcast_to(mx, e0.shape)
+    ecc = np.broadcast_to(np.asarray(ecc, dtype=e0.dtype), e0.shape)
+    # Allow for rounding in the residual at lower precision.
+    tol = np.maximum(_KEPLER_TOL, np.finfo(e0.dtype).eps * np.maximum(1., mx))
 
-    """
-    #if ecc < 1e-10:
-    #    return mx
+    ecc_sin = ecc * np.sin(e0)
+    residual = e0 - ecc_sin - mx
+    for _ in range(_KEPLER_MAX_ITERATIONS):
+        active = np.abs(residual) > tol
+        if not active.any():
+            break
 
-    # equation 9a
-    aux = 4.0 * ecc + 0.50
-    alpha = (1.0 - ecc) / aux
-    beta = mx / (2.0 * aux)
+        e = ecc[active]
+        anomaly = e0[active]
+        anomaly += _kepler_step(residual[active], ecc_sin[active], e * np.cos(anomaly))
+        e0[active] = anomaly
+        ecc_sin[active] = e * np.sin(anomaly)
+        residual[active] = anomaly - ecc_sin[active] - mx[active]
 
-    # equation 9b
-    ## the actual equation 9b is much much slower, but gives the same
-    ## answer (probably because more refinement necessary)
-    aux = np.sqrt(beta * beta + alpha * alpha * alpha)
-    z = beta + aux
-    sel_z = (z < 0.)
-
-    z[sel_z] = beta[sel_z] + aux[sel_z]
-
-    z = z ** (1. / 3.)
-
-    s0 = mx * 0.
-    sel_z = (abs(z) > 1e-8)
-    s0[sel_z] = z - alpha / z
-
-    s1 = s0 - (0.078 * s0 ** 5) / ((1.) + ecc)
-
-    # first guess of e0
-    e0 = mx + ecc * (3. * s1 - 4. * s1 ** 3.)
-
-    # difference from first estimate of E
-    e0_diff = e0 - ecc * np.sin(e0) - mx
-
-    """
-
-    # Using Fulton scheme
-    k = 0.85
-
-    e0 = mx + np.sign(np.sin(mx)) * k * ecc  # first guess at E
-    # fiarr should go to zero when converges
-    e0_diff = ( e0 - ecc * np.sin(e0) - mx)
-
-
-    conv = 1.0e-12  # convergence criterion
-    convd = np.where(np.abs(e0_diff) > conv)[0]  # which indices have not converged
-    nd = len(convd)  # number of unconverged elements
-    count = 0
-
-    while nd > 0:  # while unconverged elements exist
-        count += 1
-
-        e0_conv = e0[convd]# just the unconverged elements ...
-
-        se0 = np.sin(e0_conv)
-        ce0 = np.cos(e0_conv)
-
-        f = e0_conv - ecc * se0 - mx[convd]
-        f1 = 1. - ecc * ce0
-        f2 = ecc * se0
-        f3 = ecc * ce0
-        u1 = -f / f1
-        u2 = -f / (f1 + 0.5 * f2 * u1)
-        u3 = -f / (f1 + 0.5 * f2 * u2 + (1. / 6.) * f3 * u2 ** 2.)
-        u4 = -f / (f1 + 0.5 * f2 * u3 + (1. / 6.) * f3 * u3 ** 2 - (1. / 24.) * f2 * u3 ** 3)
-
-        e0_conv += u4
-
-        e0[convd] = e0_conv
-        e0_diff = e0 - ecc * np.sin( e0 ) - mx
-        convd = np.abs(e0_diff) > conv  # test for convergence
-        nd = np.sum(convd is True)
-
-
-        #ecan_tmp = newton(f0_keplerE, ecan_tmp, fprime=f1_keplerE, args=(ecc, mx))
-        #ecan_tmp = ecan_tmp % (2. * np.pi)
-    ecan_tmp = e0 % (2. * np.pi)
-
-    return ecan_tmp
+    return e0 % (2. * np.pi)
 
 
 def kepler_compute_rv_semiamplitude(mass_primary, mass_secondary, period, inclination, eccentricity):
@@ -162,7 +118,7 @@ def kepler_compute_rv(bjd, Tperi, period, rv_semiamplitude, ecc, omega_deg):
 
 def kepler_compute_rv_deltabjd(bjd_tref, rv_semiamplitude, period, mean_long, ecc, omega_deg, Omega_deg=0.0):
     """
-    Compute the radial velocity at a given time difference from a reference epoch (bjd_tref=BJD-Tref)
+    Compute the radial velocity at a given time difference from a reference epoch (bjd_tref=BJD-reference_time)
     from the mean longitude at reference epoch (mean_long) assuming a Keplerian orbit with given period, 
     eccentricity (ecc), argument of pericenter (omega_deg), and longitude of the ascending node (Omega_deg).
     :param bjd_tref: Time difference from reference epoch (in days)
@@ -199,7 +155,7 @@ def kepler_compute_rv_deltabjd(bjd_tref, rv_semiamplitude, period, mean_long, ec
 
 def kepler_compute_deltaTc_from_meanlong(period, mean_long, ecc=0., omega_deg=90., Omega_deg=0.0):
     """
-    Compute the difference between the first *time of inferior conjunction* (Tc) and the reference time Tref
+    Compute the difference between the first *time of inferior conjunction* (Tc) and the Reference Time
     from the mean longitude at reference epoch (mean_long) assuming a Keplerian orbit with given period, 
     eccentricity (ecc), argument of pericenter (omega_deg), and longitude of the ascending node (Omega_deg).
     The *time of inferior conjunction* is defined as the time when the planet is closest to the line of sight
@@ -224,7 +180,7 @@ def kepler_compute_deltaTc_from_meanlong(period, mean_long, ecc=0., omega_deg=90
 def kepler_compute_meanlong_from_deltaTc(period, delta_Tc, ecc, omega_deg, Omega_deg=0.0):
     """
     Compute the mean longitude at reference epoch (mean_long) from delta_Tc, i.e., the difference between the first
-    *time of inferior conjunction* (Tc) and the reference time Tref, assuming a Keplerian orbit with given period, 
+    *time of inferior conjunction* (Tc) and the Reference Time, assuming a Keplerian orbit with given period, 
     eccentricity (ecc), argument of pericenter (omega_deg), and longitude of the ascending node (Omega_deg).
     The *time of inferior conjunction* is defined as the time when the planet is closest to the line of sight
     between the observer and the star, i.e. when the true anomaly (TrAn) is equal to pi/2 - omega.  

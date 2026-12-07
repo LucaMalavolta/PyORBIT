@@ -141,7 +141,7 @@ class Batman_Transit_Eclipse_PhaseCurve(AbstractModel, AbstractTransit):
 
         self.batman_params.a = parameter_values['a_Rs']
         self.batman_params.inc = parameter_values['i']
-        self.batman_params.t0 = parameter_values['Tc'] - dataset.Tref
+        self.batman_params.t0 = parameter_values['Tc'] - dataset.reference_time
 
         self.batman_params.per = parameter_values['P']  # orbital period
         # planet radius (in units of stellar radii)

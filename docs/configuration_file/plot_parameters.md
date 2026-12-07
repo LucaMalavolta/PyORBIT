@@ -8,7 +8,7 @@ Set plotting options in `plot_parameters`. If this section is absent or empty, P
 
 ```{code} yaml
 parameters:
-  Tref: 2456000.00
+  reference_time: 2456000.00
   cpu_threads: 128
   safe_reload: False
 plot_parameters:

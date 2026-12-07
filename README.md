@@ -47,7 +47,7 @@ If you want to know more about me, visit my [personal webpage](https://lucamalav
 
 **CHEOPS detrending**: this feature was already here (and used in several publications) but never properly exposed in the documentation 
 
-**GPU acceleration for the heaviest tasks**: Gaussian process regression and transit modelling can now use GPU-accelerated computation. 
+**GPU acceleration** is available for selected RV, transit, and Gaussian process models. See [GPU settings and supported models](docs/gpu_usage.md).
 
 
 :::{admonition} Keep `PyORBIT` updated!
@@ -97,7 +97,7 @@ A lot of people helped me in the development and testing of `PyORBIT`, this is a
 
 [Virginia Bettio](https://orcid.org/0009-0009-7126-0268),  
 [Luca Borsato](https://orcid.org/0000-0003-0066-9268),  
-Caterina Guerra,  
+[Caterina Guerra](https://orcid.org/0009-0005-9850-776X),  
 [Pietro Leonardi](https://orcid.org/0000-0001-6026-9202),  
 [Giacomo Mantovan](https://orcid.org/0000-0002-6871-6131),  
 [Domenico Nardiello](https://orcid.org/0000-0003-1149-3659),  

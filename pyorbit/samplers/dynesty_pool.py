@@ -6,15 +6,13 @@ live points across K worker *processes*. ``dynesty.pool`` uses
 ``mp.get_context('spawn')``, so each worker is a fresh interpreter that builds
 its own CUDA context -- no fork-after-CUDA.
 
-Both ``loglike`` and ``prior_transform`` are pickled into the workers (via
-``initargs``), so they must be top-level functions, not closures over the
-master's container. Each worker rebuilds an equivalent ``ModelContainerDynesty``
-from the plain (picklable) ``config_in`` dict the first time it is called and
-caches the result per process. The master reuses the already-built container
-for the (in-master) prior transform so it does not open a second JAX context
-and contend for VRAM.
+The module-level likelihood and prior transform functions can be pickled.
+On its first call, each worker initializes the GPU backend from the YAML
+parameters, then rebuilds and caches its ``ModelContainerDynesty``.
+Calls in the main process reuse the already-built container.
 """
 from pyorbit.classes.model_container_dynesty import ModelContainerDynesty
+from pyorbit.common import gpu_backend
 from pyorbit.subroutines.input_parser import pars_input
 
 _MASTER_MC = None   # master-only: the already-built container, reused for the in-master prior transform
@@ -29,6 +27,7 @@ def set_master_mc(mc):
 
 
 def _build_mc(config_in, input_datasets):
+    gpu_backend.initialize(config_in.get('parameters', {}))
     mc = ModelContainerDynesty()
     pars_input(config_in, mc, input_datasets)
     mc.output_directory = './' + config_in['output'] + '/dynesty/'

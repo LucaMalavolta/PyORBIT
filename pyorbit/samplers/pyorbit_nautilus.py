@@ -161,7 +161,7 @@ def pyorbit_nautilus(config_in, input_datasets=None, return_output=None, run_nes
     print('number of multiprocessing threads:', num_threads)
 
     print()
-    print('Reference Time Tref: ', mc.Tref)
+    print('Reference Time: ', mc.reference_time)
     print()
     print('*************************************************************')
     print()

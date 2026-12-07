@@ -88,7 +88,7 @@ class RossiterMcLaughlin_Pyarome(AbstractModel, AbstractTransit):
             float(parameter_values['i']),
             float(parameter_values['e']),
             float(parameter_values['omega']),
-            float(parameter_values['Tc'] - dataset.Tref),
+            float(parameter_values['Tc'] - dataset.reference_time),
             float(parameter_values['a_Rs']),
             float(parameter_values['quadratic_ld_c1']),
             float(parameter_values['quadratic_ld_c2']),

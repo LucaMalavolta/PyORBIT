@@ -80,7 +80,7 @@ def pyorbit_pyde(config_in, input_datasets=None, return_output=None):
 
     print('Include priors: ', mc.include_priors)
     print()
-    print('Reference Time Tref: ', mc.Tref)
+    print('Reference Time: ', mc.reference_time)
     print()
     print('Dimensions = ', mc.ndim)
     print()

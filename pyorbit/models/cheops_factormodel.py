@@ -171,7 +171,7 @@ class CheopsFactorModel(AbstractModel):
             #    trend += parameter_values['dfdcos3phi']*(4*self.cheops_instrumental[dataset.name_ref]['cosphi']**3 - 3*self.cheops_instrumental[dataset.name_ref]['cosphi'])
 
         else:
-            t = x0_input + dataset.Tref
+            t = x0_input + dataset.reference_time
             trend = parameter_values['dfdbg']* self.cheops_interpolated[dataset.name_ref]['bg'](t)
 
             trend += parameter_values['dfdcontam']* self.cheops_interpolated[dataset.name_ref]['contam'](t)
