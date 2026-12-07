@@ -320,6 +320,8 @@ def pars_input(config_in, mc, input_datasets=None, reload_emcee=False, reload_af
     #TODO Remove safety check in PyORBIT version 13
     if not hasattr(mc ,'gaia_reference_time'):
         mc.gaia_reference_time = 2457936.87477064
+
+    mc.gaia_reference_time -= mc.bjd_offset
     for key in keywords_gaia_reference_time:
         mc.gaia_reference_time = np.asarray(conf_parameters.get(key, mc.gaia_reference_time))
 

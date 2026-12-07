@@ -35,6 +35,11 @@ Released in early 2016, `PyORBIT` holds the record of the first Python exoplanet
 
 ## Documentation update
 
+
+```{warning}
+Check the `astrometry` page for important updates regarding the use of the correct **reference time** and **orbital parameters**
+```
+
 I have extensively updated the documentation, and several examples are now available in a new dedicated repository. Check them out:
 - [`PyORBIT` 12 Documentation](https://pyorbit.readthedocs.io/)
 - [`PyORBIT` examples repository](https://github.com/LucaMalavolta/PyORBIT_examples)
