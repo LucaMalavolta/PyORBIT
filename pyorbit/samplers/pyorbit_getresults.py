@@ -900,7 +900,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
         except:
             pass
         print()
-        print(" Reference Time Tref: {}".format(mc.Tref))
+        print(" Reference Time: {}".format(mc.reference_time))
         print()
         print(" Data points:{}".format(mc.ndata))
         print(" Dimensions: {}".format(mc.ndim))
@@ -949,7 +949,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
             print("### Please update to the latest version of PyORBIT")
 
         print()
-        print(" Reference Time Tref: {}".format(mc.Tref))
+        print(" Reference Time: {}".format(mc.reference_time))
         print()
         print(" Data points:{}".format(mc.ndata))
         print(" Dimensions: {}".format(mc.ndim))
@@ -997,7 +997,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
             print("### Please update to the latest version of PyORBIT")
 
         print()
-        print(" Reference Time Tref: {}".format(mc.Tref))
+        print(" Reference Time: {}".format(mc.reference_time))
         print()
         print(" Data points:{}".format(mc.ndata))
         print(" Dimensions: {}".format(mc.ndim))
@@ -1265,7 +1265,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
         #    flat_chain, flat_lnprob)
 
         print()
-        print(" Reference Time Tref: {}".format(mc.Tref))
+        print(" Reference Time: {}".format(mc.reference_time))
         print()
         print(" Data points:{}".format(mc.ndata))
         print(" Dimensions: {}".format(mc.ndim))
@@ -1340,7 +1340,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
         #    flat_chain, flat_lnprob)
 
         print()
-        print(" Reference Time Tref: {}".format(mc.Tref))
+        print(" Reference Time: {}".format(mc.reference_time))
         print()
         print(" Data points:{}".format(mc.ndata))
         print(" Dimensions: {}".format(mc.ndim))
@@ -1471,7 +1471,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
         #    flat_chain, flat_lnprob)
 
         print()
-        print(" Reference Time Tref: {}".format(mc.Tref))
+        print(" Reference Time: {}".format(mc.reference_time))
         print()
         print(" Data points:{}".format(mc.ndata))
         print(" Dimensions: {}".format(mc.ndim))
@@ -2702,7 +2702,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
                     "start": np.amin(dataset.x),
                     "end": np.amax(dataset.x),
                     "range": np.amax(dataset.x) - np.amin(dataset.x),
-                    "x0_plot": dataset.x - mc.Tref,
+                    "x0_plot": dataset.x - mc.reference_time,
                     "x_plot": dataset.x,
                 }
                 continue
@@ -2800,7 +2800,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
                 bjd_plot[dataset_name]["step_size"],
             )
             bjd_plot[dataset_name]["x0_plot"] = (
-                bjd_plot[dataset_name]["x_plot"] - mc.Tref
+                bjd_plot[dataset_name]["x_plot"] - mc.reference_time
             )
 
             print(
@@ -2846,7 +2846,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
                 bjd_plot["combined"]["end"],
                 bjd_plot["combined"]["step_size"],
             )
-            bjd_plot["combined"]["x0_plot"] = bjd_plot["combined"]["x_plot"] - mc.Tref
+            bjd_plot["combined"]["x0_plot"] = bjd_plot["combined"]["x_plot"] - mc.reference_time
 
             print(
                 "Combined BJD array built with {0:d} data points".format(
@@ -3143,7 +3143,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
                                         dataset.x0 / planet_pams[common_ref]["P"]
                                     ) % 1
                                     phase_plot = (
-                                        (bjd_plot[dataset_name]["x_plot"] - mc.Tref)
+                                        (bjd_plot[dataset_name]["x_plot"] - mc.reference_time)
                                         / planet_pams[common_ref]["P"]
                                     ) % 1
                                     if "Tc" in planet_pams[common_ref]:
@@ -3166,7 +3166,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
                                             dataset.x0 % planet_pams[common_ref]["P"]
                                         )
                                         tc_folded_plot = (
-                                            bjd_plot[dataset_name]["x_plot"] - mc.Tref
+                                            bjd_plot[dataset_name]["x_plot"] - mc.reference_time
                                         ) % planet_pams[common_ref]["P"]
 
                         if plot_dictionary.get("veuz_compatibility", False):
@@ -3403,11 +3403,11 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
                                     "Tc_" + repr(i_sub) in parameter_values
                                     and "Tc" not in parameter_values
                                 ):
-                                    parameter_values["Tc"] = dataset.Tref
+                                    parameter_values["Tc"] = dataset.reference_timerence_time
                                     break
 
                             try:
-                                delta_T = parameter_values["Tc"] - dataset.Tref
+                                delta_T = parameter_values["Tc"] - dataset.reference_time
                             except KeyError:
                                 delta_T = (
                                     kepler_exo.kepler_compute_deltaTc_from_meanlong(
@@ -3451,7 +3451,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
                 for model in planet_pams:
                     try:
                         RV_out = kepler_exo.kepler_compute_rv_deltabjd(
-                            bjd_plot["combined"]["x_plot"] - mc.Tref,
+                            bjd_plot["combined"]["x_plot"] - mc.reference_time,
                             planet_pams[model]["K"],
                             planet_pams[model]["P"],
                             planet_pams[model]["mean_long"],
@@ -3500,7 +3500,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
                             Tc_range = (
                                 x_range * planet_pams[model]["P"]
                                 + planet_pams[model]["Tc"]
-                                - mc.Tref
+                                - mc.reference_time
                             )
                             RV_out = kepler_exo.kepler_compute_rv_deltabjd(
                                 Tc_range,

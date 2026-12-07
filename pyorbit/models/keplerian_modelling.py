@@ -82,7 +82,7 @@ def _make_fused_rv_chain(variant):
         x_aper            apodization times (dataset.x; = x when not apodized)
         P, c_par          period; Tc when use_Tc, else mean_long
         e, omega, Omega   eccentricity / argument of pericenter / node
-        Tref              reference time (use_Tc branch only)
+        reference_time    reference time (use_Tc branch only)
         K                 semi-amplitude (mass_family == 'none' only)
         mass, M_Me, Me_Ms, M_Ms          mass-family inputs
         b, i              impact parameter / inclination (incl inputs)
@@ -104,7 +104,7 @@ def _make_fused_rv_chain(variant):
         e,
         omega,
         Omega,
-        Tref,
+        reference_time,
         K,
         mass,
         M_Me,
@@ -119,7 +119,7 @@ def _make_fused_rv_chain(variant):
     ):
         if use_Tc:
             mean_long = kxj.kepler_compute_meanlong_from_deltaTc_jax(
-                P, c_par - Tref, e, omega, Omega
+                P, c_par - reference_time, e, omega, Omega
             )
         else:
             mean_long = c_par
@@ -313,7 +313,7 @@ class RVkeplerian(AbstractModel):
         if self.use_time_inferior_conjunction:
             mean_long = kx.meanlong_from_dTc(
                 parameter_values["P"],
-                parameter_values["Tc"] - dataset.Tref,
+                parameter_values["Tc"] - dataset.reference_time,
                 parameter_values["e"],
                 parameter_values["omega"],
                 Omega,
@@ -443,7 +443,7 @@ class RVkeplerian(AbstractModel):
             pv["e"],
             pv["omega"],
             pv.get("Omega", self.default_Omega),
-            dataset.Tref,
+            dataset.reference_time,
             pv.get("K", 0.0),
             pv.get("mass", 0.0),
             pv.get("M_Me", 0.0),
@@ -561,13 +561,13 @@ class RVkeplerian(AbstractModel):
             host->device transfer and a single jit argument); the columns are
             split *inside* the traced body, where slicing is free, and
             ``chain`` is vmapped over theta. The shared per-dataset inputs
-            (x, apodizing times, Tref) enter as plain unbatched arguments, so
+            (x, apodizing times, reference_time) enter as plain unbatched arguments, so
             the graph is correct for any dataset. """
 
             def _single(
                 x_a,
                 xa_a,
-                Tref,
+                reference_time,
                 P,
                 cpar,
                 e,
@@ -593,7 +593,7 @@ class RVkeplerian(AbstractModel):
                     e,
                     omega,
                     Omega,
-                    Tref,
+                    reference_time,
                     K,
                     mass,
                     MMe,
@@ -607,7 +607,7 @@ class RVkeplerian(AbstractModel):
                     apo_t,
                 )
 
-            def _batched_body(x_a, xa_a, Tref, cols):
+            def _batched_body(x_a, xa_a, reference_time, cols):
                 (
                     P,
                     cpar,
@@ -629,7 +629,7 @@ class RVkeplerian(AbstractModel):
                 return jax.vmap(_single, in_axes=(None, None, None) + (0,) * 16)(
                     x_a,
                     xa_a,
-                    Tref,
+                    reference_time,
                     P,
                     cpar,
                     e,
@@ -651,7 +651,7 @@ class RVkeplerian(AbstractModel):
             batched = jax.jit(_batched_body)
             batches[variant] = batched
 
-        return batched(x, xa, dataset.Tref, jnp.asarray(cols).T)
+        return batched(x, xa, dataset.reference_time, jnp.asarray(cols).T)
 
 
 class ApodizedRVkeplerian(RVkeplerian):
@@ -698,7 +698,7 @@ class ApodizedRVkeplerian(RVkeplerian):
         if self.use_time_inferior_conjunction:
             mean_long = kx.meanlong_from_dTc(
                 parameter_values["P"],
-                parameter_values["Tc"] - dataset.Tref,
+                parameter_values["Tc"] - dataset.reference_time,
                 parameter_values["e"],
                 parameter_values["omega"],
                 Omega,
@@ -793,7 +793,7 @@ class TransitTimeKeplerian(AbstractModel):
             self.list_pams_common.update(["mean_long"])
             self.list_pams_common.update(["e"])
             self.list_pams_common.update(["omega"])
-            # mean longitude = argument of pericenter + mean anomaly at Tref
+            # mean longitude = argument of pericenter + mean anomaly at reference_time
 
         try:
             self.default_Omega = mc.common_models[self.planet_ref].default_Omega
@@ -811,12 +811,12 @@ class TransitTimeKeplerian(AbstractModel):
             delta_T = (
                 parameter_values["Tc"]
                 - np.floor(
-                    (parameter_values["Tc"] - dataset.Tref) / parameter_values["P"]
+                    (parameter_values["Tc"] - dataset.reference_time) / parameter_values["P"]
                 )
                 * parameter_values["P"]
             )
         else:
-            delta_T = dataset.Tref + kx.deltaTc_from_meanlong(
+            delta_T = dataset.reference_time + kx.deltaTc_from_meanlong(
                 parameter_values["P"],
                 parameter_values["mean_long"],
                 parameter_values["e"],

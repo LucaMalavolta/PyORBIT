@@ -49,7 +49,7 @@ the two constant factors would be degenerate.
 | --- | --- |
 | `poly_c0` | Multiplicative baseline at `x_zero`. |
 | `poly_c1`, `poly_c2`, ... | Slope, curvature and higher-order terms. |
-| `x_zero` | Reference time; PyORBIT fixes it automatically to `Tref` if it lies within the dataset, or otherwise to an average dataset time for a local polynomial. |
+| `x_zero` | Reference time; PyORBIT fixes it automatically to `reference_timerence_timerence_timerence_time` if it lies within the dataset, or otherwise to an average dataset time for a local polynomial. |
 | `poly_subM_cN`, `x_zero_subM` | Coefficients and reference time for subset `M` with `subset_polynomial_trend`. |
 
 Set boundaries for the coefficients in the model definition. Coefficients of

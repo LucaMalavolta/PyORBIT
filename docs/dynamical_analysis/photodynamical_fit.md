@@ -64,11 +64,11 @@ models:
 Both configurations specify `orbit: dynamical` under `common.planets`.
 They sample the scaled mass `Me_Ms`, the impact parameter `b`, and the
 planet-to-star radius ratio `R_Rs`. They use the same reference epoch,
-`parameters.Tref: 0.0`, in the time coordinates of the example datasets.
+`parameters.reference_time: 0.0`, in the time coordinates of the example datasets.
 
 ### Mean longitude at the reference epoch
 
-PyORBIT samples `mean_long` at `Tref` with the planet settings below.
+PyORBIT samples `mean_long` at `reference_time` with the planet settings below.
 [Full RV and photometry YAML using mean longitude](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/photodynamical_analysis/example02_RV_Phot_meanlong_dynamical.yaml)
 
 ```yaml

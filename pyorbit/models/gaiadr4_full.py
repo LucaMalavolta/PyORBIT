@@ -47,7 +47,10 @@ class GaiaDR4AstrometricFull(AbstractModel, AbstractAstrometry):
         pass 
 
     def initialize_model(self, mc, **kwargs):
-        self.Tref = mc.Tref
+
+        self.reference_time = mc.reference_time
+        self.gaia_reference_time = mc.gaia_reference_time
+
         """Read fixed geometry conventions from the model configuration."""
         self.scan_angle_column = kwargs.get(
             "scan_angle_column", self.scan_angle_column
@@ -165,7 +168,7 @@ class GaiaDR4AstrometricFull(AbstractModel, AbstractAstrometry):
         if x0_input is not None:
             return np.zeros_like(x0_input, dtype=float)
 
-        delta_year = dataset.x0 * constants.day2year
+        delta_year = (dataset.x - self.gaia_reference_time) * constants.day2year
 
         east = (
             parameter_values["offset_ra"]

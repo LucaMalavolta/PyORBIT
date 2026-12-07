@@ -48,7 +48,7 @@ class PyTransit_Dynamical(AbstractModel, AbstractTransit, AbstractDynamical):
 
         self._prepare_limb_darkening_coefficients(mc, **kwargs)
 
-        self.Tref = mc.Tref
+        self.reference_time = mc.reference_time
 
     def initialize_model_dataset(self, mc, dataset, **kwargs):
         self._prepare_dataset_options(mc, dataset, **kwargs)
@@ -80,7 +80,7 @@ class PyTransit_Dynamical(AbstractModel, AbstractTransit, AbstractDynamical):
         if x0_input is None:
             t = np.asarray(dataset.x) # for convenience
         else:
-            t = np.asarray(x0_input + self.Tref) # add the reference time to the input time
+            t = np.asarray(x0_input + self.reference_time) # add the reference time to the input time
 
         f0 = np.zeros_like(t) # create a model at 0.0 for all time points
 

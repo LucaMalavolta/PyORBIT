@@ -48,6 +48,12 @@ def pyde_load_from_cpickle(pyde_dir_output, prefix=''):
     theta_dict = pickle.load(
         open(pyde_dir_output + add_prefix + "theta_dictionary.p", "rb"))
 
+    #TODO remove safety check in PyORBIT version 13
+    if not hasattr(mc ,'Tref') and hasattr(mc ,'reference_time'):
+        mc.reference_time = mc.reference_time
+    else:
+        mc.reference_time = mc.reference_time
+
     return mc, population, starting_point, theta_dict
 
 
@@ -111,6 +117,12 @@ def affine_load_from_cpickle(dir_output, prefix=''):
     except FileNotFoundError:
         sampler_lnprior = None 
 
+    #TODO remove safety check in PyORBIT version 13
+    if not hasattr(mc ,'Tref') and hasattr(mc ,'reference_time'):
+        mc.reference_time = mc.reference_time
+    else:
+        mc.reference_time = mc.reference_time
+
     return mc, starting_point, population, prob, \
         sampler_chain, sampler_lnprobability, sampler_acceptance_fraction, theta_dict, sampler_lnprior
 
@@ -163,6 +175,12 @@ def nested_sampling_save_to_cpickle(mc, prefix=None):
 def nested_sampling_load_from_cpickle(output_directory, prefix=''):
     add_prefix = (prefix + '_' if prefix else '')
     mc = pickle.load(open(output_directory + add_prefix + "model_container.p", "rb"))
+
+    if not hasattr(mc ,'Tref') and hasattr(mc ,'reference_time'):
+        mc.reference_time = mc.reference_time
+    else:
+        mc.reference_time = mc.reference_time
+
     return mc
 
 def nautilus_results_save_to_cpickle(output_directory, results, prefix=None):

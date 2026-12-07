@@ -118,7 +118,7 @@ def kepler_compute_rv(bjd, Tperi, period, rv_semiamplitude, ecc, omega_deg):
 
 def kepler_compute_rv_deltabjd(bjd_tref, rv_semiamplitude, period, mean_long, ecc, omega_deg, Omega_deg=0.0):
     """
-    Compute the radial velocity at a given time difference from a reference epoch (bjd_tref=BJD-Tref)
+    Compute the radial velocity at a given time difference from a reference epoch (bjd_tref=BJD-reference_time)
     from the mean longitude at reference epoch (mean_long) assuming a Keplerian orbit with given period, 
     eccentricity (ecc), argument of pericenter (omega_deg), and longitude of the ascending node (Omega_deg).
     :param bjd_tref: Time difference from reference epoch (in days)
@@ -155,7 +155,7 @@ def kepler_compute_rv_deltabjd(bjd_tref, rv_semiamplitude, period, mean_long, ec
 
 def kepler_compute_deltaTc_from_meanlong(period, mean_long, ecc=0., omega_deg=90., Omega_deg=0.0):
     """
-    Compute the difference between the first *time of inferior conjunction* (Tc) and the reference time Tref
+    Compute the difference between the first *time of inferior conjunction* (Tc) and the Reference Time
     from the mean longitude at reference epoch (mean_long) assuming a Keplerian orbit with given period, 
     eccentricity (ecc), argument of pericenter (omega_deg), and longitude of the ascending node (Omega_deg).
     The *time of inferior conjunction* is defined as the time when the planet is closest to the line of sight
@@ -180,7 +180,7 @@ def kepler_compute_deltaTc_from_meanlong(period, mean_long, ecc=0., omega_deg=90
 def kepler_compute_meanlong_from_deltaTc(period, delta_Tc, ecc, omega_deg, Omega_deg=0.0):
     """
     Compute the mean longitude at reference epoch (mean_long) from delta_Tc, i.e., the difference between the first
-    *time of inferior conjunction* (Tc) and the reference time Tref, assuming a Keplerian orbit with given period, 
+    *time of inferior conjunction* (Tc) and the Reference Time, assuming a Keplerian orbit with given period, 
     eccentricity (ecc), argument of pericenter (omega_deg), and longitude of the ascending node (Omega_deg).
     The *time of inferior conjunction* is defined as the time when the planet is closest to the line of sight
     between the observer and the star, i.e. when the true anomaly (TrAn) is equal to pi/2 - omega.  

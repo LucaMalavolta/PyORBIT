@@ -196,7 +196,7 @@ class Batman_Transit_TTV_TClist(AbstractModel, AbstractTransit):
 
             i_sub = self.Tc_number[dataset.name_ref][i_tc]
             par_subset = n_tc
-            self.batman_params.t0 = parameter_values[par_subset] - dataset.Tref
+            self.batman_params.t0 = parameter_values[par_subset] - dataset.reference_time
 
             if x0_input is None:
                 sel_data = (self.subset_flag[dataset.name_ref]==i_sub)

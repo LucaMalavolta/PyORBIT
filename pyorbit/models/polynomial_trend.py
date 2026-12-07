@@ -63,8 +63,8 @@ class PolynomialTrend(AbstractModel):
         try:
             mc.common_models[self.common_poly_ref].fix_list['x_zero'] = np.asarray([kwargs['x_zero'], 0.0000], dtype=np.double)
         except (KeyError, ValueError):
-            if np.amin(dataset.x) < mc.Tref < np.amax(dataset.x):
-                self.x_zero = mc.Tref
+            if np.amin(dataset.x) < mc.reference_time < np.amax(dataset.x):
+                self.x_zero = mc.reference_time
             elif not self.x_zero:
                 self.x_zero = np.average(dataset.x)
             mc.common_models[self.common_poly_ref].fix_list['x_zero'] = np.asarray([self.x_zero, 0.0000])
@@ -79,7 +79,7 @@ class PolynomialTrend(AbstractModel):
         if x0_input is None:
             x_in = (dataset.x-parameter_values['x_zero'])/self.time_interval
         else:
-            x_in = (x0_input+dataset.Tref-parameter_values['x_zero'])/self.time_interval
+            x_in = (x0_input+dataset.reference_time-parameter_values['x_zero'])/self.time_interval
 
         """ gpu: true -- evaluate the same polynomial (coeff[i] * x**i, i increasing)
         with Horner so it compiles on the GPU, mirroring the JAX branch in
@@ -89,11 +89,11 @@ class PolynomialTrend(AbstractModel):
         if gpu_backend.gpu_enabled():
             import jax.numpy as jnp
             # Round 2 (speed): when the times are the dataset's own x, build the
-            # normalized time base on the device from the staged x0_dev (= x - Tref)
+            # normalized time base on the device from the staged x0_dev (= x - reference_time)
             # so the big array is not re-shipped host->device every eval. The
             # explicit-times (x0_input) path and the CPU path are unchanged.
             if x0_input is None and getattr(dataset, 'x0_dev', None) is not None:
-                x = (dataset.x0_dev + dataset.Tref
+                x = (dataset.x0_dev + dataset.reference_time
                      - jnp.asarray(parameter_values['x_zero']))/self.time_interval
             else:
                 x = jnp.asarray(x_in)
@@ -177,7 +177,7 @@ class SharedPolynomialTrend(AbstractModel):
             try:
                 self.reference_dataset = kwargs.get('reference_dataset')
             except:
-                self.reference_kind = kwargs.get('reference_kind', 'RV')
+                self.reference_kind = kwargs.get('reference_kind', 'radial_velocity')
 
         for i_order in range(self.starting_order, self.order+1):
             par = 'poly_c'+repr(i_order)
@@ -203,8 +203,8 @@ class SharedPolynomialTrend(AbstractModel):
         try:
             mc.common_models[self.common_poly_ref].fix_list['x_zero'] = np.asarray([kwargs['x_zero'], 0.0000], dtype=np.double)
         except (KeyError, ValueError):
-            if np.amin(dataset.x) < mc.Tref < np.amax(dataset.x):
-                self.x_zero = mc.Tref
+            if np.amin(dataset.x) < mc.reference_time < np.amax(dataset.x):
+                self.x_zero = mc.reference_time
             elif not self.x_zero:
                 self.x_zero = np.average(dataset.x)
             mc.common_models[self.common_poly_ref].fix_list['x_zero'] = np.asarray([self.x_zero, 0.0000])
@@ -246,7 +246,7 @@ class SharedPolynomialTrend(AbstractModel):
         if x0_input is None:
             return parameter_values['poly_factor'] * polynomial.polyval((dataset.x-parameter_values['x_zero']-x_offset)/self.time_interval, coeff)
         else:
-            return parameter_values['poly_factor'] * polynomial.polyval((x0_input+dataset.Tref-parameter_values['x_zero']-x_offset)/self.time_interval, coeff)
+            return parameter_values['poly_factor'] * polynomial.polyval((x0_input+dataset.reference_time-parameter_values['x_zero']-x_offset)/self.time_interval, coeff)
 
 
 class LocalPolynomialTrend(AbstractModel):
@@ -305,8 +305,8 @@ class LocalPolynomialTrend(AbstractModel):
         try:
             self.fix_list[dataset.name_ref]['x_zero'] = np.asarray([kwargs['x_zero'], 0.0000], dtype=np.double)
         except (KeyError, ValueError):
-            if np.amin(dataset.x) < dataset.Tref < np.amax(dataset.x):
-                self.x_zero[dataset.name_ref] = dataset.Tref
+            if np.amin(dataset.x) < dataset.reference_time < np.amax(dataset.x):
+                self.x_zero[dataset.name_ref] = dataset.reference_time
             else:
                 self.x_zero[dataset.name_ref] = np.average(dataset.x)
             self.fix_list[dataset.name_ref]['x_zero'] = np.asarray([self.x_zero[dataset.name_ref], 0.0000])
@@ -323,7 +323,7 @@ class LocalPolynomialTrend(AbstractModel):
         if x0_input is None:
             return polynomial.polyval((dataset.x-parameter_values['x_zero'])/self.time_interval, coeff)
         else:
-            return polynomial.polyval((x0_input+dataset.Tref-parameter_values['x_zero'])/self.time_interval, coeff)
+            return polynomial.polyval((x0_input+dataset.reference_time-parameter_values['x_zero'])/self.time_interval, coeff)
 
     def compute_alt(self, parameter_values, dataset, x0_input=None):
 
@@ -337,7 +337,7 @@ class LocalPolynomialTrend(AbstractModel):
         if x0_input is None:
             return self._polyval(coeff, (dataset.x-parameter_values['x_zero'])/self.time_interval)
         else:
-            return self._polyval(coeff, (x0_input+dataset.Tref-parameter_values['x_zero'])/self.time_interval)
+            return self._polyval(coeff, (x0_input+dataset.reference_time-parameter_values['x_zero'])/self.time_interval)
 
     def _polyval(p, x):
         y = np.zeros(x.shape, dtype=float)
@@ -426,7 +426,7 @@ class SubsetPolynomialTrend(AbstractModel):
             xd_input = dataset.x
         else:
             y_output = x0_input * 0.
-            xd_input = x0_input+dataset.Tref
+            xd_input = x0_input+dataset.reference_time
 
         for i_sub in range(0,dataset.submodel_flag):
 

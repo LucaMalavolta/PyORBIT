@@ -755,7 +755,7 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
     # -------------------------------------------------------------------------
     # Orbits: where are the planet and the moon on the sky?
     # -------------------------------------------------------------------------
-    def sky_positions_planet_moon(self, times, parameter_values, binary_orbit, star_radius, Tref):
+    def sky_positions_planet_moon(self, times, parameter_values, binary_orbit, star_radius, reference_time):
         """
         Sky positions (x, y in stellar radii) and the 'towards the observer'
         coordinate z of the planet and of the moon at the given times [days].
@@ -763,7 +763,7 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
         """
         # Moon around the planet-moon barycentre (PyAstronomy two-body orbit).
         # r1 = planet, r2 = moon, both relative to the barycentre, in metres.
-        r1, r2 = binary_orbit.xyzPos((times - parameter_values['em_Tc'] - Tref) * 86400.0)
+        r1, r2 = binary_orbit.xyzPos((times - parameter_values['em_Tc'] - reference_time) * 86400.0)
         r1 = r1 / (constants.Rsun * 1000.0 * star_radius)        # -> stellar radii
         r2 = r2 / (constants.Rsun * 1000.0 * star_radius)
 
@@ -771,7 +771,7 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
         true_anomaly, distance = kepler_exo.kepler_compute_trueanomaly_orbitaldistance(
                 times,
                 parameter_values['a_Rs'],
-                parameter_values['Tc']-Tref,
+                parameter_values['Tc']-reference_time,
                 parameter_values['P'],
                 parameter_values['e'],
                 parameter_values['omega'],
@@ -798,7 +798,7 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
         xm, ym = rotate(xm, ym)
         return xp, yp, z_orbit, xm, ym, z_orbit
 
-    def sky_positions_planet(self, times, parameter_values, star_radius, Tref, planet=None):
+    def sky_positions_planet(self, times, parameter_values, star_radius, reference_time, planet=None):
         """
         Sky positions (x, y in stellar radii) and the 'towards the observer'
         coordinate z of the planet and of the moon at the given times [days].
@@ -813,7 +813,7 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
         true_anomaly, distance = kepler_exo.kepler_compute_trueanomaly_orbitaldistance(
                 times,
                 parameter_values[prepend+'a_Rs'],
-                parameter_values[prepend+'Tc']-Tref,
+                parameter_values[prepend+'Tc']-reference_time,
                 parameter_values[prepend+'P'],
                 parameter_values[prepend+'e'],
                 parameter_values[prepend+'omega'],
@@ -943,7 +943,7 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
             planet_grid = self.make_body_grid(self.planet_ngrid, R_p)
 
         if x0_input is None:
-            times = dataset.x - dataset.Tref
+            times = dataset.x - dataset.reference_time
             exptime = dataset.ancillary['exptime']
 
         else:
@@ -973,26 +973,26 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
                     parameter_values,
                     binary_orbit,
                     star["radius"],
-                    dataset.Tref)
+                    dataset.reference_time)
             elif self.accepts_multiple_planets:
                 xp, yp, zp = self.sky_positions_planet(
                         t_sub,
                         parameter_values,
                         star["radius"],
-                        dataset.Tref,
+                        dataset.reference_time,
                         multiple_planets[0])
                 xm, ym, zm = self.sky_positions_planet(
                         t_sub,
                         parameter_values,
                         star["radius"],
-                        dataset.Tref,
+                        dataset.reference_time,
                         multiple_planets[1])
             else:
                 xp, yp, zp = self.sky_positions_planet(
                         t_sub,
                         parameter_values,
                         star["radius"],
-                        dataset.Tref)
+                        dataset.reference_time)
                 xm, ym, zm = np.ones(n_sub), np.ones(n_sub), -1.0*np.ones(n_sub)
 
             rp, rm = np.hypot(xp, yp), np.hypot(xm, ym)
@@ -1089,7 +1089,7 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
             planet_grid = self.make_body_grid(self.planet_ngrid, R_p)
 
         if x0_input is None:
-            times = dataset.x - dataset.Tref
+            times = dataset.x - dataset.reference_time
             exptime = dataset.ancillary['exptime']
 
         else:
@@ -1125,26 +1125,26 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
                     parameter_values,
                     binary_orbit,
                     star["radius"],
-                    dataset.Tref)
+                    dataset.reference_time)
             elif self.accepts_multiple_planets:
                 xp, yp, zp = self.sky_positions_planet(
                         t_sub,
                         parameter_values,
                         star["radius"],
-                        dataset.Tref,
+                        dataset.reference_time,
                         multiple_planets[0])
                 xm, ym, zm = self.sky_positions_planet(
                         t_sub,
                         parameter_values,
                         star["radius"],
-                        dataset.Tref,
+                        dataset.reference_time,
                         multiple_planets[1])
             else:
                 xp, yp, zp = self.sky_positions_planet(
                         t_sub,
                         parameter_values,
                         star["radius"],
-                        dataset.Tref)
+                        dataset.reference_time)
                 xm, ym, zm = np.ones(n_sub), np.ones(n_sub), -1.0*np.ones(n_sub)
 
             rp, rm = np.hypot(xp, yp), np.hypot(xm, ym)

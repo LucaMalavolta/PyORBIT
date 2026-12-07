@@ -453,7 +453,7 @@ def get_planet_parameters(mc, theta, verbose=False, posterior_percentiles=None):
                 if 'e' in parameter_values:
                     derived_parameters['mean_long'] = True
                     parameter_values['mean_long'] = kepler_exo.kepler_compute_meanlong_from_deltaTc(parameter_values['P'],
-                                                                           parameter_values['Tc'] -mc.Tref,
+                                                                           parameter_values['Tc'] -mc.reference_time,
                                                                            parameter_values['e'],
                                                                            parameter_values['omega'],
                                                                            parameter_values['Omega'])
@@ -461,13 +461,13 @@ def get_planet_parameters(mc, theta, verbose=False, posterior_percentiles=None):
                     derived_parameters['Tperi'] = True
                     parameter_values['Tperi'] = kepler_exo.kepler_compute_deltaTperi_from_deltaTc(
                         parameter_values['P'],
-                        parameter_values['Tc'] - mc.Tref,
+                        parameter_values['Tc'] - mc.reference_time,
                         parameter_values['e'],
-                        parameter_values['omega']) + mc.Tref
+                        parameter_values['omega']) + mc.reference_time
 
             elif 'mean_long' in parameter_values.keys():
                 derived_parameters['Tc'] = True
-                parameter_values['Tc'] = mc.Tref + kepler_exo.kepler_compute_deltaTc_from_meanlong(parameter_values['P'],
+                parameter_values['Tc'] = mc.reference_time + kepler_exo.kepler_compute_deltaTc_from_meanlong(parameter_values['P'],
                                                                                   parameter_values['mean_long'],
                                                                                   parameter_values['e'],
                                                                                   parameter_values['omega'],
@@ -479,7 +479,7 @@ def get_planet_parameters(mc, theta, verbose=False, posterior_percentiles=None):
                         parameter_values['mean_long'],
                         parameter_values['e'],
                         parameter_values['omega'],
-                        parameter_values['Omega']) + mc.Tref
+                        parameter_values['Omega']) + mc.reference_time
 
 
 

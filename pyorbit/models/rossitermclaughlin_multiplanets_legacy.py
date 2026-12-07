@@ -230,7 +230,7 @@ class RossiterMcLaughlin_MultiPlanets_Legacy(AbstractModel, AbstractTransit):
 
 
         if x0_input is None:
-            bjd = dataset.x - dataset.Tref
+            bjd = dataset.x - dataset.reference_time
             exptime = dataset.ancillary['exptime']
 
         else:
@@ -263,7 +263,7 @@ class RossiterMcLaughlin_MultiPlanets_Legacy(AbstractModel, AbstractTransit):
             true_anomaly, orbital_distance_ratio = kepler_exo.kepler_compute_trueanomaly_orbitaldistance(
                 bjd_meshgrid,
                 self.parameter_values[prepend+'a_Rs'],
-                self.parameter_values[prepend+'Tc']-dataset.Tref,
+                self.parameter_values[prepend+'Tc']-dataset.reference_time,
                 self.parameter_values[prepend+'P'],
                 self.parameter_values[prepend+'e'],
                 self.parameter_values[prepend+'omega'],

@@ -148,7 +148,7 @@ def pyorbit_dynesty(config_in, input_datasets=None, return_output=None, run_nest
     print('number of multiprocessing threads:', num_threads)
 
     print()
-    print('Reference Time Tref: ', mc.Tref)
+    print('Reference Time: ', mc.reference_time)
     print()
     print('*************************************************************')
     print()

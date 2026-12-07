@@ -34,7 +34,7 @@ def pyorbit_optimize(config_in, input_datasets=None, return_output=None):
         os.makedirs(mc.optimize_dir_output)
 
     print()
-    print('Reference Time Tref: ', mc.Tref)
+    print('Reference Time: ', mc.reference_time)
 
 
 

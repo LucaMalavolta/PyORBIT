@@ -91,7 +91,7 @@ class LocalCorrelation(AbstractModel):
             return polynomial.polyval(
                 dataset.ancillary[self.correlated_val] - parameter_values['x_zero'], coeff) + parameter_values.get('corr_c0', self.baseline_value)
         else:
-            t = x0_input + dataset.Tref
+            t = x0_input + dataset.reference_time
 
             return polynomial.polyval(
                 self.interpolated[dataset.name_ref](t) - parameter_values['x_zero'], coeff)+ parameter_values.get('corr_c0', self.baseline_value)

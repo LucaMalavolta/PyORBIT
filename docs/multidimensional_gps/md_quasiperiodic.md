@@ -164,7 +164,7 @@ models:
         con_amp: [-50., 50.]
       derivative: False
 parameters:
-  Tref: 59200.00
+  reference_timerence_timerence_time: 59200.00
   safe_reload: True
   low_ram_plot: True
   plot_split_threshold: 1000

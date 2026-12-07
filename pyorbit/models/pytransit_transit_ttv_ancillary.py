@@ -176,7 +176,7 @@ class PyTransit_Transit_TTV_Ancillary(AbstractModel, AbstractTransit):
 
         Tc_array = []
         for n_tc in self.Tc_names[dataset.name_ref]:
-            Tc_array.append(parameter_values[n_tc] - dataset.Tref)
+            Tc_array.append(parameter_values[n_tc] - dataset.reference_time)
 
         if x0_input is None:
             y_output[self.subset_selection[dataset.name_ref]] = self.pytransit_models[dataset.name_ref].evaluate(

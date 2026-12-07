@@ -70,7 +70,9 @@ class DatasetExpanded(Dataset):
         self.default_fixed = {}
         self.recenter_pams = {}
 
-        self.Tref = None
+        #TODO remove in PyORBIT version 13
+        self.reference_time = None
+        self.reference_time = None
         self.residuals = None
         self.residuals_for_regression = None
         self.model = None
@@ -89,11 +91,11 @@ class DatasetExpanded(Dataset):
         self.compute_model_plot = False
 
     def check_internal_consistency(self):
-        if np.abs(self.x-self.Tref).min() > 1e6:
+        if np.abs(self.x-self.reference_time).min() > 1e6:
             print("UNRECOVERABLE ERROR dataset {0:s} :".format(self.name_ref))
             print('   The internal reference time is not consistent with the input time')
             print('   Average dataset epoch: {0:.4f}'.format(np.mean(self.x)))
-            print('   Reference time:        {0:.4f}'.format(self.Tref))
+            print('   Reference time:        {0:.4f}'.format(self.reference_time))
             print()
             quit()
 
@@ -154,10 +156,10 @@ class DatasetExpanded(Dataset):
 
         return data_dictionary
 
-    def define_dataset_base(self, data_dictionary, Tref, update=False,
+    def define_dataset_base(self, data_dictionary, reference_time, update=False,
                             flag_shutdown_jitter=False):
         # Add a flag to save internally the input dataset
-        self.Tref = Tref
+        self.reference_time = reference_time
 
         if flag_shutdown_jitter:
             data_dictionary['jitter'] = -1
@@ -192,7 +194,7 @@ class DatasetExpanded(Dataset):
             self._setup_systematic_dictionaries('jitter', data_dictionary['jitter'])
             self._setup_systematic_dictionaries('offset', data_dictionary['offset'])
 
-        self.x0 = self.x - self.Tref
+        self.x0 = self.x - self.reference_time
         self._setup_systematic_mask('jitter', data_dictionary['jitter'])
         self._setup_systematic_mask('offset', data_dictionary['offset'])
 

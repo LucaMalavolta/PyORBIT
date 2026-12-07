@@ -1,5 +1,14 @@
 keywords_reference_time = {'Tref', 'T_ref', 'tref', 't_ref',
-    'reference_time', 'reference_time', 'reference_epoch', 'reference_epoch'}
+    'reference_time', 'reference_epoch'}
+
+keywords_offset_reference_time = {'bjd_offset', 'time_offset', 'offset_bjd', 'offset_time',
+    'tref_offset', 'offset_tref', 'Tref_offset', 'offset_Tref', 
+    'reference_time_offset', 'offset_reference_time', 'reference_epoch_offset', 'offset_reference_epoch'}
+
+keywords_gaia_reference_time = {'Gaia_Tref', 'Gaia_tref', 'gaia_tref', 'gaia_Tref',
+    'Gaia_reference_time', 'gaia_reference_time', 'Gaia_reference_epoch', 'gaia_reference_epoch'}
+
+
 
 keywords_stellar_rotation = ['use_stellar_rotation',
                             'use_stellar_rotation_period',

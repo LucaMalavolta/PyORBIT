@@ -126,9 +126,9 @@ System-wide parameters that did not find place in any other section below are in
    :linenos:
 
    parameters:
-     Tref: 7800.0
+     reference_time: 7800.0
 
-In this example, ``Tref`` is the epoch of reference, one of the most neglected orbital elements ever. For non-transiting planets, the argument of periapsis and the mean anomaly will be referred to this value. When not explicitly stated, it will be computed internally as the average of all the observational epochs.
+In this example, ``reference_time`` is the epoch of reference, one of the most neglected orbital elements ever. For non-transiting planets, the argument of periapsis and the mean anomaly will be referred to this value. When not explicitly stated, it will be computed internally as the average of all the observational epochs.
 
 Sampler parameters
 ------------------
