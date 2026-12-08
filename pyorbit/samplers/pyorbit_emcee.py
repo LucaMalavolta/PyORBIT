@@ -79,6 +79,22 @@ def _emcee_vectorize_gate(version_str):
     )
 
 
+def _fast_tinygp_requested(config_in):
+    """PyORBIT-fast: use the batched tinygp likelihood also without a GPU.
+
+    YAML   parameters: fast_tinygp_batch: True/False   (default False)
+    env    PYORBIT_FAST_TINYGP=1   enables it
+    With gpu: true it is used without asking (see pyorbit_emcee).
+    """
+    env = str(os.environ.get("PYORBIT_FAST_TINYGP", "")).strip().lower()
+    if env in ("1", "true", "yes", "on", "y", "t"):
+        return True
+    try:
+        return bool(config_in["parameters"].get("fast_tinygp_batch", False))
+    except (KeyError, AttributeError, TypeError):
+        return False
+
+
 def _fast_vectorize_requested(config_in):
     """PyORBIT-fast: evaluate all the walkers in one call on threads (compiled
     log-probability) instead of one walker per call in a pool of processes.
@@ -517,15 +533,30 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
 
     fast_available = False
     fast_vectorize = False
-    if not gpu_backend.gpu_enabled():
-        fast_available = mc.fast_setup(verbose=True)
-        _gate_ok, _gate_msg = _emcee_vectorize_gate(getattr(emcee, "__version__", ""))
-        fast_vectorize = (
-            fast_available
-            and _fast_vectorize_requested(config_in)
-            and _gate_ok
-            and mc.emcee_parameters.get("version", "3") != "2"
-        )
+    _gate_ok, _gate_msg = _emcee_vectorize_gate(getattr(emcee, "__version__", ""))
+    fast_vectorize_ok = (
+        _fast_vectorize_requested(config_in)
+        and _gate_ok
+        and mc.emcee_parameters.get("version", "3") != "2"
+    )
+    # tinygp multidimensional quasi-periodic GP: the compiled kernel does everything but
+    # the GP term on the CPU, and the GP terms of all the walkers of a batch go to one
+    # JAX call (pyorbit.fast.tinygp_batch). Used with gpu: true, where that call runs on
+    # the GPU. On the CPU a dense GP gains nothing from the batch (and the pool of
+    # processes of PyORBIT 12 is then the faster way), so there it is used only on
+    # request: parameters: fast_tinygp_batch: True, or PYORBIT_FAST_TINYGP=1. Only for
+    # the vectorized evaluation: with one walker per call the code of PyORBIT 12 is kept.
+    fast_batched_gp = False
+    if fast_vectorize_ok and (gpu_backend.gpu_enabled() or _fast_tinygp_requested(config_in)):
+        try:
+            from pyorbit import fast as _pyorbit_fast
+
+            fast_batched_gp = bool(_pyorbit_fast.batched_gp_candidate(mc))
+        except Exception:
+            fast_batched_gp = False
+    if fast_batched_gp or not gpu_backend.gpu_enabled():
+        fast_available = mc.fast_setup(verbose=True, batched_gp=fast_batched_gp)
+        fast_vectorize = fast_available and fast_vectorize_ok
     print("PyORBIT-fast compiled likelihood available:", fast_available)
     if fast_vectorize:
         from pyorbit import fast as pyorbit_fast

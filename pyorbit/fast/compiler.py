@@ -12,6 +12,10 @@ boundaries_setup(), initialize_logchi2()) and translates everything that the gen
                                 Gaussian log-likelihood (model_logchi2)
   * S+LEAF multidimensional ESP GP (spleaf_multidimensional_esp), with the conditions on its
                                 hyper-parameters that PyORBIT 12 enforces in lnlk_compute
+  * tinygp multidimensional quasi-periodic GP (tinygp_multidimensional_quasiperiodic), on
+                                request (build_plan(..., batched_gp=True)): the kernel
+                                writes the input of the GP term of every row and one JAX
+                                call evaluates the GP terms of the batch (tinygp_batch.py)
 
 The arrays are packed into one int64 array (I) and one float64 array (F), and a single
 numba-compiled kernel evaluates (log_priors, log_likelihood).  Anything that is not
@@ -76,7 +80,7 @@ _FIELDS = [
     ('slot_op', 'i'), ('slot_i0', 'i'), ('slot_i1', 'i'), ('slot_fix', 'f'),
     ('pr_slot', 'i'), ('pr_kind', 'i'), ('pr_group', 'i'), ('pr_par', 'f'),          # pr_par: 6 per prior (p0,p1,b0,b1,c0,c1)
     ('pl_P', 'i'), ('pl_e', 'i'), ('pl_elim', 'f'), ('pl_order', 'i'), ('pl_b', 'i'), ('pl_R', 'i'),
-    ('misc', 'i'),                                                                     # [n_ordered, gp_active, nharm, n_series, n_gpjit, (unused), cond01, cond02, cond03, cond04]
+    ('misc', 'i'),                                                                     # [n_ordered, gp_active, nharm, n_series, n_gpjit, gp_external (1: GP term evaluated outside the kernel), cond01, cond02, cond03, cond04]
     ('misc_f', 'f'),                                                                   # [decay_rotation_factor]
     ('ds_start', 'i'), ('ds_n', 'i'), ('ds_lik', 'i'),
     ('x0', 'f'), ('y', 'f'), ('e2', 'f'),
@@ -232,7 +236,9 @@ def _logprior_batch_kernel(thetas, I, F, out):
 
 
 @njit(cache=True, error_model='numpy', nogil=True)
-def _logprob_kernel(theta, bounds, I, F):
+def _logprob_kernel(theta, bounds, I, F, gp_out):
+    # gp_out: used only when the GP term is evaluated outside this kernel (misc[5] == 1,
+    # see the GP section below); an empty array otherwise
     ninf = -np.inf
     ndim = bounds.shape[0]
     for i in range(ndim):
@@ -357,7 +363,49 @@ def _logprob_kernel(theta, bounds, I, F):
             for i in range(n):
                 gp_res[gp_pos[s0 + i]] = yv[s0 + i] - model[s0 + i]
 
-    if gp_active:
+    if gp_active and misc[5] == 1:
+        # GP term evaluated outside this kernel (tinygp, all the rows of a batch in one JAX
+        # call, see pyorbit.fast.tinygp_batch): only its input is written here, as
+        # gp_out = [Prot, Pdec, gamma, con_amp of each data set, rot_amp of each data set,
+        #           residuals, variances (error^2 + jitter^2)], the last two in the order of
+        # the points of the GP model. A row whose log-likelihood is -inf on return (point
+        # rejected above, or conditions on the hyper-parameters not met) has no GP term.
+        nser = misc[3]
+        a_slot = _iv(I, 36)
+        b_slot = _iv(I, 37)
+        hyp = _iv(I, 39)
+        Prot = pv[hyp[0]]
+        Pdec = pv[hyp[1]]
+        Oamp = pv[hyp[2]]
+        ok = True
+        if misc[6] and not (Pdec ** 2 > (3. / 2. / np.pi) * Oamp ** 2 * Prot ** 2):
+            ok = False
+        if misc[7] and not (Pdec > 2. * Prot):
+            ok = False
+        if misc[8] and not (Pdec > 0.5 * Prot):
+            ok = False
+        if misc[9] and not (Pdec > _fv(I, F, 15)[0] * Prot):
+            ok = False
+        if ok:
+            n_gp = gp_res.size
+            gp_out[0] = Prot
+            gp_out[1] = Pdec
+            gp_out[2] = 1. / (2. * Oamp ** 2)
+            for s in range(nser):
+                gp_out[3 + s] = pv[a_slot[s]]
+                gp_out[3 + nser + s] = pv[b_slot[s]]
+            o_res = 3 + 2 * nser
+            o_var = o_res + n_gp
+            for j in range(n_gp):
+                gp_out[o_res + j] = gp_res[j]
+            for d in range(ds_start.size):
+                if ds_lik[d] == 2:
+                    s0 = ds_start[d]
+                    for i in range(ds_n[d]):
+                        gp_out[o_var + gp_pos[s0 + i]] = e2[s0 + i] + jitter[s0 + i] ** 2.0
+        else:
+            log_likelihood += ninf
+    elif gp_active:
         nser = misc[3]
         a_slot = _iv(I, 36)
         b_slot = _iv(I, 37)
@@ -397,17 +445,17 @@ def _logprob_kernel(theta, bounds, I, F):
 
 
 @njit(cache=True, error_model='numpy', parallel=True)
-def _logprob_batch_kernel(thetas, bounds, I, F, out_lp, out_ll):
+def _logprob_batch_kernel(thetas, bounds, I, F, out_lp, out_ll, gp_out):
     for i in prange(thetas.shape[0]):
-        lp, ll = _logprob_kernel(thetas[i], bounds, I, F)
+        lp, ll = _logprob_kernel(thetas[i], bounds, I, F, gp_out[i])
         out_lp[i] = lp
         out_ll[i] = ll
 
 
 @njit(cache=True, error_model='numpy', nogil=True)
-def _logprob_serial_kernel(thetas, bounds, I, F, out_lp, out_ll):
+def _logprob_serial_kernel(thetas, bounds, I, F, out_lp, out_ll, gp_out):
     for i in range(thetas.shape[0]):
-        lp, ll = _logprob_kernel(thetas[i], bounds, I, F)
+        lp, ll = _logprob_kernel(thetas[i], bounds, I, F, gp_out[i])
         out_lp[i] = lp
         out_ll[i] = ll
 
@@ -526,7 +574,33 @@ def _is_plain(obj, method_name, base):
     return getattr(type(obj), method_name) is getattr(base, method_name)
 
 
-def build_plan(mc, verbose=True, validate=True):
+_NO_GP_OUT = np.empty(0)
+
+# GP model whose likelihood term is evaluated outside the compiled kernel, for all the rows
+# of a batch in one JAX call (pyorbit.fast.tinygp_batch): (module, class)
+_TINYGP_MODEL = ('pyorbit.models.tinygp_multidimensional_quasiperiodic_activity',
+                 'TinyGP_Multidimensional_QuasiPeriodicActivity')
+
+
+def batched_gp_model(mc):
+    """The GP model of this container when it is the tinygp model above, else None."""
+    try:
+        for dataset in mc.dataset_dict.values():
+            for model_name in dataset.models:
+                model = mc.models.get(model_name, None)
+                if model is not None and getattr(model, 'internal_likelihood', False) and \
+                        (type(model).__module__, type(model).__name__) == _TINYGP_MODEL:
+                    return model
+    except Exception:
+        pass
+    return None
+
+
+def build_plan(mc, verbose=True, validate=True, batched_gp=False):
+    """batched_gp: accept the tinygp multidimensional quasi-periodic GP. Its term of the
+    log-likelihood is then evaluated by JAX for all the rows of a batch in one call (on the
+    GPU with gpu: true); everything else stays in the compiled kernel on the CPU. Asked
+    for by the drivers that evaluate whole batches (emcee, PyDE)."""
     from pyorbit.common.abstract_common import AbstractCommon
     from pyorbit.common.dataset import Dataset
     from pyorbit.models.abstract_model import AbstractModel
@@ -535,7 +609,7 @@ def build_plan(mc, verbose=True, validate=True):
     if mc.bounds is None or mc.ndim == 0:
         raise Unsupported('model container not set up')
     import pyorbit.common.gpu_backend as gpu_backend
-    if gpu_backend.gpu_enabled():
+    if gpu_backend.gpu_enabled() and not (batched_gp and batched_gp_model(mc) is not None):
         raise Unsupported('gpu: true (the compiled likelihood runs on the CPU)')
     if getattr(mc, 'dynamical_model', None) is not None:
         raise Unsupported('dynamical model')
@@ -657,12 +731,20 @@ def build_plan(mc, verbose=True, validate=True):
                 elif gp_name != model_name:
                     raise Unsupported('more than one internal-likelihood model')
 
+    gp_kind = None
     if gp_model is not None:
         from pyorbit.models.spleaf_multidimensional_esp_activity import SPLEAF_Multidimensional_ESP
-        if type(gp_model) is not SPLEAF_Multidimensional_ESP:
+        if type(gp_model) is SPLEAF_Multidimensional_ESP:
+            gp_kind = 'spleaf'
+            if not _HAVE_SPLEAF:
+                raise Unsupported('compiled S+LEAF kernel not available')
+        elif (type(gp_model).__module__, type(gp_model).__name__) == _TINYGP_MODEL:
+            gp_kind = 'tinygp'
+            if not batched_gp:
+                raise Unsupported('tinygp GP model (its batched evaluation is for emcee and PyDE, with gpu: true '
+                                  'or parameters: fast_tinygp_batch: True)')
+        else:
             raise Unsupported('GP model {0}'.format(type(gp_model).__name__))
-        if not _HAVE_SPLEAF:
-            raise Unsupported('compiled S+LEAF kernel not available')
         if not getattr(gp_model, 'delayed_lnlk_computation', False):
             raise Unsupported('non-delayed GP')
         for flag in ('use_activity_Prot', 'use_activity_Pdec', 'use_stellar_rotation_period',
@@ -788,8 +870,82 @@ def build_plan(mc, verbose=True, validate=True):
     misc[0] = len(mc.ordered_planets)
     gp_pos = -np.ones(ntot, dtype=np.int64)
 
-    if gp_model is not None:
+    def gp_conditions(gp):
+        """Conditions on the hyper-parameters: PyORBIT 12 enforces in lnlk_compute those
+        requested in the YAML file (each attribute is the condition or the always-true one)."""
         from pyorbit.models.abstract_gaussian_processes import AbstractGaussianProcesses as AGP
+
+        def is_cond(fn, ref):
+            return getattr(fn, '__func__', fn) is getattr(ref, '__func__', ref)
+
+        for k, (attr, ref) in enumerate((('hyper_condition', AGP._hypercond_01),
+                                         ('rotdec_condition', AGP._hypercond_02),
+                                         ('halfrotdec_condition', AGP._hypercond_03),
+                                         ('rotdec_factor_condition', AGP._hypercond_04))):
+            fn = getattr(gp, attr)
+            if is_cond(fn, ref):
+                misc[6 + k] = 1
+            elif not is_cond(fn, AGP._hypercond_00):
+                raise Unsupported('unknown GP condition in ' + attr)
+        if misc[9]:
+            misc_f[0] = float(gp.decay_rotation_factor)
+
+    if gp_kind == 'tinygp':
+        # the points of the GP are the data sets one after the other, in the order in which
+        # the model received them (TinyGP_Multidimensional_QuasiPeriodicActivity._X)
+        gp = gp_model
+        if set(gp._dataset_names.keys()) != set(gp_datasets.keys()):
+            raise Unsupported('GP datasets mismatch')
+        nser = int(gp._added_datasets)
+        t = np.asarray(gp._X[0], dtype=np.float64)
+        labels = np.asarray(gp._X[1])
+        n_gp = t.size
+        if n_gp != int(gp._n_cov_matrix) or labels.size != n_gp:
+            raise Unsupported('GP points mismatch')
+        a_slot = np.zeros(nser, dtype=np.int64)
+        b_slot = np.zeros(nser, dtype=np.int64)
+        hyp = None
+        for dname, d in gp_datasets.items():
+            dataset = mc.dataset_dict[dname]
+            d_ind = int(gp._dataset_names[dname])
+            n0, n1 = (int(v) for v in gp._dataset_nindex[d_ind])
+            if n1 - n0 != dataset.n or not np.all(labels[n0:n1] == d_ind):
+                raise Unsupported('GP series mismatch')
+            if not (np.array_equal(t[n0:n1], np.asarray(dataset.x0, dtype=np.float64))
+                    and np.array_equal(np.asarray(gp._dataset_e2[n0:n1], dtype=np.float64),
+                                       np.asarray(dataset.e, dtype=np.float64) ** 2.0)):
+                raise Unsupported('GP data differ from the data set')
+            gp_pos[ds_start[d]:ds_start[d] + dataset.n] = np.arange(n0, n1)
+            gp_dataset_pams = gp.parameter_index.get(dname, {})
+            for p in ('con_amp', 'rot_amp'):
+                if p not in gp_dataset_pams:
+                    raise Unsupported('GP amplitude {0} is not a dataset parameter'.format(p))
+            for p in ('Prot', 'Pdec', 'Oamp'):
+                if p in gp_dataset_pams:
+                    raise Unsupported('GP hyper-parameter {0} defined per dataset'.format(p))
+            a_slot[d_ind] = slots.get(gp.transformation[dname]['con_amp'], gp.fixed,
+                                      gp.parameter_index[dname]['con_amp'])
+            b_slot[d_ind] = slots.get(gp.transformation[dname]['rot_amp'], gp.fixed,
+                                      gp.parameter_index[dname]['rot_amp'])
+            h = tuple(common_slot(gp.common_ref, p) for p in ('Prot', 'Pdec', 'Oamp'))
+            if any(x is None for x in h):
+                raise Unsupported('GP hyper-parameters not found')
+            if hyp is None:
+                hyp = h
+            elif hyp != h:
+                raise Unsupported('GP hyper-parameters differ between datasets')
+        pk.set('gp_t', t)
+        pk.set('gp_sid', labels)
+        pk.set('gp_err2', np.asarray(gp._dataset_e2, dtype=np.float64))
+        pk.set('gp_alpha_slot', a_slot)
+        pk.set('gp_beta_slot', b_slot)
+        pk.set('gp_hyp_slot', hyp)
+        misc[1] = 1
+        misc[3] = nser
+        misc[5] = 1          # the GP term is evaluated outside the compiled kernel
+        gp_conditions(gp)
+
+    if gp_kind == 'spleaf':
         gp = gp_model
         if set(gp._dataset_nindex.keys()) != set(gp_datasets.keys()):
             raise Unsupported('GP datasets mismatch')
@@ -860,22 +1016,7 @@ def build_plan(mc, verbose=True, validate=True):
         misc[3] = nser
         misc[4] = jit_src.size
 
-        # conditions on the hyper-parameters: PyORBIT 12 enforces in lnlk_compute those
-        # requested in the YAML file (each attribute is the condition or the always-true one)
-        def is_cond(fn, ref):
-            return getattr(fn, '__func__', fn) is getattr(ref, '__func__', ref)
-
-        for k, (attr, ref) in enumerate((('hyper_condition', AGP._hypercond_01),
-                                         ('rotdec_condition', AGP._hypercond_02),
-                                         ('halfrotdec_condition', AGP._hypercond_03),
-                                         ('rotdec_factor_condition', AGP._hypercond_04))):
-            fn = getattr(gp, attr)
-            if is_cond(fn, ref):
-                misc[6 + k] = 1
-            elif not is_cond(fn, AGP._hypercond_00):
-                raise Unsupported('unknown GP condition in ' + attr)
-        if misc[9]:
-            misc_f[0] = float(gp.decay_rotation_factor)
+        gp_conditions(gp)
 
     pk.set('gp_pos', gp_pos)
     pk.set('misc', misc)
@@ -897,6 +1038,13 @@ def build_plan(mc, verbose=True, validate=True):
 
     I, F = pk.pack()
     plan = FastPlan(I, F, mc.ndim, gp_model is not None)
+    gp_text = ', S+LEAF GP' if gp_kind == 'spleaf' else ''
+    if gp_kind == 'tinygp':
+        from pyorbit.fast.tinygp_batch import TinygpBatch
+        plan.gp_ext = TinygpBatch(gp_model, nser, n_gp)
+        plan.gp_out_size = 3 + 2 * nser + 2 * n_gp
+        plan.rtol_ll = plan.gp_ext.rtol
+        gp_text = ', tinygp GP term of a whole batch in one JAX call on the {0}'.format(plan.gp_ext.backend)
     # parameters of the fit that set the eccentricity of each Keplerian: the validation
     # places points on both sides of the circular-orbit branch of the Kepler solver
     for k in range(len(kep_ds)):
@@ -905,7 +1053,7 @@ def build_plan(mc, verbose=True, validate=True):
         if idx and idx not in plan.ecc_theta:
             plan.ecc_theta.append(idx)
     plan.description ='PyORBIT-fast: compiled likelihood enabled ({0} parameters, {1} data points{2})'.format(
-        mc.ndim, ntot, ', S+LEAF GP' if gp_model is not None else '')
+        mc.ndim, ntot, gp_text)
     if validate:
         plan.validate(mc, verbose=verbose)
     if verbose:
@@ -927,6 +1075,11 @@ class FastPlan(object):
         self.fingerprint = h.hexdigest()
         self.description = ''
         self.ecc_theta = []
+        # GP term evaluated outside the compiled kernel (tinygp): the callable that takes
+        # the rows the kernel wrote (gp_out) and returns their GP log-likelihoods
+        self.gp_ext = None
+        self.gp_out_size = 0
+        self.rtol_ll = 0.0        # tolerance of the validation on that term (set with gp_ext)
 
     def logprob(self, mc, theta):
         th = np.asarray(theta, dtype=np.float64)
@@ -934,7 +1087,10 @@ class FastPlan(object):
             return mc._log_priors_likelihood_python(theta)
         if not th.flags.c_contiguous:
             th = np.ascontiguousarray(th)
-        return _logprob_kernel(th, mc.bounds, self.I, self.F)
+        if self.gp_ext is not None:
+            lp, ll = self.logprob_batch(mc, th.reshape(1, -1), parallel=False)
+            return float(lp[0]), float(ll[0])
+        return _logprob_kernel(th, mc.bounds, self.I, self.F, _NO_GP_OUT)
 
     def logprob_batch(self, mc, thetas, parallel=True):
         thetas = np.ascontiguousarray(thetas, dtype=np.float64)
@@ -942,10 +1098,19 @@ class FastPlan(object):
         lp = np.empty(n)
         ll = np.empty(n)
         bounds = np.ascontiguousarray(mc.bounds, dtype=np.float64)
+        gp_out = np.empty((n, self.gp_out_size))      # no column unless gp_ext is set
         if parallel and n > 1:
-            _logprob_batch_kernel(thetas, bounds, self.I, self.F, lp, ll)
+            _logprob_batch_kernel(thetas, bounds, self.I, self.F, lp, ll, gp_out)
         else:
-            _logprob_serial_kernel(thetas, bounds, self.I, self.F, lp, ll)
+            _logprob_serial_kernel(thetas, bounds, self.I, self.F, lp, ll, gp_out)
+        if self.gp_ext is not None:
+            # the rows the kernel did not reject: their GP terms in one call. A term that
+            # is not a number (covariance matrix not positive definite) rejects the row
+            # (log-likelihood -inf; PyORBIT 12 returns the NaN, on which emcee stops).
+            rows = np.flatnonzero(np.isfinite(ll))
+            if rows.size:
+                ll[rows] += self.gp_ext(gp_out[rows])
+                ll[rows[np.isnan(ll[rows])]] = -np.inf
         return lp, ll
 
     def log_priors_batch(self, mc, thetas):
@@ -955,22 +1120,51 @@ class FastPlan(object):
         return out
 
     # ------------------------------------------------------------------
+    def _compare_gp_input(self, mc, th, rtol, atol):
+        """GP term evaluated outside the kernel: what the kernel writes for it at this point against
+        what the Python implementation handed to its GP model in the call just made there
+        (hyper-parameters, amplitudes, residuals, variances).  These are compared with the
+        tolerance of everything else; the GP term itself, a dense factorisation by JAX, has the
+        tolerance of the device (rtol_ll), since a GPU factorises a batch of matrices with
+        another routine than one matrix."""
+        gp = batched_gp_model(mc)
+        row = np.empty((1, self.gp_out_size))
+        lp = np.empty(1)
+        ll = np.empty(1)
+        _logprob_serial_kernel(np.ascontiguousarray(th, dtype=np.float64).reshape(1, -1),
+                               np.ascontiguousarray(mc.bounds, dtype=np.float64), self.I, self.F, lp, ll, row)
+        if gp is None or not np.isfinite(ll[0]):
+            return
+        pv = gp.internal_parameter_values
+        ref = np.concatenate([[float(pv['Prot']), float(pv['Pdec']), 1. / (2. * float(pv['Oamp']) ** 2)],
+                              np.asarray(gp.internal_coeff_prime, dtype=np.float64).ravel(),
+                              np.asarray(gp.internal_coeff_deriv, dtype=np.float64).ravel(),
+                              np.asarray(gp._dataset_res, dtype=np.float64).ravel(),
+                              np.asarray(gp._dataset_ej2, dtype=np.float64).ravel()])
+        if ref.shape != row[0].shape or not np.allclose(row[0], ref, rtol=rtol, atol=atol):
+            raise Unsupported('validation mismatch in the input of the GP term')
+
     def _compare(self, mc, th, rtol, atol, check_priors=True):
         """Python implementation against the compiled kernel at one point: log-prior and
         log-likelihood of the log-probability call, and the prior kernel against
         mc.log_priors.  Returns True when the log-likelihood of the Python implementation
         is finite there."""
         ref_lp, ref_ll = mc._log_priors_likelihood_python(th.copy())
+        if self.gp_ext is not None:
+            self._compare_gp_input(mc, th, rtol, atol)
         new_lp, new_ll = self.logprob(mc, th)
-        for a, b, what in ((ref_lp, new_lp, 'log_prior'), (ref_ll, new_ll, 'log_likelihood')):
+        for a, b, what, tol in ((ref_lp, new_lp, 'log_prior', rtol),
+                                (ref_ll, new_ll, 'log_likelihood', max(rtol, self.rtol_ll))):
             a = float(a)
             b = float(b)
             if np.isfinite(a) or np.isfinite(b):
-                if not (np.isfinite(a) and np.isfinite(b)) or abs(a - b) > atol + rtol * abs(a):
+                if not (np.isfinite(a) and np.isfinite(b)) or abs(a - b) > atol + tol * abs(a):
                     raise Unsupported('validation mismatch in {0}: python {1!r} vs compiled {2!r}'.format(what, a, b))
                 if a != b:
                     self._max_rel = max(self._max_rel, abs(a - b) / max(abs(a), 1e-300))
-            elif not (a == b or (np.isnan(a) and np.isnan(b))):
+            elif not (a == b or (np.isnan(a) and np.isnan(b))
+                      or (self.gp_ext is not None and what == 'log_likelihood' and np.isnan(a) and b == -np.inf)):
+                # (a GP term that is not a number rejects the point here, see logprob_batch)
                 raise Unsupported('validation mismatch (non-finite) in {0}: {1!r} vs {2!r}'.format(what, a, b))
         if not check_priors:
             return bool(np.isfinite(float(ref_ll)))

@@ -15,8 +15,8 @@ False and every function transparently falls back to the original pure-Python im
 import os
 import numpy as np
 
-__all__ = ['enabled', 'env_flag', 'import_kepler', 'setup', 'logprob', 'logprob_batch', 'log_priors_batch',
-           'set_num_threads']
+__all__ = ['enabled', 'env_flag', 'import_kepler', 'setup', 'batched_gp_candidate', 'logprob', 'logprob_batch',
+           'log_priors_batch', 'set_num_threads']
 
 
 _FALSE = ('0', 'false', 'no', 'off', 'n', 'f')
@@ -143,7 +143,7 @@ def attach_known_plan(mc, fingerprint):
     return False
 
 
-def setup(mc, verbose=True, validate=True):
+def setup(mc, verbose=True, validate=True, batched_gp=False):
     """Build (once) the compiled plan for this model container. Returns True if available."""
     if not enabled():
         mc._fast_plan = None
@@ -160,7 +160,7 @@ def setup(mc, verbose=True, validate=True):
             print('PyORBIT-fast: compiled likelihood NOT available ({0})'.format(exc))
         return False
     try:
-        plan = build_plan(mc, verbose=False, validate=False)
+        plan = build_plan(mc, verbose=False, validate=False, batched_gp=batched_gp)
         known = _PLANS.get(plan.fingerprint, None)
         if known is not None:
             plan = known
@@ -177,6 +177,17 @@ def setup(mc, verbose=True, validate=True):
         plan = None
     mc._fast_plan = plan
     return plan is not None
+
+
+def batched_gp_candidate(mc):
+    """True when the GP model of this container is the tinygp one whose likelihood term
+    can be evaluated for a whole batch in one JAX call (setup(..., batched_gp=True))."""
+    if not enabled():
+        return False
+    try:
+        return _import_compiler().batched_gp_model(mc) is not None
+    except Exception:
+        return False
 
 
 def _plan(mc):

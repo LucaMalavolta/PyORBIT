@@ -356,7 +356,7 @@ class ModelContainer(object):
             except Exception:
                 pass
 
-    def fast_setup(self, verbose=True, validate=True):
+    def fast_setup(self, verbose=True, validate=True, batched_gp=False):
         """Build and validate the compiled log-probability; True when it is used."""
         try:
             from pyorbit import fast
@@ -366,7 +366,7 @@ class ModelContainer(object):
             self._fast_plan = None
             self._fast_tried = True
             return False
-        return fast.setup(self, verbose=verbose, validate=validate)
+        return fast.setup(self, verbose=verbose, validate=validate, batched_gp=batched_gp)
 
     def fast_available(self):
         return getattr(self, "_fast_plan", None) is not None
