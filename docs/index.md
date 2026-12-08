@@ -4,7 +4,7 @@
 
 <figure id="pyorbit-logo">
 
-![](_static/PyORBIT_logo_transp.png)
+![](_static/PyORBIT_logo_transp.png){.dark-light}
 
 <figcaption>
 
