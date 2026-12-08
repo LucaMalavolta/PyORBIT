@@ -79,6 +79,34 @@ def _emcee_vectorize_gate(version_str):
     )
 
 
+def _jax_in_use(mc=None):
+    """True when JAX computes in this process (gpu: true, tinygp models): it has then started its threads.
+
+    Importing PyORBIT imports JAX, which starts nothing; what counts is whether JAX has set up a back-end, which it
+    does at its first computation. If this JAX cannot be asked, the answer is taken from the models of the fit.
+    """
+    if gpu_backend.gpu_enabled():
+        return True
+    bridge = sys.modules.get("jax._src.xla_bridge")
+    if bridge is None:
+        return False
+    try:
+        return bool(bridge.backends_are_initialized())
+    except Exception:
+        models = getattr(mc, "models", None) or {}
+        return any("tinygp" in type(model).__module__ for model in models.values())
+
+
+def _acf_workers(num_threads, mc=None):
+    """Processes for the autocorrelation report of a save (the numbers do not depend on the count).
+
+    Workers are forked only from a process in which JAX does not compute: JAX is multithreaded and a fork from
+    such a process can deadlock (JAX warns about it). Asked at every report, because a model starts JAX when it
+    is first evaluated.
+    """
+    return 1 if _jax_in_use(mc) else num_threads
+
+
 def _fast_tinygp_requested(config_in):
     """PyORBIT-fast: use the batched tinygp likelihood also without a GPU.
 
@@ -264,10 +292,6 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
 
     safe_reload = config_in["parameters"].get("safe_reload", False)
 
-    # processes for the autocorrelation report printed at every save (same numbers on any count); none are forked
-    # from a process that holds a GPU context
-    acf_workers = 1 if gpu_backend.gpu_enabled() else num_threads
-
     print("parameters/safe_reload flag (must be True for tinygp): ", safe_reload)
     print()
 
@@ -304,7 +328,7 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
         results_analysis.print_bayesian_info(mc)
 
         results_analysis.print_integrated_ACF(
-            sampler_chain, theta_dict, mc.emcee_parameters["thin"], workers=acf_workers
+            sampler_chain, theta_dict, mc.emcee_parameters["thin"], workers=_acf_workers(num_threads, mc)
         )
 
         """ In case the current startin point comes from a previous analysis """
@@ -916,7 +940,7 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
             )
 
             results_analysis.print_integrated_ACF(
-                sampler.chain, theta_dict, mc.emcee_parameters["thin"], workers=acf_workers
+                sampler.chain, theta_dict, mc.emcee_parameters["thin"], workers=_acf_workers(num_threads, mc)
             )
 
             results_analysis.results_summary(mc, flatchain)
@@ -981,7 +1005,7 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
         )
 
         results_analysis.print_integrated_ACF(
-            sampler.chain, theta_dict, mc.emcee_parameters["thin"], workers=acf_workers
+            sampler.chain, theta_dict, mc.emcee_parameters["thin"], workers=_acf_workers(num_threads, mc)
         )
 
         results_analysis.results_summary(mc, flatchain)
