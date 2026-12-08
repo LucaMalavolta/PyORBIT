@@ -12,7 +12,7 @@ epoch.
 Below, you can find important updates regarding the use of the correct **reference time** and **orbital parameters**
 ```
 
-The reference epoch for Gaia DR4 astrometric parameters is J2017.5 (see [ESA official webpage](https://www.cosmos.esa.int/web/gaia/dr4)), corresponding to ${\rm JD} 2 457 936.875 {\rm (TCB)}$ or ${\rm BJD} 2 457 936.87477064 {\rm (TDB)}$. Prior to **version 12.0.2**, `PyORBIT` used the same reference time for planetary orbital parameters and Gaia DR4 astrometry, as provided in `parameters: Tref`. 
+The reference epoch for Gaia DR4 astrometric parameters is J2017.5 (see [ESA official webpage](https://www.cosmos.esa.int/web/gaia/dr4)), corresponding to ${\rm JD} = 2 457 936.875 {\rm (TCB)}$ or ${\rm BJD} = 2 457 936.87477064 {\rm (TDB)}$. Prior to **version 12.0.2**, `PyORBIT` used the same reference time for planetary orbital parameters and Gaia DR4 astrometry, as provided in `parameters: Tref`. 
 If you used `PyORBIT < 12.0.2`, you have to redo the analysis by setting
 
 ```yaml

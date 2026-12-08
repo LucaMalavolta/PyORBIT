@@ -37,7 +37,7 @@ Released in early 2016, `PyORBIT` holds the record of the first Python exoplanet
 
 
 ```{warning}
-Check the `astrometry` page for important updates regarding the use of the correct **reference time** and **orbital parameters**
+Check the [Gaia DR4 astrometry](gaia_dr4_astrometry) page for important updates regarding the use of the correct **reference time** and **orbital parameters**
 ```
 
 I have extensively updated the documentation, and several examples are now available in a new dedicated repository. Check them out:

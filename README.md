@@ -27,6 +27,9 @@ Alternatively, for easy automation, `PyORBIT` can be called as a Python function
 
 ## Documentation update
 
+> [!WARNING]
+> See the [Gaia DR4 astrometry](https://pyorbit.readthedocs.io/astrometry/gaia_dr4/) page for important updates on which **reference time** and **orbital parameters** to use.
+
 I have extensively updated the documentation, and several examples are now available in a new dedicated repository. Check them out:
 - [`PyORBIT` 12 Documentation](https://pyorbit.readthedocs.io/)
 - [`PyORBIT` examples repository](https://github.com/LucaMalavolta/PyORBIT_examples)
@@ -50,11 +53,10 @@ If you want to know more about me, visit my [personal webpage](https://lucamalav
 **GPU acceleration** is available for selected RV, transit, and Gaussian process models. See [GPU settings and supported models](docs/gpu_usage.md).
 
 
-:::{admonition} Keep `PyORBIT` updated!
-:class: tip
-
-`PyORBIT` 12 now runs on **Python 3.14** with support for **Numpy 2**.
-:::
+> [!TIP]
+> **Keep `PyORBIT` updated!**
+>
+> `PyORBIT` 12 now runs on **Python 3.14** with support for **Numpy 2**.
 
 
 ## Why should I try `PyORBIT`?
@@ -86,10 +88,9 @@ If you want to know more about me, visit my [personal webpage](https://lucamalav
 **Improved speed**: after several failed attempts, I finally managed to apply the advice from the [emcee parallelisation page](https://emcee.readthedocs.io/en/stable/tutorials/parallel/) to the rather complex structure of PyORBIT. The speed-up is noticeable for large datasets (e.g., photometry).
 
 
-**
-Version 12 is not compatible with the results obtained with previous versions.
-You can create a dedicated environment and install older versions through `pip`.
-**
+> [!WARNING]
+> Version 12 is not compatible with the results obtained with previous versions.
+> You can create a dedicated environment and install older versions through `pip`.
 
 ## Collaborators
 
