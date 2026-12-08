@@ -1,6 +1,6 @@
 #!/bin/bash
 # Tests of the dynesty driver of this tree (run on a compute node with 4 cores, about 15 minutes):
-#     tests_fast/dynesty_tests.sh [spleaf|tinygp|workers|all]
+#     tests_fast/dynesty_tests.sh [spleaf|tinygp|workers|options|all]
 #   1  a double run (pfrac -1) from start to end: both result files, no checkpoint left
 #   2  stopped in the first run, started again: restored, keeps writing checkpoints, keeps its call limit
 #   3  stopped in the second run, started again: first run not repeated, second continued
@@ -8,6 +8,7 @@
 #   5  tinygp model: the double run completes in one invocation, one thread per worker
 #   6  queue_mult 4 and pin_workers on four cores: messages, workers on one core each, wall time and CPU efficiency
 #   7  a run started with the default queue is continued with queue_mult 4; pin_workers on a node without cores of its own
+#   8  slices / walks given in solver/nested_sampling reach dynesty (PyORBIT 12 passes nlive, bound and sample only)
 # Each test prints one line starting with PASS or FAIL; the last line is "DYNESTY TESTS: n failed".
 . "$(dirname "$(readlink -f "$0")")/env.sh"
 WHAT=${1:-all}
@@ -179,5 +180,29 @@ if [ $WHAT = workers ] || [ $WHAT = all ]; then
     grep -aq "not confined to cores of its own" run_b.log || ok=1
     grep -aq "Restoring the sampler with the original queue_size" run_b.log && ok=1
     verdict $ok "7 run continued with another queue, pin_workers without cores of its own (exit $rc; calls: $(ncall run_b.log); $(grep -a 'The checkpoint had' run_b.log | head -1))"
+fi
+if [ $WHAT = options ] || [ $WHAT = all ]; then
+    # ---- 8: sampler options of dynesty that PyORBIT 12 does not pass on.  What is checked is their effect: the
+    #         likelihood calls per iteration of the first run fall when fewer slices / walk steps are asked for.
+    per_iter () { tr '\r' '\n' < $1 | awk '/^niter:/ && !n {n = $2} /^ncall:/ && !c {c = $2} END {if (n > 0) printf "%.1f", c / n; else printf "0"}'; }
+    rm -rf $W/t8a $W/t8b $W/t8c; mkdir -p $W/t8a $W/t8b $W/t8c
+    cd $W/t8a; config t.yaml spleaf_multidimensional_esp 40000 5
+    start run.log; wait $pid; rca=$?
+    cd $W/t8b; config t.yaml spleaf_multidimensional_esp 40000 5
+    sed -i "s/^    maxcall: .*/&\n    slices: 4/" t.yaml
+    start run.log; wait $pid; rcb=$?
+    cd $W/t8c; config t.yaml spleaf_multidimensional_esp 40000 5
+    sed -i -e "s/^    sample: .*/    sample: 'rwalk'/" -e "s/^    maxcall: .*/&\n    walks: 5/" t.yaml
+    start run.log; wait $pid; rcc=$?
+    a=$(per_iter $W/t8a/run.log); b=$(per_iter $W/t8b/run.log); c=$(per_iter $W/t8c/run.log)
+    ok=0
+    [ $rca = 0 ] && [ $rcb = 0 ] && [ $rcc = 0 ] || ok=1
+    for d in t8a t8b t8c; do [ -f $W/$d/t/dynesty/results.p ] && [ -f $W/$d/t/dynesty/results_maxevidence.p ] || ok=1; done
+    grep -aq "dynesty sampler options passed on" $W/t8a/run.log && ok=1
+    grep -aq "dynesty sampler options passed on.*slices = 4" $W/t8b/run.log || ok=1
+    grep -aq "dynesty sampler options passed on.*walks = 5" $W/t8c/run.log || ok=1
+    grep -aq "sample =  rwalk" $W/t8c/run.log || ok=1
+    awk -v a="$a" -v b="$b" -v c="$c" 'BEGIN {exit !(a > 0 && b > 0 && c > 0 && b < 0.5 * a && c < 0.5 * a)}' || ok=1
+    verdict $ok "8 sampler options reach dynesty (exit $rca / $rcb / $rcc): calls per iteration $a with the dynesty default (rslice, 3 + ndim slices), $b with slices: 4, $c with rwalk and walks: 5; no message without options"
 fi
 echo "DYNESTY TESTS: $fails failed"

@@ -90,6 +90,26 @@ def _run_option(config_in, mc, name, default):
     return mc.nested_sampling_parameters.get(name, default)
 
 
+# Arguments of dynesty's sampler that PyORBIT 12 does not hand over: it passes nlive,
+# bound and sample only, so dynesty uses its own defaults for these (3 + ndim slices for
+# 'rslice', ndim + 20 steps for 'rwalk', bounds enlarged by 1.25, no bootstrap).
+_DYNESTY_SAMPLER_OPTIONS = ('slices', 'walks', 'facc', 'bootstrap', 'enlarge',
+                            'update_interval', 'first_update')
+
+
+def _sampler_options(config_in, mc):
+    """The keys of solver/nested_sampling among ``_DYNESTY_SAMPLER_OPTIONS``, to be
+    passed to ``dynesty.DynamicNestedSampler`` as they are. Without any of them the
+    sampler is built exactly as PyORBIT 12 builds it. They take effect when a run is
+    created: a run continued from a checkpoint keeps the options it was started with."""
+    options = {}
+    for name in _DYNESTY_SAMPLER_OPTIONS:
+        value = _run_option(config_in, mc, name, None)
+        if value is not None:
+            options[name] = value
+    return options
+
+
 def _cores_of_this_job():
     """(logical CPUs this process may use, one of them per physical core), both
     sorted; (None, None) where the affinity cannot be read (not Linux)."""
@@ -480,7 +500,8 @@ def pyorbit_dynesty(config_in, input_datasets=None, return_output=None, run_nest
                                       mc.ndim,
                                       nlive=nlive,
                                       bound=mc.nested_sampling_parameters['bound'],
-                                      sample=mc.nested_sampling_parameters['sample'])
+                                      sample=mc.nested_sampling_parameters['sample'],
+                                      **_sampler_options(config_in, mc))
 
         theta = dynesty_priors(0.5 * np.ones(mc.ndim))
         results_analysis.results_summary(
@@ -526,6 +547,12 @@ def pyorbit_dynesty(config_in, input_datasets=None, return_output=None, run_nest
         sampler_kwargs = dict(nlive=nlive,
                               bound=mc.nested_sampling_parameters['bound'],
                               sample=mc.nested_sampling_parameters['sample'])
+        extra_options = _sampler_options(config_in, mc)
+        if extra_options:
+            sampler_kwargs.update(extra_options)
+            print('dynesty sampler options passed on (new runs only; a restored run keeps its own): '
+                  + ', '.join('{0} = {1}'.format(name, value) for name, value in extra_options.items()))
+            print()
         if pool is not None:
             sampler_kwargs.update(pool=pool,
                                   queue_size=queue_size,
