@@ -87,6 +87,21 @@ def show(filepath):
 #     space is accepted, with the transformation the other nested samplers of
 #     PyORBIT use; PyORBIT 12 stops with "not implemented yet". The standard
 #     activity model (Gaussian prior on Oamp, sampled in Log_Base2) is such a case.
+# 10. Two optional speed-ups of nautilus' own work, the building of the bounds,
+#     which is most of a run once the likelihood is compiled. Both are OFF unless
+#     asked for in solver/nested_sampling/nautilus_options:
+#       fast_bounds: true        nautilus_fast_bounds.py: the ellipsoid work, the
+#                                passes over the stored points and the shell
+#                                association with less repetition, the outer bound
+#                                built while the networks train. Same numbers as
+#                                nautilus: the run is the same, bit for bit.
+#       fast_trainer: float32    nautilus_fast_mlp.py: the network training of
+#                    | float64   scikit-learn (same model, same Adam steps, same
+#                                stopping rule) as a compiled loop. The rounding
+#                                differs, so the networks, the bounds and the
+#                                sampling path differ from the default run, as
+#                                with another seed. Checkpoints stay readable by
+#                                every variant and by PyORBIT 12.
 
 _CORRUPT_PICKLE_ERRORS = (pickle.UnpicklingError, EOFError)
 
@@ -98,6 +113,7 @@ _F_LIVE_VERSIONS = ('1.0.5', '1.0.6')
 _SAMPLER_OPTIONS = ('n_update', 'n_like_new_bound', 'enlarge_per_dim', 'n_points_min', 'split_threshold',
                     'neural_network_kwargs', 'n_batch')
 _RUN_OPTIONS = ('f_live', 'n_shell', 'n_eff', 'n_like_max')
+_SPEEDUP_OPTIONS = ('fast_bounds', 'fast_trainer')
 
 
 class _SpaceDistribution(object):
@@ -715,22 +731,52 @@ def pyorbit_nautilus(config_in, input_datasets=None, return_output=None, run_nes
     nautilus_options = run_option('nautilus_options', None) or {}
     sampler_options = {}
     run_options = {}
+    speedup_options = {}
     for key, value in dict(nautilus_options).items():
         if key in _SAMPLER_OPTIONS:
             sampler_options[key] = value
         elif key in _RUN_OPTIONS:
             run_options[key] = value
+        elif key in _SPEEDUP_OPTIONS:
+            speedup_options[key] = value
         else:
             raise KeyError('nautilus_options: {0!r} is not one of {1}'.format(
-                key, ', '.join(_SAMPLER_OPTIONS + _RUN_OPTIONS)))
+                key, ', '.join(_SAMPLER_OPTIONS + _RUN_OPTIONS + _SPEEDUP_OPTIONS)))
+    fast_trainer = speedup_options.get('fast_trainer', False)
+    if fast_trainer is True:
+        fast_trainer = 'float32'
+    if fast_trainer not in (False, None, 'float32', 'float64'):
+        raise ValueError('nautilus_options: fast_trainer must be float32, float64 or false, '
+                         'not {0!r}'.format(fast_trainer))
+    fast_bounds = speedup_options.get('fast_bounds', False)
+    if fast_bounds not in (True, False, None):
+        raise ValueError('nautilus_options: fast_bounds must be true or false, not {0!r}'.format(fast_bounds))
     if nautilus_options:
-        print('nautilus_options (not the default nautilus run):', dict(nautilus_options))
+        if set(nautilus_options) <= {'fast_bounds'}:
+            print('nautilus_options:', dict(nautilus_options))
+        else:
+            print('nautilus_options (not the default nautilus run):', dict(nautilus_options))
         print()
 
     use_batch = fast_available and _batch_requested(config_in)
 
     # nautilus treats a pool of None or 1 as no pool
     serial = num_threads in (None, 1)
+
+    # The optional speed-ups (point 10 of the header) are put into the imported
+    # nautilus modules BEFORE the process pool exists: its workers are forked and
+    # inherit them (and the compiled training loop).
+    if fast_trainer:
+        from pyorbit.samplers import nautilus_fast_mlp
+        nautilus_fast_mlp.install(backend='numba', dtype=fast_trainer)
+        print('nautilus network training by nautilus_fast_mlp {0} ({1}, {2}); not the default nautilus '
+              'run'.format(nautilus_fast_mlp.__version__, nautilus_fast_mlp.CONFIG['backend'], fast_trainer))
+    if fast_bounds:
+        from pyorbit.samplers import nautilus_fast_bounds
+        nautilus_fast_bounds.install(threads=not serial, speculate=False, f32=False)
+        print('nautilus bound building and shell bookkeeping by nautilus_fast_bounds version {0} '
+              '(same numbers as nautilus {1})'.format(nautilus_fast_bounds.VERSION,
+                                                      nautilus_fast_bounds.nautilus.__version__))
 
     # nautilus derives the batch size from the size of its likelihood pool: the
     # smallest multiple of it that is at least 100. The batch evaluation has no

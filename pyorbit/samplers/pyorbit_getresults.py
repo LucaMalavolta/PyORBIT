@@ -1301,7 +1301,22 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
         print()
         print("Summary - \n=======\n" + res)
 
+        # not set for nautilus in PyORBIT 12.0.1 (the statistics further down stop with UnboundLocalError)
+        theta_dictionary = results_analysis.get_theta_dictionary(mc)
+
         flat_chain = results["points"]
+        if isinstance(flat_chain, dict):
+            # The driver asks nautilus for the equal-weight points by parameter name (return_as_dict=True), and
+            # PyORBIT 12.0.1 stops at the next line with "not enough values to unpack".  One column per sampler
+            # parameter, placed by name; the order of nautilus (the order of the sampler parameters) otherwise.
+            names = list(flat_chain.keys())
+            columns = [np.asarray(flat_chain[name], dtype=np.double) for name in names]
+            order = [theta_dictionary.get(name, -1) for name in names]
+            if sorted(order) != list(range(len(names))):
+                order = list(range(len(names)))
+            flat_chain = np.empty((len(columns[0]), len(names)), dtype=np.double)
+            for column, i_column in zip(columns, order):
+                flat_chain[:, i_column] = column
         n_samplings, n_pams = np.shape(flat_chain)
 
         """ Filling the lnprob array the hard way """
