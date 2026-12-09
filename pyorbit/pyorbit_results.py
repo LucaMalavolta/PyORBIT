@@ -96,11 +96,11 @@ def pyorbit_results():
     if args.a is not False:
         plot_dictionary['plot_acf'] = True
     if args.c is not False :
-        plot_dictionary['chains'] = True
+        plot_dictionary['plot_chains'] = True
     if args.t is not False:
-        plot_dictionary['traces'] = True
+        plot_dictionary['plot_traces'] = True
     if args.ln is not False:
-        plot_dictionary['lnprob_chain'] = True
+        plot_dictionary['plot_lnprob_chain'] = True
     if args.fc is not False:
         plot_dictionary['full_correlation'] = True
     if args.dc is not False:
@@ -124,10 +124,10 @@ def pyorbit_results():
     if args.all is not False:
         plot_dictionary['plot_models'] = True
         plot_dictionary['write_models'] = True
-        plot_dictionary['lnprob_chain'] = True
+        plot_dictionary['plot_lnprob_chain'] = True
         plot_dictionary['plot_acf'] = True
-        plot_dictionary['chains'] = True
-        plot_dictionary['traces'] = True
+        plot_dictionary['plot_chains'] = True
+        plot_dictionary['plot_traces'] = True
         plot_dictionary['full_correlation'] = True
         plot_dictionary['common_corner'] = True
         plot_dictionary['dataset_corner'] = True

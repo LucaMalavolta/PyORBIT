@@ -22,7 +22,7 @@ parameters:
 - `compute_mgic` defaults to `true` for fits with active RV observations, including RV-only fits. Use `-compute_mgic` or `-no_mgic` to override it for the current run.
 - `rv_lnlike_samplings` (aliases `rv_loglike_samplings` and `rv_like_samplings`) and `mgic_samplings` (alias `rv_mgic_samplings`) accept positive integers. PyORBIT draws the largest count specified for the enabled diagnostics, or 5000 samples if no count is set. It draws without replacement, up to the number of available samples. When both diagnostics run, they share the same sample indices and reuse the conditional log-likelihood.
 - `print_acf` enables the integrated autocorrelation calculation for emcee and defaults to `true`. Use `plot_acf` under {ref}`plot_parameters` or the `-a` flag to compute and plot it. The `-noacf` flag disables both for the current run.
-- `compute_gelman_rubin` reports the Gelman–Rubin diagnostic for emcee and defaults to `false`. Set `traces: true` under {ref}`plot_parameters` or use `-t` to compute it and save the trace plots.
+- `compute_gelman_rubin` reports the Gelman–Rubin diagnostic for emcee and defaults to `false`. Set `plot_traces: true` under {ref}`plot_parameters` or use `-t` to compute it and save the trace plots.
 - `results_cpu_threads` sets the number of processes for results calculations. It defaults to `cpu_threads` or one process. `results_mp_method` defaults to `mp_method` if set, otherwise `fork` where available and `spawn` elsewhere.
 
 If your configuration has any of these settings in `plot_parameters`, move them to `parameters`.

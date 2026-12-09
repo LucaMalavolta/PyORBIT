@@ -26,7 +26,7 @@ The default keyword (i.e., the value used by `PyORBIT` if not provided in the `y
 Use YAML booleans for the plot switches.
 
 - `plot_models` generates model plots. Use {ref}`model_step_size` to set the time spacing of the model curves.
-- `chains`, `lnprob_chain`, `plot_acf` and `traces` generate emcee chain, log-probability, autocorrelation and Gelman–Rubin plots, respectively. Enabling an autocorrelation or Gelman–Rubin plot runs the calculation it needs.
+- `plot_chains`, `plot_lnprob_chain`, `plot_acf` and `plot_traces` generate emcee chain, log-probability, autocorrelation and Gelman–Rubin plots, respectively. Enabling an autocorrelation or Gelman–Rubin plot runs the calculation it needs.
 - `full_correlation`, `common_corner` and `dataset_corner` generate corner plots for the full fit, common parameters and individual datasets, respectively.
 - `dynesty_default_plots` generates Dynesty's built-in plots.
 - `P_versus_lnprob` plots orbital period against log probability. It defaults to `true` for nested samplers and `false` for emcee. The other switches default to `false`.
@@ -34,10 +34,12 @@ Use YAML booleans for the plot switches.
 ```yaml
 plot_parameters:
   plot_models: true
-  chains: true
-  traces: false
+  plot_chains: true
+  plot_traces: false
   save_pdf: true
 ```
+
+Existing configurations can still use `chains`, `lnprob_chain` and `traces`. If both names for the same option appear in the same section, the `plot_` name takes precedence.
 
 **save_pdf**
 * accepted values: `True` | **`False`** 

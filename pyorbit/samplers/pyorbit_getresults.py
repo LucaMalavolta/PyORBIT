@@ -718,14 +718,25 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
     plt.rc("text", usetex=use_tex)
 
     parameters = config_in["parameters"]
-    plot_config_parameters = config_in.get("plot_parameters") or parameters
+    plot_config_parameters = dict(config_in.get("plot_parameters") or parameters)
+    plot_dictionary = dict(plot_dictionary)
+    #TODO to be updated in PyORBIT version 13
+    for options in (plot_config_parameters, plot_dictionary):
+        for old_key, new_key in (
+            ("chains", "plot_chains"),
+            ("lnprob_chain", "plot_lnprob_chain"),
+            ("traces", "plot_traces"),
+        ):
+            if old_key in options:
+                options.setdefault(new_key, options.pop(old_key))
+
     has_sampler_chain = sampler_name.startswith("emcee")
     plot_defaults = {
         "plot_models": False,
+        "plot_chains": False,
+        "plot_lnprob_chain": False,
         "plot_acf": False,
-        "chains": False,
-        "traces": False,
-        "lnprob_chain": False,
+        "plot_traces": False,
         "full_correlation": False,
         "dataset_corner": False,
         "common_corner": False,
@@ -2121,7 +2132,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
         mc, chain_sampleMED, warnings=False
     )
 
-    if has_sampler_chain and (plot_dictionary["lnprob_chain"] or plot_dictionary["chains"]):
+    if has_sampler_chain and (plot_dictionary["plot_lnprob_chain"] or plot_dictionary["plot_chains"]):
         print("Plot PRIOR chain ")
 
         fig = plt.figure(figsize=(12, 12))
@@ -2269,7 +2280,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
             print()
             sys.stdout.flush()
 
-    if has_sampler_chain and plot_dictionary["chains"]:
+    if has_sampler_chain and plot_dictionary["plot_chains"]:
         print("Plotting the chains... ")
 
         os.system("mkdir -p " + dir_output + "chains")
@@ -2303,7 +2314,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
         print()
         sys.stdout.flush()
 
-    plot_traces = plot_dictionary["traces"]
+    plot_traces = plot_dictionary["plot_traces"]
     if has_sampler_chain and (parameters.get("compute_gelman_rubin", False) or plot_traces):
         print("Computing the Gelman-Rubin traces...")
         print()
