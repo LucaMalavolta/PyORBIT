@@ -331,10 +331,8 @@ def get_planet_parameters(mc, theta, verbose=False, posterior_percentiles=None):
     :return:
     """
 
-    try:
-        n_samplings, n_pams = np.shape(theta)
-    except:
-        n_samplings = 1
+    has_posterior_samples = np.ndim(theta) == 2
+    n_samplings = np.shape(theta)[0] if has_posterior_samples else 1
 
     planet_parameters = {}
     derived_percentiles = {}
@@ -354,7 +352,6 @@ def get_planet_parameters(mc, theta, verbose=False, posterior_percentiles=None):
                                                     warnings=False,
                                                     stellar_ref=stellar_ref)
 
-            remove_i = False
             if verbose:
                 print('----- common model: planet ', common_name)
 
@@ -380,74 +377,80 @@ def get_planet_parameters(mc, theta, verbose=False, posterior_percentiles=None):
                 parameter_values['a_Rs'] = convert_rho_to_ars(parameter_values['P'],
                                                         stellar_parameters['density'])
 
-            if 'i' not in parameter_values.keys():
-                derived_parameters['i'] = True
+            stellar_mass = stellar_parameters.get('mass')
+            if stellar_mass is not None and 'M_Me' not in parameter_values:
+                if 'Me_Ms' in parameter_values:
+                    parameter_values['M_Me'] = parameter_values['Me_Ms'] * stellar_mass
+                    derived_parameters['M_Me'] = True
+                elif 'M_Ms' in parameter_values:
+                    parameter_values['M_Me'] = parameter_values['M_Ms'] * stellar_mass * constants.Msear
+                    derived_parameters['M_Me'] = True
+
+            if 'i' not in parameter_values:
                 if 'i' in common_model.fix_list:
-
-                    if verbose:
-                        print('Planet name {0:s}: true masses with inclination randomized to {1:3.2f} +- {2:3.2f} deg'.format(
-                                common_name,
-                              common_model.fix_list['i'][0], common_model.fix_list['i'][1]))
-                    parameter_values['i'] = np.random.normal(common_model.fix_list['i'][0],
-                                                            common_model.fix_list['i'][1],
-                                                            size=n_samplings)
-                elif 'b' in parameter_values.keys() and 'a_Rs' in parameter_values.keys():
-                    if verbose:
-                        print('Planet name {0:s}: true masses with inclination from posterior distribution'.format(common_name))
-
+                    fixed_i, sigma_i = common_model.fix_list['i']
+                    parameter_values['i'] = np.random.normal(fixed_i, sigma_i, size=n_samplings)
+                    derived_parameters['i'] = True
+                elif 'b' in parameter_values and 'a_Rs' in parameter_values:
                     parameter_values['i'] = convert_b_to_i(parameter_values['b'],
                                                           parameter_values['e'],
                                                           parameter_values['omega'],
                                                           parameter_values['a_Rs'])
-                else:
+                    derived_parameters['i'] = True
+                elif 'b' not in parameter_values and (
+                    'M_Me' in parameter_values or ('K' in parameter_values and stellar_mass is not None)
+                ):
+                    if has_posterior_samples:
+                        cos_i = np.random.uniform(size=n_samplings)
+                    else:
+                        # Use the prior median for individual solutions (MAP, sampleMED).
+                        cos_i = np.full(n_samplings, 0.5)
+                    parameter_values['i'] = np.degrees(np.arccos(cos_i))
+                    derived_parameters['i'] = True
                     if verbose:
-                        print('Planet name {0:s}: all mass values are _minimum masses_ M*sin(i)'.format(common_name))
-                    parameter_values['i'] = 90.00 * np.ones(n_samplings)
-                    remove_i = True
+                        print('Planet name {}: inclination from a uniform prior in cos(i)'.format(common_name))
 
-            if 'K' in parameter_values.keys() and 'mass' in stellar_parameters.keys():
-                M_Msun = kepler_exo.kepler_get_planet_mass(parameter_values['P'],
-                                                                  parameter_values['K'],
-                                                                  parameter_values['e'],
-                                                                  stellar_parameters['mass']) \
-                    / np.sin(np.radians(parameter_values['i']))
+            if stellar_mass is not None and 'K' in parameter_values:
+                period = parameter_values['P']
+                eccentricity = parameter_values['e']
+                semi_amplitude = parameter_values['K']
+                min_mass = kepler_exo.kepler_get_planet_mass(
+                    period, semi_amplitude, eccentricity, stellar_mass, approximation_limit=0., verbose=False)
 
-                parameter_values['M_Mj'] =M_Msun * constants.Msjup
-                derived_parameters['M_Mj'] = True
+                if 'i' in parameter_values:
+                    sin_i = np.abs(np.sin(np.radians(parameter_values['i'])))
+                    # The RV mass function depends on K / sin(i), including when
+                    # the companion mass contributes appreciably to the total mass.
+                    edge_on_amplitude = np.divide(
+                        semi_amplitude, sin_i, out=np.zeros_like(sin_i), where=sin_i != 0)
+                    true_mass = kepler_exo.kepler_get_planet_mass(
+                        period, edge_on_amplitude, eccentricity, stellar_mass, approximation_limit=0., verbose=False)
+                    parameter_values['M_Me'] = np.where(sin_i != 0, true_mass, np.inf) * constants.Msear
+                    derived_parameters['M_Me'] = True
 
-                parameter_values['M_Me']  =M_Msun * constants.Msear
-                derived_parameters['M_Me'] = True
-
-            elif 'M_Me' in parameter_values.keys() and 'mass' in stellar_parameters.keys():
+            elif stellar_mass is not None and 'M_Me' in parameter_values and 'i' in parameter_values:
+                parameter_values['K'] = kepler_exo.kepler_compute_rv_semiamplitude(
+                    stellar_mass,
+                    parameter_values['M_Me'] / constants.Msear,
+                    parameter_values['P'],
+                    parameter_values['i'],
+                    parameter_values['e'])
                 derived_parameters['K'] = True
-                derived_parameters['K'] = kepler_exo.kepler_compute_rv_semiamplitude(stellar_parameters['mass'],
-                                                              parameter_values['M_Me'] /
-                                                              constants.Msear,
-                                                              parameter_values['P'],
-                                                              parameter_values['i'],
-                                                              parameter_values['e'])
+                min_mass = kepler_exo.kepler_get_planet_mass(
+                    parameter_values['P'], parameter_values['K'], parameter_values['e'],
+                    stellar_mass, approximation_limit=0., verbose=False)
+            else:
+                min_mass = None
 
-                parameter_values['M_Mj'] = parameter_values['M_Me'] * \
-                    (constants.Msjup/constants.Msear)
+            if min_mass is not None:
+                parameter_values['M_min_Me'] = min_mass * constants.Msear
+                parameter_values['M_min_Mj'] = min_mass * constants.Msjup
+                derived_parameters['M_min_Me'] = True
+                derived_parameters['M_min_Mj'] = True
+
+            if 'M_Me' in parameter_values:
+                parameter_values['M_Mj'] = parameter_values['M_Me'] * (constants.Msjup / constants.Msear)
                 derived_parameters['M_Mj'] = True
-
-            elif 'Me_Ms' in parameter_values.keys() and 'mass' in stellar_parameters.keys():
-
-                parameter_values['M_Me']  = parameter_values['Me_Ms'] * stellar_parameters['mass']
-                derived_parameters['M_Me'] = True
-
-                derived_parameters['K'] = True
-                derived_parameters['K'] = kepler_exo.kepler_compute_rv_semiamplitude(stellar_parameters['mass'],
-                                                              parameter_values['M_Me'] /
-                                                              constants.Msear,
-                                                              parameter_values['P'],
-                                                              parameter_values['i'],
-                                                              parameter_values['e'])
-
-                parameter_values['M_Mj'] = parameter_values['M_Me'] * \
-                    (constants.Msjup/constants.Msear)
-                derived_parameters['M_Mj'] = True
-
 
             if 'Tc' in parameter_values.keys():
                 if 'e' in parameter_values:
@@ -491,9 +494,6 @@ def get_planet_parameters(mc, theta, verbose=False, posterior_percentiles=None):
                 parameter_values['R_Re'] = parameter_values['R_Rs'] * \
                     constants.Rsear * stellar_parameters['radius']
                 derived_parameters['R_Re'] = True
-
-            if remove_i:
-                del parameter_values['i']
 
             try:
                 k = parameter_values['R_Rs']
@@ -669,6 +669,7 @@ def get_model(mc, theta, bjd_dict, **kwargs):
             continue
 
         x0_plot = bjd_dict[dataset_name]['x0_plot']
+        use_model_grid = getattr(dataset, 'compute_model_plot', True)
 
         n_input = np.size(x0_plot)
         model_out[dataset_name] = {}
@@ -685,6 +686,9 @@ def get_model(mc, theta, bjd_dict, **kwargs):
         dataset.compute(parameter_values)
 
         for model_name in dataset.models:
+            if getattr(mc.models[model_name], 'parent_model', None) is not None:
+                continue
+
             parameter_values = {}
 
             for common_ref in mc.models[model_name].common_ref:
@@ -726,26 +730,41 @@ def get_model(mc, theta, bjd_dict, **kwargs):
             continue
 
         logchi2_gp_model = None
+        parent_planets = {}
 
         for model_name in dataset.models:
-
+            model = mc.models[model_name]
+            parent_name = getattr(model, 'parent_model', None)
             parameter_values = {}
-            for common_ref in mc.models[model_name].common_ref:
+            for common_ref in model.common_ref:
                 parameter_values.update(
                     mc.common_models[common_ref].convert(theta))
 
-            #TODO: remove try-except starting from PyORBIT version 12 !!
-            try:
-                for planet_name in mc.models[model_name].multiple_planets:
-                    parameter_values.update(
-                        mc.common_models[planet_name].convert_with_name(theta, planet_name))
-            except:
-                pass
+            if parent_name is not None and getattr(model, 'requires_secondary_star', False):
+                parameter_values.update(
+                    mc.common_models[model.binary_ref].convert_with_name(theta, 'bin'))
 
-            parameter_values.update(
-                mc.models[model_name].convert(theta, dataset_name))
+            for planet_name in getattr(model, 'multiple_planets', None) or ():
+                parameter_values.update(
+                    mc.common_models[planet_name].convert_with_name(theta, planet_name))
 
-            if getattr(mc.models[model_name], 'internal_likelihood', False):
+            parameter_values.update(model.convert(theta, dataset_name))
+
+            if parent_name is not None:
+                planet_ref = model.planet_ref
+                parameter_values.update(
+                    mc.common_models[planet_ref].convert_with_name(theta, planet_ref))
+                model.update_parameter_values(parameter_values, planet_ref)
+
+                parent = mc.parent_models[parent_name]
+                if parent_name not in parent_planets:
+                    parent_planets[parent_name] = []
+                    parent.parameter_values.clear()
+                parent.parameter_values.update(parameter_values)
+                parent_planets[parent_name].append(planet_ref)
+                continue
+
+            if getattr(model, 'internal_likelihood', False):
                 logchi2_gp_model = model_name
                 continue
 
@@ -784,9 +803,11 @@ def get_model(mc, theta, bjd_dict, **kwargs):
                         np.size(x0_plot), dtype=np.double)
                     model_out[dataset_name]['time_independent'] += mc.models[model_name].compute(
                         parameter_values, dataset)
-                else:
+                elif use_model_grid:
                     model_x0[dataset_name][model_name] = mc.models[model_name].compute(
                         parameter_values, dataset, x0_plot)
+                else:
+                    model_x0[dataset_name][model_name] = np.copy(model_out[dataset_name][model_name])
 
             if getattr(mc.models[model_name], 'systematic_model', False):
                 continue
@@ -817,7 +838,39 @@ def get_model(mc, theta, bjd_dict, **kwargs):
                 dataset.additive_model += model_out[dataset_name][model_name]
                 additive_model += model_x0[dataset_name][model_name]
 
-        
+        for parent_name, planet_list in parent_planets.items():
+            parent = mc.parent_models[parent_name]
+            if getattr(parent, 'external_dataset', False):
+                continue
+
+            try:
+                parent.precompute(planet_list, dataset)
+                observed_model = parent.compute(planet_list, dataset)
+                if use_model_grid:
+                    grid_model = parent.compute(planet_list, dataset, x0_plot)
+                else:
+                    # Gaia needs the scan geometry stored at each observed epoch.
+                    grid_model = np.copy(observed_model)
+            finally:
+                parent.reset_precompute()
+
+            model_out[dataset_name][parent_name] = observed_model
+            model_x0[dataset_name][parent_name] = grid_model
+
+            if dataset.normalization_model is None and (parent.unitary_model or parent.normalization_model):
+                dataset.normalization_model = np.ones(dataset.n, dtype=np.double)
+                normalization_model = np.ones(n_input, dtype=np.double)
+
+            if parent.unitary_model:
+                dataset.unitary_model += observed_model
+                unitary_model += grid_model
+            elif parent.normalization_model:
+                dataset.normalization_model *= observed_model
+                normalization_model *= grid_model
+            else:
+                dataset.additive_model += observed_model
+                additive_model += grid_model
+
         dataset.compute_model()
         dataset.compute_residuals()
 

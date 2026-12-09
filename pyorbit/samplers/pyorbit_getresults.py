@@ -2671,7 +2671,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
                 dataset, "compute_model_plot", True
             ):
                 print(
-                    "No model plot will be generated for dataset {0:s} (type: {1:s}) ".format(
+                    "Model output for dataset {0:s} (type: {1:s}) is evaluated at observed epochs.".format(
                         dataset_name, dataset.kind
                     )
                 )
@@ -2922,10 +2922,11 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
 
             for kind_name, kind in kinds.items():
                 for dataset_name in kind:
-                    if len(mc.dataset_dict[dataset_name].n_shape) > 1:
+                    dataset = mc.dataset_dict[dataset_name]
+                    if len(dataset.n_shape) > 1:
                         continue
 
-                    if mc.dataset_dict[dataset_name].compute_plot is False:
+                    if dataset.compute_plot is False:
                         continue
 
                     try:
@@ -2985,27 +2986,28 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
                         alpha=0.5,
                     )
 
-                    if getattr(dataset, "compute_model_plot", True):
+                    for prefix, label, color, zorder in (
+                        ("", "Median-corresponding model", "C1", 10),
+                        ("MAP_", "MAP-corresponding model", "C2", 9),
+                        ("sampleMED_", "sampleMED-corresponding model", "C5", 8),
+                    ):
+                        if getattr(dataset, "compute_model_plot", True):
+                            prediction = bjd_plot[prefix + "model_x"][dataset_name]["complete"]
+                            style = {}
+                        else:
+                            observed = bjd_plot[prefix + "model_out"][dataset_name]
+                            prediction = (
+                                observed["complete"] - observed["systematics"] - observed["time_independent"]
+                            )
+                            style = {"marker": "x", "linestyle": "none"}
+
                         ax_0.plot(
                             bjd_plot[dataset_name]["x_plot"],
-                            bjd_plot["model_x"][dataset_name]["complete"],
-                            label="Median-corresponding model",
-                            color="C1",
-                            zorder=10,
-                        )
-                        ax_0.plot(
-                            bjd_plot[dataset_name]["x_plot"],
-                            bjd_plot["MAP_model_x"][dataset_name]["complete"],
-                            label="MAP-corresponding model",
-                            color="C2",
-                            zorder=9,
-                        )
-                        ax_0.plot(
-                            bjd_plot[dataset_name]["x_plot"],
-                            bjd_plot["sampleMED_model_x"][dataset_name]["complete"],
-                            label="sampleMED-corresponding model",
-                            color="C5",
-                            zorder=8,
+                            prediction,
+                            label=label,
+                            color=color,
+                            zorder=zorder,
+                            **style,
                         )
 
                     ax_0.set_ylabel("Same as input data")
@@ -3121,8 +3123,17 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
                     if len(dataset.n_shape) > 1:
                         continue
 
+                    output_models = {}
                     for model_name in dataset.models:
-                        if getattr(mc.models[model_name], "systematic_model", False):
+                        model = mc.models[model_name]
+                        parent_name = getattr(model, "parent_model", None)
+                        if parent_name is None:
+                            output_models[model_name] = model
+                        elif parent_name in bjd_plot[plot_out_keyword][dataset_name]:
+                            output_models[parent_name] = mc.parent_models[parent_name]
+
+                    for model_name, model in output_models.items():
+                        if getattr(model, "systematic_model", False):
                             continue
 
                         fileout = open(
@@ -3136,7 +3147,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
                             np.size(bjd_plot[dataset_name]["x_plot"])
                         )
 
-                        for common_ref in mc.models[model_name].common_ref:
+                        for common_ref in model.common_ref:
                             if common_ref in planet_pams:
                                 if "P" in planet_pams[common_ref]:
                                     phase = (
@@ -3273,10 +3284,10 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
                             )
                         fileout.close()
 
-                        if getattr(mc.models[model_name], "systematic_model", False):
+                        if getattr(model, "systematic_model", False):
                             continue
 
-                        if getattr(mc.models[model_name], "jitter_model", False):
+                        if getattr(model, "jitter_model", False):
                             continue
 
                         fileout = open(
@@ -3336,8 +3347,8 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
                             fileout.close()
 
                         if (
-                            getattr(mc.models[model_name], "model_class", False)
-                            in oversampled_models
+                            model_name not in getattr(mc, "parent_models", {})
+                            and getattr(model, "model_class", False) in oversampled_models
                         ):
                             """
                             Additional output to deal with under-sampled lightcurves, i.e. when folding
@@ -3347,24 +3358,24 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
                             """
 
                             parameter_values = {}
-                            for common_ref in mc.models[model_name].common_ref:
+                            for common_ref in model.common_ref:
                                 parameter_values.update(
                                     mc.common_models[common_ref].convert(chain_ref)
                                 )
                             parameter_values.update(
-                                mc.models[model_name].convert(chain_ref, dataset_name)
+                                model.convert(chain_ref, dataset_name)
                             )
 
                             fileout = open(
                                 dir_models + dataset_name + '_' + model_name + '_oversampled.dat', 'w')
 
-                            if getattr(mc.models[model_name], 'model_class', False) in transit_oversampled_models:
-                                mc.models[model_name].update_parameter_values(parameter_values)
+                            if getattr(model, 'model_class', False) in transit_oversampled_models:
+                                model.update_parameter_values(parameter_values)
                                 x_range = np.linspace(
                                     -parameter_values['P']/parameter_values['a_Rs'],
                                     parameter_values['P']/parameter_values['a_Rs'], 5000, endpoint=True)
-                            #elif getattr(mc.models[model_name], 'model_class', False) in eclipse_oversampled_models:
-                            #    mc.models[model_name].update_parameter_values(parameter_values)
+                            #elif getattr(model, 'model_class', False) in eclipse_oversampled_models:
+                            #    model.update_parameter_values(parameter_values)
                             #    x_range = np.linspace(
                             #        -parameter_values["P"] / parameter_values["a_Rs"],
                             #        parameter_values["P"] / parameter_values["a_Rs"],
@@ -3372,10 +3383,10 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
                             #        endpoint=True,
                             #    )
                             elif (
-                                getattr(mc.models[model_name], "model_class", False)
+                                getattr(model, "model_class", False)
                                 in eclipse_oversampled_models
                             ):
-                                mc.models[model_name].update_parameter_values(
+                                model.update_parameter_values(
                                     parameter_values
                                 )
                                 x_range = (
@@ -3419,7 +3430,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
                                     )
                                 )
 
-                            y_plot = mc.models[model_name].compute(
+                            y_plot = model.compute(
                                 parameter_values, dataset, x_range + delta_T
                             )
 
@@ -3441,9 +3452,13 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
                     else:
                         fileout.write("# time model \n")
 
+                    full_model_key = (
+                        plot_x_keyword if getattr(dataset, "compute_model_plot", True)
+                        else plot_out_keyword
+                    )
                     for x, mod in zip(
                         bjd_plot[dataset_name]["x_plot"],
-                        bjd_plot[plot_x_keyword][dataset_name]["complete"],
+                        bjd_plot[full_model_key][dataset_name]["complete"],
                     ):
                         fileout.write("{0:f} {1:f} \n".format(x, mod))
                     fileout.close()

@@ -35,6 +35,19 @@ The MGIC uses the conditional RV likelihood and the RV Gaussian-process smoother
 
 The terminal reports the posterior median and percentile interval for MGIC, plus the score at the highest joint log-likelihood. The `mgic_rv` entry of `dictionaries/sampler_posteriors.p` stores the sample indices, the scores, the conditional RV log-likelihoods, `kp`, `ks`, and the best-fit result.
 
+## Planetary masses
+
+`M_min_Me` and `M_min_Mj` give the minimum mass, obtained from the RV mass
+function at an inclination of 90 degrees. `M_Me` and `M_Mj` give the true
+mass in Earth and Jupiter masses respectively.
+
+When neither inclination nor impact parameter is specified, PyORBIT uses
+an isotropic orientation for the mass calculation. It draws one value of
+`cos(i)` uniformly in [0, 1) for each posterior sample. Point summaries
+such as MAP use the median of this inclination prior (60 degrees). Both
+masses are included in the derived summaries and the samples written by
+`-wp`.
+
 ## Command-line options
 
 ```bash

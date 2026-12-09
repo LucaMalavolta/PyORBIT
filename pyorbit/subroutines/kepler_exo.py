@@ -326,6 +326,31 @@ def kepler_get_planet_mass(period, rv_semiamplitude, ecc, mass_star, approximati
     )
     M_approx = get_approximate_mass(period, rv_semiamplitude, ecc, mass_star)
 
+    exact_mass = (
+        M_approx.size == 1 or approximation_limit <= 0.
+        or np.average(M_approx) > approximation_limit / constants.Msear
+    )
+    if not exact_mass:
+        if verbose:
+            print('Computing planetary mass under the approximation M_planet << M_star (threshold at {0:3.1f} Me)'.format(approximation_limit))
+        return M_approx
+
+    if verbose and M_approx.size > 1:
+        print('Computing exact planetary masses')
+
+    if np.all(np.isfinite(M_approx) & (M_approx >= 0.) & (mass_star > 0.)):
+        # With x = (1 + M_planet / M_star)**(1/3) and u = M_approx / M_star,
+        # the mass function becomes x**2 * (x - u) = 1. Scale x and u
+        # together so the Newton updates stay well conditioned at large u.
+        u = M_approx / mass_star
+        scale = np.maximum(1., u)
+        scaled_u = u / scale
+        target = (1. / scale)**3
+        x = scaled_u + 1. / scale
+        for _ in range(8):
+            x -= (x**2 * (x - scaled_u) - target) / (x * (3. * x - 2. * scaled_u))
+        return (M_approx * (x * scale)**2).reshape(period.shape or (1,))
+
     if M_approx.size == 1:
         M_init = min(M_approx.item(), 2 * constants.Msear)
         return fsolve(
@@ -335,20 +360,14 @@ def kepler_get_planet_mass(period, rv_semiamplitude, ecc, mass_star, approximati
         ).reshape(period.shape or (1,))
 
     M_init = np.average(M_approx)
-    if M_init > approximation_limit/constants.Msear:
-        if verbose:
-            print('Computing exact mass of the planet (mean of approximate mass distribution larger than {0:3.1f} Me)'.format(approximation_limit))
-        for index in np.ndindex(M_approx.shape):
-            M_approx[index] = fsolve(
-                f_get_mass,
-                M_init,
-                args=(mass_star[index], period[index], ecc[index], rv_semiamplitude[index]),
-            ).item()
-    else:
-        if verbose:
-            print('Computing planetary mass under the approximation M_planet << M_star (threshold at {0:3.1f} Me)'.format(approximation_limit))
-
+    for index in np.ndindex(M_approx.shape):
+        M_approx[index] = fsolve(
+            f_get_mass,
+            M_init,
+            args=(mass_star[index], period[index], ecc[index], rv_semiamplitude[index]),
+        ).item()
     return M_approx
+
 
 def kepler_compute_trueanomaly_orbitaldistance(bjd_tref, semimajor_axis, delta_Tc, period, ecc, omega_deg, Omega_deg=0.0):
     """Compute the true anomaly and orbital distance of at the time bjd_tref (BJD-Tref) given its orbital parameters.
