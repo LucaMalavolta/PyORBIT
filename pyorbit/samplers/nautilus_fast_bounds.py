@@ -71,21 +71,39 @@ EPS = float(np.finfo(float).eps)
 
 # ---- settings (module globals; set them before install() / before the pool is forked)
 THREADS = True        # 4.: neural part in a thread while the main thread builds the outer union
-SPECULATE = True      # 4.: start the training before the split attempt of the first union
+SPECULATE = True      # 4.: start the training before the split attempt of the first union (True, False, 'auto')
+SPEC_RATIO = 0.05     # 4.: 'auto' speculates while the last split attempt took >= SPEC_RATIO x the last training
 USE_F32 = False       # 1.: float32 first pass of the networks (decisions stay exact through the margin TAU32)
 TAU32 = 5e-3          # a float32 score is trusted only if it is further than this from the threshold
 N_BOX = 2048          # from this many points on, the bounding-box prefilter is used
 N_CAND_TOL = 100.0    # 3.: safety factor on the observed error of the closed form
 CHECK = os.environ.get('NONNN_CHECK', '0') == '1'      # paranoid mode: also run upstream and compare (slow)
+FORCE_WASTE = os.environ.get('NONNN_FORCE_WASTE', '0') == '1'   # test only: every speculation is thrown away
 TIMES_FILE = os.environ.get('NONNN_TIMES_FILE', '')    # if set: one JSON line of stage times per bound
 
 STATS = {}
 LAST_TIMES = {}
-_LAST = {'n_neural': 1}
+_LAST = {'n_neural': 1, 'split_s': None, 'train_s': None}
 
 
 def _count(key, n=1):
     STATS[key] = STATS.get(key, 0) + n
+
+
+def _speculate():
+    """Whether to start the training before the split attempt of the first union (only asked when the last bound
+    had one neural ellipsoid). The training does not draw from the random generator, so a kept speculation gives
+    the same numbers; a wasted one (the first union does split) costs one training thrown away. 'auto' (2026-12-09):
+    speculate while the split attempt of the last bound took at least SPEC_RATIO times its training, i.e. while
+    the gain (one split attempt per bound, off the critical path) outweighs the expected loss (one training each
+    time the first union really splits: at most 3 of 198 bounds in the audits of NOTES.md). Early in a fit the
+    trainings take seconds and the split attempts a few seconds; late in long fits the trainings take minutes.
+    Without a measurement (the first bound built in this process, e.g. right after a restart) 'auto' does not
+    speculate: that costs one split attempt, and the next bound is decided from measured times."""
+    if SPECULATE == 'auto':
+        split_s, train_s = _LAST.get('split_s'), _LAST.get('train_s')
+        return split_s is not None and train_s is not None and split_s >= SPEC_RATIO * train_s
+    return bool(SPECULATE)
 
 
 def reset_stats():
@@ -929,11 +947,12 @@ def _build(cls, n_dim, points_live, select, log_l_min, log_v_target, enlarge_per
     threaded = bool(THREADS and pool is not None and n_networks > 0)
     thread = None
     speculated = False
-    if threaded and SPECULATE and _LAST['n_neural'] == 1:
+    if threaded and _LAST['n_neural'] == 1 and _speculate():
         first = multi_ellipsoid.bounds[0]
         thread = threading.Thread(target=neural, args=([first], ))
         thread.start()
         speculated = True
+        _count('speculation_started')
 
     t_0 = time.perf_counter()
     if threaded:
@@ -945,11 +964,13 @@ def _build(cls, n_dim, points_live, select, log_l_min, log_v_target, enlarge_per
             pass
     times['union1_split'] = time.perf_counter() - t_0
 
-    if speculated and not (len(multi_ellipsoid.bounds) == 1 and multi_ellipsoid.bounds[0] is first):
-        # the first union was split after all: the training that was started is not the one upstream does
+    if speculated and (FORCE_WASTE or not (len(multi_ellipsoid.bounds) == 1 and multi_ellipsoid.bounds[0] is first)):
+        # the first union was split after all: the training that was started is not the one upstream does.
+        # Its result is dropped whatever it holds, an exception included (upstream never runs that training; a
+        # real failure comes back in the training on the split union).
         thread.join()
         if 'error' in holder:
-            raise holder['error']
+            _count('speculation_error_dropped')
         holder.clear()
         thread = None
         _count('speculation_wasted')
@@ -987,6 +1008,8 @@ def _build(cls, n_dim, points_live, select, log_l_min, log_v_target, enlarge_per
     bound.n_reject = 0
 
     _LAST['n_neural'] = len(bound.neural_bounds)
+    _LAST['split_s'] = times['union1_split']
+    _LAST['train_s'] = holder.get('seconds')
     times['compute'] = time.perf_counter() - t_start
     times.update(threaded=threaded, speculated=speculated, n_neural=len(bound.neural_bounds),
                  n_outer=len(outer.bounds), n_live=int(len(points_live)))
@@ -1293,7 +1316,9 @@ def install(threads=True, speculate=True, f32=False, sampler=True, only=None):
                            'installed: not used'.format(' / '.join(SUPPORTED_NAUTILUS), nautilus.__version__))
     if _INSTALLED:
         uninstall()
-    THREADS, SPECULATE, USE_F32 = bool(threads), bool(speculate), bool(f32)
+    THREADS, USE_F32 = bool(threads), bool(f32)
+    SPECULATE = 'auto' if speculate == 'auto' else bool(speculate)
+    _LAST.update(n_neural=1, split_s=None, train_s=None)
     patches = dict(PATCHES)
     if sampler:
         patches.update(SAMPLER_PATCHES)
@@ -1320,7 +1345,7 @@ def uninstall():
 def _settings(threads, speculate, f32):
     global THREADS, SPECULATE, USE_F32
     THREADS, SPECULATE, USE_F32 = threads, speculate, f32
-    _LAST['n_neural'] = 1
+    _LAST.update(n_neural=1, split_s=None, train_s=None)
 
 
 def FAST(st, settings):

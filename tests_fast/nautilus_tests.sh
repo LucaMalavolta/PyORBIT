@@ -15,7 +15,8 @@
 #      Oamp in the Linear space, and of this driver with the configuration as it is (PyORBIT 12 refuses it)
 #   7  a Gaussian prior on a parameter sampled in a non-Linear space is transformed as by the other nested samplers
 #   8  (speedups) nautilus_options fast_bounds: the same run as without it, bit for bit; also with every replaced
-#      function compared with the one of nautilus while it runs, and killed and started again
+#      function compared with the one of nautilus while it runs, and killed and started again; and with
+#      speculate: true / auto (also with every early training thrown away, and auto killed and started again)
 #   9  (speedups) nautilus_options fast_trainer: the compiled trainer against scikit-learn's training, then whole runs
 #      with float64, float32 and with both speed-ups (not the default run by design: they must finish)
 #  10  (gpfast) the S+LEAF model: default, fast_bounds (same run) and fast_bounds + fast_trainer; wall times
@@ -211,22 +212,41 @@ if want speedups bounds 8; then
     #         replaced function compared with the one of nautilus as it runs (NONNN_CHECK=1), and killed + restarted
     uninterrupted
     ok=0; summary="default $(wall $W/n1/fast)"
-    for v in fb fbcheck fbkill; do
-        newdir $W/n8/$v; NOPT=", fast_bounds: true" config nogp2p
+    # 2026-12-09, speculate (training started before the split attempt of the first union; same numbers):
+    #   fbspec  speculate: true, it must have started (count > 0)
+    #   fbwaste speculate: true with NONNN_FORCE_WASTE=1: every started training is thrown away and redone
+    #           (the path taken when the first union does split, rare in real runs); all must be thrown away
+    #   fbauto  speculate: auto; fbautokill the same, killed and started again
+    for v in fb fbcheck fbkill fbspec fbwaste fbauto fbautokill; do
         case $v in
-            fb) run_new run.log ;;
+            fbspec|fbwaste) NOPT=", fast_bounds: true, speculate: true" ;;
+            fbauto|fbautokill) NOPT=", fast_bounds: true, speculate: auto" ;;
+            *) NOPT=", fast_bounds: true" ;;
+        esac
+        newdir $W/n8/$v; config nogp2p
+        case $v in
+            fb|fbspec|fbauto) run_new run.log ;;
             fbcheck) run_new run.log NONNN_CHECK=1 ;;
-            fbkill) start_new run_a.log; signal_when KILL t/nautilus/checkpoint.hdf5 12; wait $pid 2>/dev/null; sleep 2
+            fbwaste) run_new run.log NONNN_FORCE_WASTE=1 ;;
+            fbkill|fbautokill)
+                    start_new run_a.log; signal_when KILL t/nautilus/checkpoint.hdf5 12; wait $pid 2>/dev/null; sleep 2
                     run_new run.log
                     grep -aq "Continuing the nautilus run saved in" run.log || ok=1 ;;
         esac
         [ "$(cat rc.txt 2>/dev/null)" = 0 ] && [ -f t/nautilus/results.p ] || ok=1
         grep -aq "by nautilus_fast_bounds version" run.log || ok=1
+        spec=$(grep -a '^training started before the split attempt' run.log | tail -1)
+        n_start=$(echo "$spec" | sed -n 's/.*: \([0-9]*\) times, .*/\1/p'); n_waste=$(echo "$spec" | sed -n 's/.* times, \([0-9]*\) of them.*/\1/p')
+        case $v in
+            fbspec|fbauto|fbautokill) [ "${n_start:-0}" -gt 0 ] || { ok=1; echo "    $v: no training was started early"; } ;;
+            fbwaste) [ "${n_start:-0}" -gt 0 ] && [ "$n_waste" = "$n_start" ] || { ok=1; echo "    $v: not every early training was thrown away"; } ;;
+        esac
         summary="$summary, $v $(wall .)"
-        c=$(compare $W/n1/fast $W/n8/$v); echo "    default / $v: $c"
+        c=$(compare $W/n1/fast $W/n8/$v); echo "    default / $v: $c${spec:+ | $spec}"
         [ "${c%%;*}" = IDENTICAL ] || ok=1
     done
-    for v in n1/fast n8/fb; do echo "    $v: $(grep -a '^work of nautilus' $W/$v/run.log | tail -1 | cut -c1-230)"; done
+    NOPT=
+    for v in n1/fast n8/fb n8/fbspec n8/fbwaste n8/fbauto; do echo "    $v: $(grep -a '^work of nautilus' $W/$v/run.log | tail -1 | cut -c1-230)"; done
     verdict $ok "8 fast_bounds, same seed, same run: $summary"
 fi
 

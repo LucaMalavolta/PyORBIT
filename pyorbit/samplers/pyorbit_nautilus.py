@@ -88,8 +88,8 @@ def show(filepath):
 #     PyORBIT use; PyORBIT 12 stops with "not implemented yet". The standard
 #     activity model (Gaussian prior on Oamp, sampled in Log_Base2) is such a case.
 # 10. Two optional speed-ups of nautilus' own work, the building of the bounds,
-#     which is most of a run once the likelihood is compiled. Both are OFF unless
-#     asked for in solver/nested_sampling/nautilus_options:
+#     which is most of a run once the likelihood is compiled, and a sub-option of
+#     the first. All are OFF unless asked for in solver/nested_sampling/nautilus_options:
 #       fast_bounds: true        nautilus_fast_bounds.py: the ellipsoid work, the
 #                                passes over the stored points and the shell
 #                                association with less repetition, the outer bound
@@ -102,6 +102,15 @@ def show(filepath):
 #                                sampling path differ from the default run, as
 #                                with another seed. Checkpoints stay readable by
 #                                every variant and by PyORBIT 12.
+#       speculate: auto | true   (with fast_bounds; 2026-12-09) start the network
+#                                training before the split attempt of the first
+#                                union, so the attempt (one core) runs beside the
+#                                training. Same numbers. A wasted start (the union
+#                                does split) costs one training; auto speculates
+#                                only while the last attempt took >= 5 % of the
+#                                last training, i.e. early in a fit (not on the
+#                                first bound of a job: nothing measured yet).
+#                                No effect without a process pool. Default false.
 
 _CORRUPT_PICKLE_ERRORS = (pickle.UnpicklingError, EOFError)
 
@@ -113,7 +122,7 @@ _F_LIVE_VERSIONS = ('1.0.5', '1.0.6')
 _SAMPLER_OPTIONS = ('n_update', 'n_like_new_bound', 'enlarge_per_dim', 'n_points_min', 'split_threshold',
                     'neural_network_kwargs', 'n_batch')
 _RUN_OPTIONS = ('f_live', 'n_shell', 'n_eff', 'n_like_max')
-_SPEEDUP_OPTIONS = ('fast_bounds', 'fast_trainer')
+_SPEEDUP_OPTIONS = ('fast_bounds', 'fast_trainer', 'speculate')
 
 
 class _SpaceDistribution(object):
@@ -751,8 +760,16 @@ def pyorbit_nautilus(config_in, input_datasets=None, return_output=None, run_nes
     fast_bounds = speedup_options.get('fast_bounds', False)
     if fast_bounds not in (True, False, None):
         raise ValueError('nautilus_options: fast_bounds must be true or false, not {0!r}'.format(fast_bounds))
+    # speculate (2026-12-09, needs fast_bounds; same numbers): start the network training before the split
+    # attempt of the first union. false (default), true, or auto = only while the split attempt of the last bound
+    # took >= 5 % of its training (early in a fit; see nautilus_fast_bounds._speculate)
+    speculate = speedup_options.get('speculate', False)
+    if speculate not in (True, False, None, 'auto'):
+        raise ValueError('nautilus_options: speculate must be true, false or auto, not {0!r}'.format(speculate))
+    if speculate and not fast_bounds:
+        raise ValueError('nautilus_options: speculate needs fast_bounds: true')
     if nautilus_options:
-        if set(nautilus_options) <= {'fast_bounds'}:
+        if set(nautilus_options) <= {'fast_bounds', 'speculate'}:
             print('nautilus_options:', dict(nautilus_options))
         else:
             print('nautilus_options (not the default nautilus run):', dict(nautilus_options))
@@ -773,10 +790,18 @@ def pyorbit_nautilus(config_in, input_datasets=None, return_output=None, run_nes
               'run'.format(nautilus_fast_mlp.__version__, nautilus_fast_mlp.CONFIG['backend'], fast_trainer))
     if fast_bounds:
         from pyorbit.samplers import nautilus_fast_bounds
-        nautilus_fast_bounds.install(threads=not serial, speculate=False, f32=False)
+        if speculate and serial:
+            note = '; speculate: {0} has no effect without a process pool'.format(speculate)
+            speculate = False
+        elif speculate:
+            note = '; training started before the split attempt: {0}'.format(speculate)
+        else:
+            note = ''
+        nautilus_fast_bounds.install(threads=not serial, speculate=speculate or False, f32=False)
+        nautilus_fast_bounds.reset_stats()      # one run per process: the counts printed at the end are this job's
         print('nautilus bound building and shell bookkeeping by nautilus_fast_bounds version {0} '
-              '(same numbers as nautilus {1})'.format(nautilus_fast_bounds.VERSION,
-                                                      nautilus_fast_bounds.nautilus.__version__))
+              '(same numbers as nautilus {1}){2}'.format(
+                  nautilus_fast_bounds.VERSION, nautilus_fast_bounds.nautilus.__version__, note))
 
     # nautilus derives the batch size from the size of its likelihood pool: the
     # smallest multiple of it that is at least 100. The batch evaluation has no
@@ -907,6 +932,14 @@ def pyorbit_nautilus(config_in, input_datasets=None, return_output=None, run_nes
                   timers['bounds'], timers['sample_shell'], timers['f_live'],
                   'incremental' if fast_f_live else 'nautilus', timers['f_live_exact'],
                   ', {0:d} compared'.format(timers['f_live_checked']) if check_f_live else ''))
+        if speculate:
+            # counts of the main process (the workers do not build bounds) since install() / reset_stats(): this job
+            stats = nautilus_fast_bounds.STATS
+            print('training started before the split attempt ({0}): {1:d} times, {2:d} of them thrown away because '
+                  'the first union did split{3}'.format(
+                      speculate, stats.get('speculation_started', 0), stats.get('speculation_wasted', 0),
+                      ' ({0:d} with an error, dropped)'.format(stats['speculation_error_dropped'])
+                      if stats.get('speculation_error_dropped') else ''))
 
     def end_pool():
         if process_pool is not None:
