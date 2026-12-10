@@ -309,7 +309,6 @@ def pars_input(config_in, mc, input_datasets=None, reload_emcee=False, reload_af
     #TODO added in PyORBIT version 12
     for key in keywords_reference_time:
         mc.reference_time = np.asarray(conf_parameters.get(key, mc.reference_time))
-    mc.reference_time = mc.reference_time
 
     #TODO Remove safety check in PyORBIT version 13
     if not hasattr(mc ,'bjd_offset'):
