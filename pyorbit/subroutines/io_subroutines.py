@@ -116,7 +116,7 @@ def affine_load_from_cpickle(dir_output, prefix=''):
         sampler_lnprior = None 
 
     #TODO remove safety check in PyORBIT version 13
-    if hasattr(mc ,'Tref')
+    if hasattr(mc ,'Tref'):
         mc.reference_time = mc.Tref
 
     return mc, starting_point, population, prob, \
@@ -173,7 +173,7 @@ def nested_sampling_load_from_cpickle(output_directory, prefix=''):
     mc = pickle.load(open(output_directory + add_prefix + "model_container.p", "rb"))
 
     #TODO remove safety check in PyORBIT version 13s
-    if hasattr(mc ,'Tref')
+    if hasattr(mc ,'Tref'):
         mc.reference_time = mc.Tref
 
     return mc
