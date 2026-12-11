@@ -58,7 +58,7 @@ If you want to know more about me, visit my [personal webpage](https://lucamalav
 >
 > `PyORBIT` 12 now runs on **Python 3.14** with support for **Numpy 2**.
 >
-> Version `12.0.7` provides several small bug fixes in the analysis results. You can (and should) run pyorbit_result `v12.0.7` on results obtained with `v12.0.0` without redoing the analysis. The only exception is if you used the wrong `reference_time` for Gaia DR4 data (see the[Gaia DR4 astrometry](https://pyorbit.readthedocs.io/astrometry/gaia_dr4/) page).
+> Version `12.0.7` provides several small bug fixes in the analysis results. You can (and should) run pyorbit_result `v12.0.7` on results obtained with `v12.0.0` without redoing the analysis. The only exception is if you used the wrong `reference_time` for Gaia DR4 data (see the [Gaia DR4 astrometry](https://pyorbit.readthedocs.io/astrometry/gaia_dr4/) page).
 
 ## Why should I try `PyORBIT`?
 
