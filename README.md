@@ -40,7 +40,7 @@ If you want to know more about me, visit my [personal webpage](https://lucamalav
 
 `PyORBIT` 12 is the latest version of the Bayesian framework for exoplanet characterisation. 
 
-**Gaia DR4 Astrometry**: be ready to exploit the wealth of data coming from the latest Gaia release. You can include astrometry in your analysis by adding a couple of lines to your existing configuration file, after downloading and formatting the epoch astrometry time series from the official Gaia website.
+**Gaia DR4 Astrometry**: be ready to exploit the wealth of data coming from the latest Gaia release. You can include astrometry in your analysis by adding a couple of lines to your existing configuration file, after downloading and formatting the epoch astrometry time series from the official Gaia website. **Check the [Gaia DR4 astrometry](https://pyorbit.readthedocs.io/astrometry/gaia_dr4/) page for important updates**
 
 **Dynamical / Photodynamical fit**: Thanks to the interface with the N-body integrator TRADES, the code now enables robust photodynamical modelling of transits and radial velocity, combined with well-established Gaussian process (GP) regression of different kinds, enabling state-of-the-art stellar activity mitigation in both photometry and spectroscopy while accounting for dynamical interactions among planets.
 
@@ -58,8 +58,7 @@ If you want to know more about me, visit my [personal webpage](https://lucamalav
 >
 > `PyORBIT` 12 now runs on **Python 3.14** with support for **Numpy 2**.
 >
-> Version 12.0.7 provides several small bug fixes in the analysis results. You can (and should) run pyorbit_result v12.0.7 on results obtained with v12.0.0 without redoing the analysis.
-
+> Version `12.0.7` provides several small bug fixes in the analysis results. You can (and should) run pyorbit_result `v12.0.7` on results obtained with `v12.0.0` without redoing the analysis. The only exception is if you used the wrong `reference_time` for Gaia DR4 data (see the[Gaia DR4 astrometry](https://pyorbit.readthedocs.io/astrometry/gaia_dr4/) page).
 
 ## Why should I try `PyORBIT`?
 
