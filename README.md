@@ -57,6 +57,8 @@ If you want to know more about me, visit my [personal webpage](https://lucamalav
 > **Keep `PyORBIT` updated!**
 >
 > `PyORBIT` 12 now runs on **Python 3.14** with support for **Numpy 2**.
+>
+> Version 12.0.7 provides several small bug fixes in the analysis results. You can (and should) run pyorbit_result v12.0.7 on results obtained with v12.0.0 without redoing the analysis.
 
 
 ## Why should I try `PyORBIT`?
