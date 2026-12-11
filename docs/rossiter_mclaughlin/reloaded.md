@@ -54,7 +54,7 @@ Model-wide keywords, with the default value in boldface.
   sample, it is evaluated at the exposure midpoint. Both grids include partial
   occultation at ingress and egress, including grazing transits.
 
-Pass explicit evaluation times as `BJD - Tref`. Passing the original
+Pass explicit evaluation times as `BJD - reference_time`. Passing the original
 observation times preserves each exposure's duration. A different time grid
 uses the mean exposure duration.
 

@@ -24,7 +24,7 @@ To circumvent this problem, I introduced a flag called `safe_reload` in the `par
 
 ```yaml
 parameters:
-  Tref: 59200.00
+  reference_time: 59200.00
   safe_reload: True
 ```
 
