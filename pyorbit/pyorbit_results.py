@@ -3,6 +3,9 @@ from yaml import parser
 import pyorbit
 import argparse
 import sys
+from unittest.mock import patch
+
+from pyorbit.classes.model_container_abstract import ModelContainer
 
 def pyorbit_results():
     # print 'This program is being run by itself'
@@ -213,5 +216,16 @@ def pyorbit_results():
         parameters['print_acf'] = False
         plot_dictionary['plot_acf'] = False
 
-    pyorbit.pyorbit_getresults(config_in, sampler_name, plot_dictionary)
+    #TODO remove in PyORBIT version 13
+    model_setup = ModelContainer.model_setup
+
+    def setup_with_reference_time(mc):
+        if hasattr(mc, 'Tref'):
+            for dataset in mc.dataset_dict.values():
+                if not hasattr(dataset, 'reference_time'):
+                    dataset.reference_time = mc.Tref
+        return model_setup(mc)
+
+    with patch.object(ModelContainer, 'model_setup', setup_with_reference_time):
+        pyorbit.pyorbit_getresults(config_in, sampler_name, plot_dictionary)
     #pyorbit.pyorbit_getresults_getdist(config_in, sampler, plot_dictionary)

@@ -70,8 +70,6 @@ class DatasetExpanded(Dataset):
         self.default_fixed = {}
         self.recenter_pams = {}
 
-        #TODO remove in PyORBIT version 13
-        self.reference_time = None
         self.reference_time = None
         self.residuals = None
         self.residuals_for_regression = None

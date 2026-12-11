@@ -138,7 +138,7 @@ Feel free to submit your retrofitting acronym!
 
 
 **Some papers using or citing `PyORBIT`**
-There are more than 100 papers using `PyORBIT`, so don't take it personally if I'm not citing your paper here 
+There are a lot of papers using `PyORBIT`, drop me an email if your paper is missing from the list!
 
 - Evidence for LP 890-9 d via Transit Timing Variations [Stevenson et al. 2026](https://ui.adsabs.harvard.edu/abs/2026ApJ..1012L..45S/abstract)
 - Mass constraints for the K2-223 system planets: An ultra-short-period sub-Earth, a short-period super-Earth, and a tentative long-period giant planet [Jankowski et al. 2026](https://ui.adsabs.harvard.edu/abs/2026A%26A...715A.398J/abstract)
@@ -167,7 +167,6 @@ There are more than 100 papers using `PyORBIT`, so don't take it personally if I
 - The mass of the exo-Venus Gliese 12 b, as revealed by HARPS-N, ESPRESSO, and CARMENES [Turner et al. 2026](https://ui.adsabs.harvard.edu/abs/2026MNRAS.545f1703T/abstract)
 - Exoplanet Detection Techniques: Radial Velocity [Luque & Standing 2026](https://ui.adsabs.harvard.edu/abs/2026arXiv260929378L/abstract)
 - HRMOS: A High-Resolution Multi-Object Spectrograph for the VLT [Magrini et al. 2026](https://ui.adsabs.harvard.edu/abs/2026arXiv260704916M/abstract)
-- CONAN: A Python package for modeling lightcurve and radial velocity data of exoplanetary systems [Akinsanmi et al. 2025](https://ui.adsabs.harvard.edu/abs/2025arXiv250820196A/abstract)
 - Early Evidence for Polar Orbits of Sub-Saturns around Hot Stars [Dugan et al. 2025](https://ui.adsabs.harvard.edu/abs/2025ApJ...994L..23D/abstract)
 - Transit timing variations in HIP 41378: CHEOPS and TESS confirm a non-transiting sixth planet in the system [Leonardi et al. 2025](https://ui.adsabs.harvard.edu/abs/2025A%26A...702A.211L/abstract)
 - TOI-1438: A rare system with two short-period sub-Neptunes and a tentative long-period Jupiter-like planet orbiting a K0V star [Persson et al. 2025](https://ui.adsabs.harvard.edu/abs/2025A%26A...702A..69P/abstract)
