@@ -1,7 +1,7 @@
 # PyORBIT 12 fast: activation.  Use AFTER the PyORBIT 12 environment is active:
 #
-#     source /work2/lbuc/jzhao/PyORBIT_fast_runs/pyorbit12_dev/activate_pyorbit12.sh
-#     source /work2/lbuc/jzhao/PyORBIT_v12_fast/activate.sh
+#     conda activate pyorbit12            # or however your PyORBIT 12 environment is activated
+#     source /path/to/PyORBIT_v12-fast/activate.sh
 #
 # After this, `pyorbit_run` / `pyorbit_results` (and `import pyorbit`) use the package in this
 # directory instead of the PyORBIT 12 clone the environment was installed from.  Nothing in the

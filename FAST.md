@@ -211,7 +211,11 @@ The results stage takes the same time in both codes.
   exclusive-process mode; the serial retry works.
 - **Version string** is still 12.0.1, so the version alone does not tell the two codes apart; check
   which tree is first on `PYTHONPATH`.
-- **`tests_fast/`** was written for one cluster: paths in `tests_fast/env.sh`, jobs through LSF.
+- **`tests_fast/`** was only run on one LSF cluster. It needs the python of an environment with
+  unmodified PyORBIT 12 and a work folder with the test configurations: set `PYORBIT12_ENV_BIN`,
+  `PYORBIT12_FAST_DEV` (and optionally `PYORBIT12_REF_TREE`) in the environment or in
+  `tests_fast/env.local.sh` (see `tests_fast/env.sh`). The test configurations (`cfg/*.yaml`) are not in
+  this repository yet.
 
 ## Things to improve
 
@@ -231,7 +235,7 @@ The results stage takes the same time in both codes.
    at `nlive_mult: 160`). Upstream behaves the same. Worth documenting, and maybe a default that warns.
 6. **Upstream:** merge newer upstream commits; send the bug fixes above as pull requests.
 7. **Packaging and tests:** a distinct version string (e.g. `12.0.1+fast`), a tested `pip install`,
-   portable tests without cluster paths, and continuous integration.
+   the test configurations and data in the repository, and continuous integration.
 8. **GPU:** keep the Keplerians and residuals on the CPU when only the GP needs the GPU (PyORBIT 12's
    `gpu: true` moves everything to the GPU, one walker at a time).
 

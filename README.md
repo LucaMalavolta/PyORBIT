@@ -92,8 +92,9 @@ dynesty 3.2.0, nautilus-sampler 1.0.6, spleaf 2.1.20, emcee 3.1.6, jax 0.12.1 an
   happens in upstream PyORBIT 12 too. Compare models with repeat fits, more live points, or Nautilus.
 - **Keeping up with upstream.** Merge newer upstream commits, and offer the bug fixes upstream as
   pull requests.
-- **Portability.** The scripts in `tests_fast/` carry the paths of the cluster they were written for
-  (`tests_fast/env.sh`), there is no continuous integration, and `pip install` of this tree is untested.
+- **Portability.** The scripts in `tests_fast/` need a few machine paths (set in the environment or in
+  `tests_fast/env.local.sh`, see `tests_fast/env.sh`) and were only run on one LSF cluster; there is no
+  continuous integration, and `pip install` of this tree is untested.
 
 See [FAST.md](FAST.md) for the full list.
 

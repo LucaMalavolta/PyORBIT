@@ -83,7 +83,13 @@ if want all identity 1; then
             [ "${c%%;*}" = IDENTICAL ] || ok=1
         fi
     done
-    grep -aq "PyORBIT from /work2/lbuc/jzhao/PyORBIT_v12/" $W/n1/ref/run.log || ok=1
+    # the reference run must load the unmodified PyORBIT 12 (the clone in PYORBIT12_REF_TREE if set), not this tree
+    ref_from=$(grep -a "nautilus_ref_run: PyORBIT from" $W/n1/ref/run.log | head -1)
+    case "$ref_from" in
+        "") ok=1 ;;
+        *"PyORBIT from $TREE/"*) ok=1 ;;
+        *) [ -z "$V12" ] || case "$ref_from" in *"PyORBIT from $V12/"*) ;; *) ok=1 ;; esac ;;
+    esac
     grep -aq "as in PyORBIT 12" $W/n1/py/run.log || ok=1
     grep -aq "compiled likelihood available: True" $W/n1/point/run.log && grep -aq "point by point through the pool" $W/n1/point/run.log || ok=1
     grep -aq "Likelihood: batches on 4 thread" $W/n1/fast/run.log || ok=1

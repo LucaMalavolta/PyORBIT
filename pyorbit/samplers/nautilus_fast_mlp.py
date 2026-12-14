@@ -63,7 +63,7 @@ Nothing else changes: the networks are ordinary MLPRegressor objects, so checkpo
 fast trainer can be resumed by either. nautilus pickles the function by name (fast_mlp.train_network), so the module
 must be importable in the workers (it is, when they are forked after the import).
 
-Measured numbers: /work2/lbuc/jzhao/PyORBIT_fast_runs/nautilus_dev/improve/trainer/NOTES.md
+Measured numbers: FAST.md (benchmarks) and tests_fast/nautilus_trainer_test.py.
 """
 import os
 import time
