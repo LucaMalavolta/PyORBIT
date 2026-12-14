@@ -253,8 +253,8 @@ class Dataset(AbstractCommon):
                 "jitter": [np.min(self.e) / 100.0, 10 * np.max(self.e)],
             }
 
-            if self.kind == "Phot":
-                self.generic_default_bounds["offset"][0] = -1000.0 * np.max(self.e)
+            #if self.kind == "photometry":
+            #    self.generic_default_bounds["offset"][0] = -1000.0 * np.max(self.e)
 
             self._setup_systematic_dictionaries(
                 "jitter", data_input[:, self.jitter_column]
