@@ -17,9 +17,11 @@ Contents: [Origin](#origin) · [Use](#use) · [Options](#options) ·
 
 - Upstream: [LucaMalavolta/PyORBIT](https://github.com/LucaMalavolta/PyORBIT), version 12.0.1, commit
   `7b943b4` ("Small documentation update"). MIT licence, copyright Luca Malavolta, unchanged.
-- The upstream history is kept; everything after `7b943b4` is this fork. Upstream `main` has one later
-  commit, `c3d6cc2` (five lines removed from `rossitermclaughlin_bodycentricgrids_abstract.py`), which
-  is not merged here.
+- The upstream history is kept; everything after `7b943b4` is this fork. Upstream has moved on since:
+  23 commits up to version 12.0.7 (2026-12-11; bug fixes, a single place for the version number,
+  documentation). They are not merged here. In 12.0.7 at least two of the bugs below are still present
+  (the crash of `pyorbit_results nautilus` and the missing prediction for the last point); the others
+  have not been checked against it.
 - The ideas come from *PyORBIT-fast*, our optimised copy of PyORBIT 11. Only 42 of 135 files are
   identical between PyORBIT 11.0.1 and 12.0.1, and the model container, the Keplerian model, the
   results code and the emcee driver were rewritten. So nothing could be patched over: every change was
@@ -233,7 +235,8 @@ The results stage takes the same time in both codes.
    fits (quoted error 0.26), because each run settles on its own mix of period solutions; at
    `nlive_mult: 40` it also reads about 1.4 too high on a 29-parameter GP model (it agrees with Nautilus
    at `nlive_mult: 160`). Upstream behaves the same. Worth documenting, and maybe a default that warns.
-6. **Upstream:** merge newer upstream commits; send the bug fixes above as pull requests.
+6. **Upstream:** merge upstream 12.0.2–12.0.7 (and later), re-run the tests and benchmarks, and send
+   the bug fixes above that upstream does not have as pull requests.
 7. **Packaging and tests:** a distinct version string (e.g. `12.0.1+fast`), a tested `pip install`,
    the test configurations and data in the repository, and continuous integration.
 8. **GPU:** keep the Keplerians and residuals on the CPU when only the GP needs the GPU (PyORBIT 12's
