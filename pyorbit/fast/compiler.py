@@ -842,7 +842,7 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
             sl.append(s)
             kep_ds.append(d)
             kep_slots.extend(sl)
-            kep_tref.append(float(dataset.Tref))
+            kep_tref.append(float(dataset.reference_time))
         if lik == LIK_GP:
             gp_datasets[dname] = d
         ds_lik.append(lik)

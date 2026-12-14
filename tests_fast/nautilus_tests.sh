@@ -47,11 +47,11 @@ run_new () {  # $1 log, then environment settings (NAME=value)
     ( TIMEFORMAT='%R'; { time env PYTHONPATH=$TREE "$@" $E12/python $TREE/bin/pyorbit_run nautilus t.yaml > $log 2>&1; echo $? > rc.txt; } 2> time.txt )
 }
 run_ref () {
-    ( TIMEFORMAT='%R'; { time env -u PYTHONPATH $E12/python $TREE/tests_fast/nautilus_ref_run.py $SEED $NCALL t.yaml > $1 2>&1; echo $? > rc.txt; } 2> time.txt )
+    ( TIMEFORMAT='%R'; { time env -u PYTHONPATH $REFPATH $E12/python $TREE/tests_fast/nautilus_ref_run.py $SEED $NCALL t.yaml > $1 2>&1; echo $? > rc.txt; } 2> time.txt )
 }
 # one run in the background, in a session of its own: $pid is the main Python process and the id of its process group
 start_new () { setsid env PYTHONPATH=$TREE $E12/python $TREE/bin/pyorbit_run nautilus t.yaml > $1 2>&1 & pid=$!; }
-start_ref () { setsid env -u PYTHONPATH $E12/python $TREE/tests_fast/nautilus_ref_run.py $SEED $NCALL t.yaml > $1 2>&1 & pid=$!; }
+start_ref () { setsid env -u PYTHONPATH $REFPATH $E12/python $TREE/tests_fast/nautilus_ref_run.py $SEED $NCALL t.yaml > $1 2>&1 & pid=$!; }
 signal_when () {   # send signal $1 to the whole process group $3 seconds after file $2 has appeared
     while alive $pid && [ ! -f $2 ]; do sleep 1; done
     sleep $3
