@@ -1,167 +1,231 @@
-# PyORBIT 12 fast
 
-> **An unofficial, speed-focused fork of [PyORBIT](https://github.com/LucaMalavolta/PyORBIT) 12.0.1
-> by Luca Malavolta.** It uses the same models and configuration files and gives the same results,
-> several times faster. For what PyORBIT itself does, its documentation and support, see the
-> [upstream project](https://github.com/LucaMalavolta/PyORBIT#readme) (links at the end of this page).
+![PyORBIT logo](docs/_static/PyORBIT_logo_transp.png?raw=true)
 
-## In short
 
-- **What it is:** PyORBIT 12.0.1 with a compiled likelihood (numba), all walkers evaluated in one
-  batched call, and faster, restartable dynesty and Nautilus drivers.
-- **How much faster:** full fits run 4.7–6.0× faster with emcee and dynesty on 8 CPU cores, up to
-  5.8× faster with Nautilus, and 55–60× faster for an emcee fit with a tinygp GP on a GPU.
-- **Same answers:** every run checks the compiled likelihood against PyORBIT's own Python code
-  before using it, and falls back to the Python code for anything unsupported or different.
-  Benchmark fits agree with unmodified PyORBIT 12 within sampling noise.
-- **Drop-in:** existing configuration files run unchanged. The speed-ups for nested samplers are
-  opt-in. A few upstream bugs are fixed, and those fixes change behaviour (listed in [FAST.md](FAST.md)).
-- **Details:** [FAST.md](FAST.md) has every change, option, test, benchmark and known limitation.
+# State-of-the-art modelling of astrometric, photometric, and spectroscopic data for exoplanet characterisation
 
-## Where it comes from
 
-- **Upstream:** [LucaMalavolta/PyORBIT](https://github.com/LucaMalavolta/PyORBIT), version 12.0.1,
-  commit `7b943b4`, under the MIT licence (unchanged, copyright Luca Malavolta). The full upstream
-  history is kept here, so the changes of this fork are exactly the commits after `7b943b4`.
-  Upstream has moved on since (version 12.0.7 on 2026-12-11, 23 commits with bug fixes and
-  documentation); those commits are not merged here yet.
-- **Predecessor:** *PyORBIT-fast*, our optimised copy of PyORBIT 11. PyORBIT 12 rewrote most of the
-  code, so the changes that had proven useful there were re-implemented and re-tested for
-  PyORBIT 12, not patched in.
-- **Authors:** changes by [jinglinzhao](https://github.com/jinglinzhao), written with the help of
-  Claude Code (Anthropic's AI coding assistant), as the commit trailers record. Each change was
-  checked against unmodified PyORBIT 12 by the scripts in `tests_fast/` and by full-length
-  benchmark fits.
-- **Citing:** this fork adds speed and fixes, not new science. If you use it, cite PyORBIT as upstream
-  asks: [Malavolta et al. (2016)](https://ui.adsabs.harvard.edu/abs/2016A%26A...588A.118M/abstract)
-  and [Malavolta et al. (2018)](https://ui.adsabs.harvard.edu/abs/2018AJ....155..107M/abstract).
+[![GitHub][github-badge]][github-link]
+[![PyPI version fury.io](https://badge.fury.io/py/pyorbit-package.svg)](https://pypi.org/project/pyorbit-package/)
 
-## What changed
 
-| Area | Change | Default |
-|---|---|---|
-| Likelihood | `pyorbit/fast/`: one numba kernel computes the log-prior and log-likelihood of RV Keplerian models with offsets, jitters and the multidimensional S+LEAF GP. It is built and validated at the start of every run; unsupported models keep the Python code. | on (`PYORBIT_FAST=0` turns it off) |
-| emcee, PyDE | All walkers of a step are evaluated in one multi-threaded call instead of a pool of processes. The autocorrelation report of each save runs on worker processes. The run has exactly `nsteps` steps. New `moves` option. | on |
-| dynesty | Compiled likelihood in the workers; the prior transform is prepared once; one pool for both runs; checkpoints every 900 s; restart of either run with the call limit kept. Options `queue_mult` and `pin_workers`; `slices`, `walks`, `bootstrap`, `enlarge` and related settings are passed on to dynesty. | as upstream, except checkpointing |
-| Nautilus | Compiled likelihood in batches; atomic checkpoints; clean stop on SIGUSR2/SIGTERM/SIGINT; `seed`; other nautilus settings passed on; Gaussian priors on log-sampled parameters (upstream stops). Optional `fast_bounds`, `fast_trainer`, `speculate`. | speed-ups off |
-| tinygp | The GP term of all walkers is computed in one batched JAX call (emcee and PyDE). | automatic with `gpu: true` |
-| Results | `pyorbit_results nautilus` runs to the end (it crashes in 12.0.1); Gelman–Rubin trace in one pass; the last point of chunked GP predictions is no longer dropped. | on |
-| Small fixes | `starts:` values of e and omega are converted correctly. | on |
+``PyORBIT`` is a robust, versatile framework for characterising planetary systems.
 
-## Why these changes, and why they make fits faster
+First made public in January 2016, PyORBIT holds the record of being *the first Python package* for characterising exoplanet orbits while simultaneously modelling the activity of their host stars.
 
-**Short version.** Most of PyORBIT 12's time went into Python bookkeeping and waiting, not into the
-mathematics. Each likelihood call was slow because of interpreter overhead, and the samplers'
-workers sat idle between small tasks. On top of that, saves and the samplers' own housekeeping were
-done on a single core. We compiled the likelihood, changed how work is handed to the cores, and
-moved the remaining serial work off the critical path. The model and its likelihood values stay
-exactly those of PyORBIT 12. The few options that change a sampler's path (`queue_mult`,
-`fast_trainer`) are opt-in and give statistically equivalent results.
 
-- **One compiled function for the likelihood.** In PyORBIT 12 one log-probability call walks through
-  model objects and dictionaries and runs dozens of small numpy operations on arrays of a few hundred
-  points. Each step has a fixed Python cost, and together they dominate. `pyorbit/fast/` translates
-  the configured model once, at start-up, into flat arrays and one numba-compiled kernel: parameter
-  transformations, priors, Kepler solver, offsets, jitters and the S+LEAF GP. Per call, a two-planet
-  GP model went from 3.3 ms to 0.73 ms and a model without GP from 621 µs to 127 µs. Because a
-  translation can be wrong, the kernel is compared with PyORBIT's own Python code at the start of
-  every run, and anything unsupported or different falls back to Python.
-- **All walkers in one call (emcee, PyDE).** PyORBIT 12 sends each walker to a pool of processes,
-  one task per walker. That means pickling parameters, inter-process messages and a process waiting
-  on each result, costs as large as a compiled call itself. Now one call evaluates all walkers of a
-  step on threads in the same process, with no copying. A short GP emcee run on 4 cores went from
-  about 131 s to about 45 s.
-- **The autocorrelation report on several cores (emcee).** At every save PyORBIT prints an
-  autocorrelation report whose cost grows with the square of the chain length. It ran on one core,
-  and in a 200,000-step fit it took 43 % of the emcee stage while the other cores waited. Computing
-  it on worker processes, with the same numbers, cut the stage from 7172 s to 5048 s and raised core
-  use from 58 % to 83 %.
-- **Keeping dynesty's workers busy.** PyORBIT 12 gives each worker one proposal per round, so every
-  worker waits for the slowest proposal of the round (slice sampling varies a lot in cost).
-  `queue_mult` hands out several proposals per worker, and `pin_workers` keeps each worker on its own
-  core. Together they lifted core use from 60–70 % to 75–80 % and calls per second by 1.1–1.3×.
-  The compiled plan is built before the pool starts so every worker inherits it, and the prior
-  transform runs in one array operation (248 µs to 11 µs).
-- **Fewer, larger dynesty checkpoints.** dynesty saved every 60 s, but a checkpoint of a long run is
-  hundreds of MB and takes tens of seconds to write, so long runs spent up to a third of their time
-  saving. The default is now 900 s.
-- **Nautilus' own overhead.** Once the likelihood is compiled, 77–82 % of a Nautilus run is spent
-  building its bounds: ellipsoids, passes over all stored points, and neural-network training. The
-  optional `fast_bounds` does the ellipsoid and point work with less repetition and builds the outer
-  bound while the networks train, giving the same run bit for bit. `fast_trainer` trains the networks
-  in a compiled loop instead of scikit-learn. Two costs that grow with the square of the number of
-  calls were also removed: the f_live update and status lines that sort every stored likelihood value.
-  The fit in the table went from 2.33 h to 1.22 h with the compiled likelihood and these two fixes,
-  then to 0.40 h with both options.
-- **Batching on the GPU (tinygp).** With `gpu: true` PyORBIT 12 evaluates one walker at a time on
-  the GPU, including the Keplerians and residuals. Each call launches many tiny GPU operations:
-  9.3 ms per call, of which the GP itself was 0.9 ms. Now the Keplerians and residuals run in the
-  compiled CPU kernel, and one batched JAX call computes the GP term of all walkers at once (about
-  0.13 ms per walker). One emcee step of 232 walkers went from 1.6 s to 0.02 s.
-- **Changes made for reliability, not speed.** Long fits on a batch cluster get stopped at run-time
-  limits, so dynesty and Nautilus now stop cleanly on the cluster's signals, write checkpoints
-  atomically and continue exactly where they stopped. The fixed bugs (in [FAST.md](FAST.md)) made
-  fits crash, run more steps than asked, or start from wrong values.
+With ``PyORBIT``, you can model astrometry, light curves, radial velocities, activity indices, and transit-time variations.
+In addition to the exoplanet signature, you can add to your model instrumental systematics and stellar activity,
+including Gaussian process regression with a variety of kernels. The code supports both Markov Chain Monte-Carlo samplers and Nested Sampling algorithms.
+You can use different parametrisations for orbital parameters, and compute orbits using dynamical integration or non-interacting Keplerians.
+For every parameter in the model, it is possible to set a prior, explore it in linear or logarithmic space,
+or keep it fixed if necessary. Thanks to abstraction, you can implement virtually any physical model you can think of.
 
-## Measured speed
+All the information you need to analyse your data is contained in an easy-to-use and portable configuration file in the ``yaml`` format.
+Alternatively, for easy automation, `PyORBIT` can be called as a Python function by passing a dictionary instead of a configuration file.
 
-Same configuration files, same hardware (8 cores of an Intel Xeon E5-2650 v4 node, Nautilus on
-5 cores), simulated RV and activity-indicator data:
 
-| Fit | PyORBIT 12.0.1 | This fork | Speed-up |
-|---|---|---|---|
-| emcee, 2 planets + S+LEAF GP, 200,000 steps | 6.91 h | 1.30 h | 5.3× |
-| emcee, 3 planets + S+LEAF GP, 200,000 steps | 7.45 h | 1.38 h | 5.4× |
-| dynesty, 2 planets + S+LEAF GP (both runs) | 8.23 h | 1.38 h | 6.0× |
-| dynesty, 3 planets + S+LEAF GP (both runs) | 11.10 h | 2.34 h | 4.7× (5.4× per call) |
-| Nautilus, 2 planets + S+LEAF GP, same seed | 2.33 h | 1.22 h / 1.05 h / 0.40 h | 1.9× / 2.2× / 5.8× |
-| emcee, 2 planets + tinygp GP, one V100 GPU | 92.6 h | 1.5–1.7 h | 55–60× |
+## Documentation update
 
-The three Nautilus numbers are default settings, `fast_bounds`, and `fast_bounds` with the float32
-trainer. With the same seed, the first two give a run identical to unmodified PyORBIT 12's.
+> [!WARNING]
+> See the [Gaia DR4 astrometry](https://pyorbit.readthedocs.io/astrometry/gaia_dr4/) page for important updates on which **reference time** and **orbital parameters** to use.
 
-## How to use it
+I have extensively updated the documentation, and several examples are now available in a new dedicated repository. Check them out:
+- [`PyORBIT` 12 Documentation](https://pyorbit.readthedocs.io/)
+- [`PyORBIT` examples repository](https://github.com/LucaMalavolta/PyORBIT_examples)
 
-With a working PyORBIT 12 environment active:
+If you want to know more about me, visit my [personal webpage](https://lucamalavolta.github.io).
 
-```bash
-git clone https://github.com/jinglinzhao/PyORBIT_v12-fast.git
-source PyORBIT_v12-fast/activate.sh
-pyorbit_run emcee your_config.yaml
-```
+## Updates on version 12
 
-`activate.sh` puts this tree first on `PYTHONPATH` and its `bin/` wrappers first on `PATH`. Nothing
-in the environment is changed; open a new shell to go back. Tested with Python 3.14, numba 0.68.1,
-dynesty 3.2.0, nautilus-sampler 1.0.6, spleaf 2.1.20, emcee 3.1.6, jax 0.12.1 and tinygp 0.3.1.
+`PyORBIT` 12 is the latest version of the Bayesian framework for exoplanet characterisation. 
 
-## Things to improve
+**Gaia DR4 Astrometry**: be ready to exploit the wealth of data coming from the latest Gaia release. You can include astrometry in your analysis by adding a couple of lines to your existing configuration file, after downloading and formatting the epoch astrometry time series from the official Gaia website. **Check the [Gaia DR4 astrometry](https://pyorbit.readthedocs.io/astrometry/gaia_dr4/) page for important updates**
 
-- **More models in the compiled path.** Today it covers RV Keplerians with the S+LEAF multidimensional
-  GP. Photometry and transits, other GP kernels, dynamical models and mass-parametrised RV models
-  still use the Python code.
-- **Nautilus' own work.** With the likelihood compiled, most of a Nautilus run is spent building its
-  bounds, and Nautilus uses only 40–70 % of its cores. `fast_bounds` depends on nautilus 1.0.6
-  internals and refuses other versions.
-- **The results stage** (`pyorbit_results`) is not faster yet and has not been profiled.
-- **dynesty evidence.** With wide period priors, ln Z of repeat fits scatters by about 2.4 (quoted
-  error 0.26). At `nlive_mult: 40` it reads about 1.4 too high on a 29-parameter GP model. This
-  happens in upstream PyORBIT 12 too. Compare models with repeat fits, more live points, or Nautilus.
-- **A gradient-based sampler with flow-based evidence.** A prototype outside this repository exports a
-  PyORBIT model into JAX (RV Keplerians with the S+LEAF multidimensional GP; likelihood equal to
-  PyORBIT's to about 1e-12). It samples the posterior with NUTS (NumPyro) and computes the evidence
-  with [harmonic](https://github.com/astro-informatics/harmonic) (learned harmonic mean with a
-  normalizing flow), cross-checked by importance and bridge sampling. It is still being validated.
-  Building it into PyORBIT as a sampler would need a JAX version of each supported model.
-- **Keeping up with upstream.** Merge newer upstream commits, and offer the bug fixes upstream as
-  pull requests.
-- **Portability.** The scripts in `tests_fast/` need a few machine paths (set in the environment or in
-  `tests_fast/env.local.sh`, see `tests_fast/env.sh`) and were only run on one LSF cluster; there is no
-  continuous integration, and `pip install` of this tree is untested.
+**Dynamical / Photodynamical fit**: Thanks to the interface with the N-body integrator TRADES, the code now enables robust photodynamical modelling of transits and radial velocity, combined with well-established Gaussian process (GP) regression of different kinds, enabling state-of-the-art stellar activity mitigation in both photometry and spectroscopy while accounting for dynamical interactions among planets.
 
-See [FAST.md](FAST.md) for the full list.
+**Improved Rossiter-McLaughlin models**: the Rossiter-McLaughlin model has been rewritten from scratch to allow more precise modelling for small planets. It is now possible to accommodate stellar activity in two ways: by modelling the stellar surface before calculating the RV anomaly (e.g., to model spot-crossing events, together with the light curve generated by the same model), or by applying a GP to the time series (to model deformation from unocculted active regions).
 
-## PyORBIT itself
+**Support for exomoons and circumbinary planets**: the models will be implemented soon, but the required keywords and classes to set up the modelling re already in place. This means that it will be possible to use these models without losing retrocompatibility. 
 
-- [Upstream repository and README](https://github.com/LucaMalavolta/PyORBIT#readme)
-- [PyORBIT 12 documentation](https://pyorbit.readthedocs.io/)
-- [PyORBIT examples](https://github.com/LucaMalavolta/PyORBIT_examples)
+**CHEOPS detrending**: this feature was already here (and used in several publications) but never properly exposed in the documentation 
+
+**GPU acceleration** is available for selected RV, transit, and Gaussian process models. See [GPU settings and supported models](docs/gpu_usage.md).
+
+
+> [!TIP]
+> **Keep `PyORBIT` updated!**
+>
+> `PyORBIT` 12 now runs on **Python 3.14** with support for **Numpy 2**.
+>
+> Version `12.0.7` provides several small bug fixes in the analysis results. You can (and should) run pyorbit_result `v12.0.7` on results obtained with `v12.0.0` without redoing the analysis. The only exception is if you used the wrong `reference_time` for Gaia DR4 data (see the [Gaia DR4 astrometry](https://pyorbit.readthedocs.io/astrometry/gaia_dr4/) page).
+
+## Why should I try `PyORBIT`?
+
+`PyORBIT` has a steep learning curve, and you may be discouraged at first by the complexity of its configuration file and output. If you are working on a simple problem, it may be more instructive to write your own code (as I do with my students in the Astrophysics Laboratory 2 course). If you are planning to pursue a research path, however, you should definitely try `PyORBIT`!
+
+**State-of-the-art data modelling**: fast Gaussian Process regression for simultaneous photometric and spectroscopic data, Rossiter-McLaughlin modelling of overlapping planets, photodynamic modelling of young planets, Gaia DR4 astrometry, exomoons and circumbinary planets…  The list of top-notch features is long, what you can do with them is up to you!
+
+**Versatility**: `PyORBIT` provides a wide variety of models for diverse purposes, with the possibility of combining different models (e.g., simultaneous detrending and GP regression on CHEOPS data ). Today, PyORBIT is among the most feature-rich codebases for exoplanetary analysis.
+
+**Reliability**: with its first public release in early 2016, `PyORBIT` is the first open-source Python code for exoplanet characterisation. Its core functionalities have been validated in hundreds of papers and countless analyses over the years, while new features can count on an expert, proficient user base to spot even the tiniest bugs.
+
+**Long-term support**: `PyORBIT` is the main tool empowering my research and a convenient way to kickstart my students' thesis projects. Keeping PyORBIT working and up to date with the latest technology is in my interest as well. And there are still too many years before retirement!
+
+**Made by humans**: I started `PyORBIT` in 2015 to transition from Fortran to Python, and still today I keep learning something new every time I implement a new feature. While AIs are great at finding bugs and solving technical issues, I don't plan to stop learning anytime soon.
+
+## Relevant features from previous versions 
+
+**Multidimensional Gaussian Process** probably the reason why you started using `PyORBIT` in the first place.
+
+**BIC/AIC/AICc information., in addition to MGIC for multidimensional Gaussian Process regression** provided in output and in dictionaries when running `pyorbit_results`
+
+**'tinygp' and `S+LEAF` Gaussian  process regression** with support for several kernels, with support for an unlimited number of datasets with heterogeneous sizes.
+
+**Outputs available as Python dictionaries**: textual output is now also saved as dictionaries in the corresponding *dictionaries* folder.
+
+**Updated TTV measurement**: TTV measurement models have all been revised and improved to support a variety of cases. 
+
+**Improved speed**: after several failed attempts, I finally managed to apply the advice from the [emcee parallelisation page](https://emcee.readthedocs.io/en/stable/tutorials/parallel/) to the rather complex structure of PyORBIT. The speed-up is noticeable for large datasets (e.g., photometry).
+
+
+> [!WARNING]
+> Version 12 is not compatible with the results obtained with previous versions.
+> You can create a dedicated environment and install older versions through `pip`.
+
+## Collaborators
+
+A lot of people helped me in the development and testing of `PyORBIT`, this is an incomplete list (in alphabetical order):
+
+[Virginia Bettio](https://orcid.org/0009-0009-7126-0268),  
+[Luca Borsato](https://orcid.org/0000-0003-0066-9268),  
+[Caterina Guerra](https://orcid.org/0009-0005-9850-776X),  
+[Pietro Leonardi](https://orcid.org/0000-0001-6026-9202),  
+[Giacomo Mantovan](https://orcid.org/0000-0002-6871-6131),  
+[Domenico Nardiello](https://orcid.org/0000-0003-1149-3659),  
+[Alessandro Ruggieri](https://orcid.org/0000-0001-9349-1272),  
+[Tiziano Zingales](https://orcid.org/0000-0001-6880-5356).
+
+Several former UniPD students have used `PyORBIT` in their theses and provided valuable feedback to improve it:
+
+[Júlia Cristina Pacheco de Medeiros Mestre](https://orcid.org/0009-0000-1532-6095),  
+[Ricardo de León Barrios](https://orcid.org/0000-0002-7252-5370),  
+Flutura Balaj,  
+[Ilaria Giovannini](https://orcid.org/0009-0005-9376-7044),  
+Bianca Ponnekanti,  
+[Davide Savio](https://orcid.org/0009-0004-8166-8543).
+
+## References
+
+If you find `PyORBIT` useful for your work, please cite [Malavolta et al. (2016)](https://ui.adsabs.harvard.edu/abs/2016A%26A...588A.118M/abstract) and [Malavolta et al. (2018)](https://ui.adsabs.harvard.edu/abs/2018AJ....155..107M/abstract).
+<!---
+PyORBIT has been used in the following works
+--->
+
+
+## Some background
+
+``PyORBIT`` started in 2015 as an exercise to learn Python (2), and also because at
+the time the only publicly available code for the Bayesian analysis of RVs was
+written in IDL, for which I didn't have a license. Since then, I've added new options as I needed them, and I kept updating the code while improving my Python skills.
+
+If you are wondering what ``PyORBIT`` stands for: I am bad at acronym creation, so I decided to write it with capital _ORBIT_ just because I liked how it looked.
+Feel free to submit your retrofitting acronym!
+
+``PyORBIT`` has been converted to and tested for Python 3 for a while, and recently moved from Python 3.10 to Python 3.14 and from Numpy 1.x to Numpy 2. Since version 12, backwards compatibility with Python 2/3.10 is no longer guaranteed. If you haven't done it already, I strongly suggest you move to Python 3.14 and Numpy 2 .
+
+[github-badge]: https://img.shields.io/badge/GitHub-PyORBIT-blue
+[github-link]: https://github.com/LucaMalavolta/PyORBIT
+
+
+**Some papers using or citing `PyORBIT`**
+There are a lot of papers using `PyORBIT`, drop me an email if your paper is missing from the list!
+
+- Evidence for LP 890-9 d via Transit Timing Variations [Stevenson et al. 2026](https://ui.adsabs.harvard.edu/abs/2026ApJ..1012L..45S/abstract)
+- Mass constraints for the K2-223 system planets: An ultra-short-period sub-Earth, a short-period super-Earth, and a tentative long-period giant planet [Jankowski et al. 2026](https://ui.adsabs.harvard.edu/abs/2026A%26A...715A.398J/abstract)
+- The GAPS Programme at TNG. LXXX. Characterisation of the 400 Myr old multi-planet system K2-233 [Fardella et al. 2026](https://ui.adsabs.harvard.edu/abs/2026A%26A...715A.237F/abstract)
+- Refined parameters, formation, and dynamical stability of the wild exoplanet system K2-312≡HD 80653 [Naponiello et al. 2026](https://ui.adsabs.harvard.edu/abs/2026A%26A...713A.140N/abstract)
+- The GAPS programme with HARPS-N at TNG. LXXVII. Occurrence rates of small close-in planets in the presence of cold Jupiters [Ruggieri et al. 2026](https://ui.adsabs.harvard.edu/abs/2026A%26A...713A..78R/abstract)
+- The GAPS programme at TNG. LXXVI. TOI-1533: A compact system hosting a super-Neptune-mass pair with disparate radii [Mantovan et al. 2026](https://ui.adsabs.harvard.edu/abs/2026A%26A...713A..22M/abstract)
+- Measuring masses of transiting Earth-like planets: first insights from the PLATO RV data challenge [Cretignier et al. 2026](https://ui.adsabs.harvard.edu/abs/2026MNRAS.551g1543C/abstract)
+- The GAPS programme at TNG. LXXV. Validating and confirming Gaia sub-stellar astrometric candidates with HARPS-N [Barbato et al. 2026](https://ui.adsabs.harvard.edu/abs/2026A%26A...712A.213B/abstract)
+- Observing a 542-day transiting giant with large transit-timing variations: The 2025 transit of HIP 41378 f and new constraints on the outer system [Leonardi et al. 2026](https://ui.adsabs.harvard.edu/abs/2026A%26A...712A.130L/abstract)
+- Precise Radial Velocities [Burt et al. 2026](https://ui.adsabs.harvard.edu/abs/2026ARA%26A..64..449B/abstract)
+- RedDots: Magnetic field of the nearby active M dwarf GJ 729, and a search for companions [Brown et al. 2026](https://ui.adsabs.harvard.edu/abs/2026MNRAS.550g1294B/abstract)
+- Understanding eccentric temperate giants: an in-depth study of the architecture and stellar obliquity of the TOI-2134 system [Rescigno et al. 2026](https://ui.adsabs.harvard.edu/abs/2026MNRAS.550g1265R/abstract)
+- The HD 60779 Planetary System: A Transiting Sub-Neptune on a 30 Day Orbit and a More Massive Outer World [DiTomasso et al. 2026](https://ui.adsabs.harvard.edu/abs/2026AJ....172...97D/abstract)
+- TOI-159 b: An eccentric hot-Jupiter planet around a young, pulsating γ Doradus star [Mantovan et al. 2026](https://ui.adsabs.harvard.edu/abs/2026A%26A...711A.107M/abstract)
+- Precise mass and radius determination for two new and one known Neptune-sized planets around G dwarf hosts [Carleo et al. 2026](https://ui.adsabs.harvard.edu/abs/2026MNRAS.549f1958C/abstract)
+- The 35 Myr old infant planet TOI-837 b has a mildly misaligned orbit [Mantovan et al. 2026](https://ui.adsabs.harvard.edu/abs/2026A%26A...710L..38M/abstract)
+- The GAPS Programme at TNG. LXXIII. Confirmation of the hot sub-Neptune TOI-4602 b (HD 25295 b), a key target for future atmospheric characterization [Di Maio et al. 2026](https://ui.adsabs.harvard.edu/abs/2026A%26A...709A.270D/abstract)
+- A tidally detached super Neptune on a strongly misaligned retrograde orbit [Mantovan et al. 2026](https://ui.adsabs.harvard.edu/abs/2026A%26A...709L..15M/abstract)
+- Constraining small planet compositions for future missions [Palethorpe et al. 2026](https://ui.adsabs.harvard.edu/abs/2026MNRAS.548ag520P/abstract)
+- Densities of small planets around the M dwarfs TOI-4336 A and TOI-4342 with ESPRESSO: Three sub-Neptunes, one super-Earth, and a Neptune-mass candidate [Parc et al. 2026](https://ui.adsabs.harvard.edu/abs/2026A%26A...708A..81P/abstract)
+- Discovery and characterization of two exoplanets orbiting the metal-poor, solar-type star TOI-5788 with TESS, CHEOPS, and HARPS-N [Lakeland et al. 2026](https://ui.adsabs.harvard.edu/abs/2026MNRAS.546ag158L/abstract)
+- TOI-3862 b: A dense super-Neptune deep in the hot Neptune desert [Carleo et al. 2026](https://ui.adsabs.harvard.edu/abs/2026A%26A...707A...4C/abstract)
+- Sibling sub-Neptunes around sibling M dwarfs: TOI-521 and TOI-912 [Lacedelli et al. 2026](https://ui.adsabs.harvard.edu/abs/2026A%26A...705A.260L/abstract)
+- HARPS-N, TESS, and CHEOPS discover a transiting sub-Neptune and two outer companions around the bright solar analogue HD 85426 [Lienhard et al. 2026](https://ui.adsabs.harvard.edu/abs/2026MNRAS.545f1934L/abstract)
+- The mass of the exo-Venus Gliese 12 b, as revealed by HARPS-N, ESPRESSO, and CARMENES [Turner et al. 2026](https://ui.adsabs.harvard.edu/abs/2026MNRAS.545f1703T/abstract)
+- Exoplanet Detection Techniques: Radial Velocity [Luque & Standing 2026](https://ui.adsabs.harvard.edu/abs/2026arXiv260929378L/abstract)
+- HRMOS: A High-Resolution Multi-Object Spectrograph for the VLT [Magrini et al. 2026](https://ui.adsabs.harvard.edu/abs/2026arXiv260704916M/abstract)
+- Early Evidence for Polar Orbits of Sub-Saturns around Hot Stars [Dugan et al. 2025](https://ui.adsabs.harvard.edu/abs/2025ApJ...994L..23D/abstract)
+- Transit timing variations in HIP 41378: CHEOPS and TESS confirm a non-transiting sixth planet in the system [Leonardi et al. 2025](https://ui.adsabs.harvard.edu/abs/2025A%26A...702A.211L/abstract)
+- TOI-1438: A rare system with two short-period sub-Neptunes and a tentative long-period Jupiter-like planet orbiting a K0V star [Persson et al. 2025](https://ui.adsabs.harvard.edu/abs/2025A%26A...702A..69P/abstract)
+- The GAPS programme at TNG LXVIII. Characterization of the outer substellar companion around HD 72659 with a multitechnique approach [Ruggieri et al. 2025](https://ui.adsabs.harvard.edu/abs/2025MNRAS.542.1233R/abstract)
+- A transiting rocky super-Earth and a non-transiting sub-Neptune orbiting the M dwarf TOI-771 [Lacedelli et al. 2025](https://ui.adsabs.harvard.edu/abs/2025A%26A...698A.223L/abstract)
+- In-depth characterization of the Kepler-10 three-planet system with HARPS-N radial velocities and Kepler transit timing variations [Bonomo et al. 2025](https://ui.adsabs.harvard.edu/abs/2025A%26A...696A.233B/abstract)
+- A joint effort to discover and characterize two resonant mini-Neptunes around TOI-1803 with TESS, HARPS-N, and CHEOPS [Zingales et al. 2025](https://ui.adsabs.harvard.edu/abs/2025A%26A...695A.273Z/abstract)
+- The Magnetically Induced Radial Velocity Variation of Gliese 341 and an Upper Limit to the Mass of Its Transiting Earth-sized Planet [DiTomasso et al. 2025](https://ui.adsabs.harvard.edu/abs/2025ApJ...979..214D/abstract)
+- A multi-technique detection of an eccentric giant planet around the accelerating star HD 57625 [Barbato et al. 2025](https://ui.adsabs.harvard.edu/abs/2025A%26A...693A..81B/abstract)
+- The GAPS Programme at TNG. LXV. Precise density measurement of TOI-1430 b, a young planet with an evaporating atmosphere [Nardiello et al. 2025](https://ui.adsabs.harvard.edu/abs/2025A%26A...693A..32N/abstract)
+- Homogeneous planet masses. I. Reanalysis of archival HARPS radial velocities [Osborne et al. 2025](https://ui.adsabs.harvard.edu/abs/2025A%26A...693A...4O/abstract)
+- Characterisation of TOI-406 as a showcase of the THIRSTEE program: A two-planet system straddling the M-dwarf density gap [Lacedelli et al. 2024](https://ui.adsabs.harvard.edu/abs/2024A%26A...692A.238L/abstract)
+- Architecture of TOI-561 planetary system [Piotto et al. 2024](https://ui.adsabs.harvard.edu/abs/2024MNRAS.535.2763P/abstract)
+- The inflated, eccentric warm Jupiter TOI-4914 b orbiting a metal-poor star, and the hot Jupiters TOI-2714 b and TOI-2981 b [Mantovan et al. 2024c](https://ui.adsabs.harvard.edu/abs/2024A%26A...691A..67M/abstract)
+- The K2-24 planetary system revisited by CHEOPS [Nascimbeni et al. 2024](https://ui.adsabs.harvard.edu/abs/2024A%26A...690A.349N/abstract)
+- The GAPS Programme at TNG. LVIII. Two multi-planet systems with long-period substellar companions around metal-rich stars [Ruggieri et al. 2024](https://ui.adsabs.harvard.edu/abs/2024A%26A...689A.235R/abstract)
+- Characterisation of the warm-Jupiter TOI-1130 system with CHEOPS and a photo-dynamical approach [Borsato et al. 2024](https://ui.adsabs.harvard.edu/abs/2024A%26A...689A..52B/abstract)
+- Trio of super-Earth candidates orbiting K-dwarf HD 48948: a new habitable zone candidate [Dalal et al. 2024](https://ui.adsabs.harvard.edu/abs/2024MNRAS.531.4464D/abstract)
+- Disproving the High-eccentricity Planet HD 220773b [Carleo et al. 2024](https://ui.adsabs.harvard.edu/abs/2024RNAAS...8..161C/abstract)
+- Revisiting the warm sub-Saturn TOI-1710b: The impact of stellar activity on the mass measurement [Orell-Miquel et al. 2024](https://ui.adsabs.harvard.edu/abs/2024A%26A...684A..96O/abstract)
+- The compact multi-planet system GJ 9827 revisited with ESPRESSO [Passegger et al. 2024](https://ui.adsabs.harvard.edu/abs/2024A%26A...684A..22P/abstract)
+- Orbital obliquity of the young planet TOI-5398 b and the evolutionary history of the system [Mantovan et al. 2024b](https://ui.adsabs.harvard.edu/abs/2024A%26A...684L..17M/abstract)
+- Gliese 12 b, a temperate Earth-sized planet at 12 parsecs discovered with TESS and CHEOPS [Dholakia & Palethorpe et al. 2024](https://ui.adsabs.harvard.edu/abs/2024MNRAS.531.1276D/abstract)
+- The GAPS Programme at TNG. LIII. New insights on the peculiar XO-2 system [Ruggieri et al. 2024](https://ui.adsabs.harvard.edu/abs/2024A%26A...684A.116R/abstract)
+- The GAPS programme at TNG. L. TOI-4515 b: An eccentric warm Jupiter orbiting a 1.2 Gyr-old G-star [Carleo et al. 2024](https://ui.adsabs.harvard.edu/abs/2024A%26A...682A.135C/abstract)
+- GAPS XLIX. TOI-5398, the youngest compact multi-planet system composed of an inner sub-Neptune and an outer warm Saturn [Mantovan et al. 2024a](https://ui.adsabs.harvard.edu/abs/2024A%26A...682A.129M/abstract).
+- Confronting compositional confusion through the characterization of the sub-Neptune orbiting HD 77946 [Palethorpe et al. 2024](https://ui.adsabs.harvard.edu/abs/2024MNRAS.529.3323P/abstract)
+- TASTE. V. A new ground-based investigation of orbital decay in the ultra-hot Jupiter WASP-12b [Leonardi et al. 2024](https://ui.adsabs.harvard.edu/abs/2024A%26A...686A..84L/abstract)
+- Photometric follow-up of the 20 Myr old multi-planet host star V1298 Tau with CHEOPS and ground-based telescopes [Damasso et al. 2023](https://ui.adsabs.harvard.edu/abs/2023A%26A...680A...8D/abstract)
+- The GAPS programme at TNG. XLIII. A massive brown dwarf orbiting the active M dwarf TOI-5375 [Maldonado et al. 2023](https://ui.adsabs.harvard.edu/abs/2023A%26A...674A.132M/abstract)
+- The GAPS Programme at TNG. XLII. A characterisation study of the multi-planet system around the 400 Myr-old star HD 63433 (TOI-1726) [Damasso et al. 2023](https://ui.adsabs.harvard.edu/abs/2023A%26A...672A.126D/abstract)
+- Discovering planets with PLATO: Comparison of algorithms for stellar activity filtering [Canocchi et al. 2023](https://ui.adsabs.harvard.edu/abs/2023A%26A...672A.144C/abstract)
+- A new dynamical modeling of the WASP-47 system with CHEOPS observations [Nascimbeni et al. 2023](https://ui.adsabs.harvard.edu/abs/2023A%26A...673A..42N/abstract)
+- Independent Validation of the Temperate Super-Earth HD 79211 b using HARPS-N [DiTomasso et al. 2023](https://ui.adsabs.harvard.edu/abs/2023AJ....165...38D/abstract)
+- Kepler-102: Masses and Compositions for a Super-Earth and Sub-Neptune Orbiting an Active Star [Brinkman et al. 2023](https://ui.adsabs.harvard.edu/abs/2023AJ....165...74B/abstract)
+- GAPS XXXVII. A precise density measurement of the young ultra-short period planet TOI-1807 b [Nardiello et al. (2022)](https://ui.adsabs.harvard.edu/abs/2022A%26A...664A.163N/abstract)
+- Investigating the architecture and internal structure of the TOI-561 system planets with CHEOPS, HARPS-N, and TESS [Lacedelli et al. (2022)](https://ui.adsabs.harvard.edu/abs/2022MNRAS.511.4551L/abstract)
+- Multi-mask least-squares deconvolution: extracting RVs using tailored masks [Lienhard et al. (2022)](https://ui.adsabs.harvard.edu/abs/2022MNRAS.513.5328L/abstract)
+- TIC 257060897b: An inflated, low-density, hot-Jupiter transiting a rapidly evolving subgiant star [Montalto et al. (2022)](https://ui.adsabs.harvard.edu/abs/2022MNRAS.509.2908M/abstract)
+- A PSF-based Approach to TESS High quality data Of Stellar clusters (PATHOS) - IV. Candidate exoplanets around stars in open clusters: frequency and age-planetary radius distribution [Nardiello et al. (2021)](https://ui.adsabs.harvard.edu/abs/2021MNRAS.505.3767N/abstract)
+- An unusually low density ultra-short period super-Earth and three mini-Neptunes around the old star TOI-561 [Lacedelli et al. (2021)](https://ui.adsabs.harvard.edu/abs/2021MNRAS.501.4148L/abstract)
+- GAPS XXIX. No detection of reflected light from 51 Peg b using optical high-resolution spectroscopy [Scandariato et al. (2021)](https://ui.adsabs.harvard.edu/abs/2021A%26A...646A.159S/abstract)
+- GAPS XXVIII. A pair of hot-Neptunes orbiting the young star TOI-942 [Carleo et al. (2021)](https://ui.adsabs.harvard.edu/abs/2021A%26A...645A..71C/abstract)
+- A PSF-based Approach to TESS High quality data Of Stellar clusters (PATHOS) – III. Exploring the properties of young associations through their variables, dippers, and candidate exoplanets [Nardiello 2020](https://ui.adsabs.harvard.edu/abs/2020MNRAS.498.5972N/abstract)
+- A PSF-based Approach to TESS High quality data Of Stellar clusters (PATHOS) – II. Search for exoplanets in open clusters of the Southern ecliptic hemisphere and their frequency [Nardiello et al. 2020](https://ui.adsabs.harvard.edu/abs/2020MNRAS.495.4924N/abstract)
+- The GAPS Programme at TNG. XXI. A GIARPS case study of known young planetary candidates: confirmation of HD 285507 b and refutation of AD Leonis b [Carleo et al. 2020](https://ui.adsabs.harvard.edu/abs/2020A%26A...638A...5C/abstract)
+- An ultra-short period rocky super-Earth orbiting the G2-star HD 80653 [Frustagli et al. 2020](https://ui.adsabs.harvard.edu/abs/2020A%26A...633A.133F/abstract)
+- K2-111: an old system with two planets in near-resonance [Mortier et al. (2020)](https://ui.adsabs.harvard.edu/abs/2020MNRAS.499.5004M/abstract)
+- An extremely low-density and temperate giant exoplanet [Santerne et al. 2019](https://ui.adsabs.harvard.edu/abs/2019arXiv191107355S/abstract)
+- Using HARPS-N to characterize the long-period planets in the PH-2 and Kepler-103 systems [Dubber et al. 2019](https://ui.adsabs.harvard.edu/abs/2019MNRAS.490.5103D/abstract)
+- A possibly inflated planet around the bright young star DS Tucanae A [Benatti et al. 2019](https://ui.adsabs.harvard.edu/abs/2019A%26A...630A..81B/abstract)
+- K2-291b: A Rocky Super-Earth in a 2.2 day Orbit [Kosiarek et al. 2019](https://ui.adsabs.harvard.edu/abs/2019AJ....157..116K/abstract)
+- Masses and radii for the three super-Earths orbiting GJ 9827, and implications for the composition of small exoplanets [Rice et al. 2019](https://ui.adsabs.harvard.edu/abs/2019MNRAS.484.3731R/abstract)
+- The GAPS Programme with HARPS-N at TNG. XVII. Line profile indicators and kernel regression as diagnostics of radial-velocity variations due to stellar activity in solar-like stars [Lanza et al. 2018](https://ui.adsabs.harvard.edu/abs/2018A%26A...616A.155L/abstract)
+- An Ultra-short Period Rocky Super-Earth with a Secondary Eclipse and a Neptune-like Companion around K2-141 [Malavolta et al. 2018](https://ui.adsabs.harvard.edu/abs/2018AJ....155..107M/abstract)
+- The Kepler-19 System: A Thick-envelope Super-Earth with Two Neptune-mass Companions Characterized Using Radial Velocities and Transit Timing Variations [Malavolta et al. 2017](https://ui.adsabs.harvard.edu/abs/2017AJ....153..224M/abstract)
+- The GAPS Programme with HARPS-N at TNG. XII. Characterization of the planetary system around HD 108874 [Benatti et al. 2017](https://ui.adsabs.harvard.edu/abs/2017A%26A...599A..90B/abstract)
+- HADES RV program with HARPS-N at the TNG GJ 3998: An early M-dwarf hosting a system of super-Earths [Affer et al. 2016](https://ui.adsabs.harvard.edu/abs/2016A%26A...593A.117A/abstract)
+- The GAPS programme with HARPS-N at TNG. XI. Pr 0211 in M 44: The first multi-planet system in an open cluster [Malavolta et al. 2016](https://ui.adsabs.harvard.edu/abs/2016A%26A...588A.118M/abstract)
+
+And many more I may have missed!

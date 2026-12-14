@@ -50,8 +50,9 @@ class ModelContainer(object):
         self.ndim = 0
         self.pam_names = ""
 
-        self.Tref = 2460000.000
-
+        self.bjd_offset = 0.0
+        self.reference_time = 2460000.000
+        self.gaia_reference_time = 2457936.87477064
         self.ordered_planets = {}
 
     def model_setup(self):

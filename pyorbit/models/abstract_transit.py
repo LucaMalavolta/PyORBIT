@@ -40,7 +40,7 @@ class AbstractTransit(object):
 
         """ Inherit planet properties to check which parameters 
         are needed for the transit fit """
-        self.Tref = mc.Tref
+        self.reference_time = mc.reference_time
         if self.planet_ref is None:
             return
 
@@ -288,7 +288,7 @@ class AbstractTransit(object):
                                                parameter_values[prepend+'mean_long'],
                                                parameter_values[prepend+'e'],
                                                parameter_values[prepend+'omega'],
-                                               parameter_values[prepend+'Omega']) + self.Tref
+                                               parameter_values[prepend+'Omega']) + self.reference_time
 
 
     @staticmethod
@@ -315,11 +315,11 @@ class AbstractTransit(object):
         return times, np.r_[0, np.cumsum(counts)]
 
     @staticmethod
-    def _projected_positions(parameter_values, tref, times):
+    def _projected_positions(parameter_values, reference_time, times):
         true_anomaly, distance = kepler_exo.kepler_compute_trueanomaly_orbitaldistance(
             times,
             parameter_values['a_Rs'],
-            parameter_values['Tc'] - tref,
+            parameter_values['Tc'] - reference_time,
             parameter_values['P'],
             parameter_values['e'],
             parameter_values['omega'],

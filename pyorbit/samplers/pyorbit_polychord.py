@@ -50,7 +50,7 @@ def pyorbit_polychord(config_in, input_datasets=None, return_output=None):
     # os.system("mkdir -p " +output_directory + "chains/clusters")
 
     print()
-    print('Reference Time Tref: ', mc.Tref)
+    print('Reference Time: ', mc.reference_time)
     print()
     print('*************************************************************')
     print()

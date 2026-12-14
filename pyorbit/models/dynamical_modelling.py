@@ -124,22 +124,22 @@ class DynamicalIntegrator:
         try:
             rv_minmax = [np.amin(int_buffer['rv_time']), np.amax(int_buffer['rv_time'])]
         except ValueError:
-            rv_minmax = [mc.Tref-2, mc.Tref+2]
+            rv_minmax = [mc.reference_time-2, mc.reference_time+2]
 
         try:
             t0_minmax = [np.amin(int_buffer['t0_time']), np.amax(int_buffer['t0_time'])]
         except ValueError:
-            t0_minmax = [mc.Tref-2, mc.Tref+2]
+            t0_minmax = [mc.reference_time-2, mc.reference_time+2]
 
         try:
             lc_minmax = [np.amin(int_buffer['lc_time']), np.amax(int_buffer['lc_time'])]
         except ValueError:
-            lc_minmax = [mc.Tref-2, mc.Tref+2]
+            lc_minmax = [mc.reference_time-2, mc.reference_time+2]
 
         self.ti_beg = np.min([rv_minmax[0], t0_minmax[0], lc_minmax[0]]) - 10
         self.ti_end = np.max([rv_minmax[1], t0_minmax[1], lc_minmax[1]]) + 10
         self.ti_int = self.ti_end - self.ti_beg
-        self.ti_ref = np.float64(mc.Tref)
+        self.ti_ref = np.float64(mc.reference_time)
         self.i_step = np.float64(1.e-3)
 
 

@@ -80,7 +80,7 @@ class RossiterMcLaughlin_Reloaded(AbstractModel, AbstractTransit):
         sample_times, sample_edges = self._exposure_samples(
             bjd, dataset.ancillary['exptime'], grid['time_step'], observed_times=observed_times
         )
-        positions = self._projected_positions(parameter_values, dataset.Tref, sample_times)
+        positions = self._projected_positions(parameter_values, dataset.reference_time, sample_times)
         occulting_positions = self._occulting_positions(positions, sample_edges, parameter_values['R_Rs'])
         ld_par = self._limb_darkening_coefficients(parameter_values)
         convective_c0 = self.retrieve_convective_c0(ld_par, parameter_values)

@@ -81,7 +81,7 @@ class RossiterMcLaughlin_Revolutions(AbstractModel, AbstractTransit):
         sample_times, sample_edges = self._exposure_samples(
             bjd, dataset.ancillary['exptime'], grid['time_step'], observed_times=observed_times
         )
-        positions = self._projected_positions(parameter_values, dataset.Tref, sample_times)
+        positions = self._projected_positions(parameter_values, dataset.reference_time, sample_times)
         ld_par = self._limb_darkening_coefficients(parameter_values)
         mean_mu, mean_rv = self._occulted_surface(
             parameter_values, ld_par, grid, positions, sample_edges
@@ -93,7 +93,7 @@ class RossiterMcLaughlin_Revolutions(AbstractModel, AbstractTransit):
                 dataset.ancillary['ccf_master'], observed_times, 'ccf_master'
             )
             flux = self._transit_flux(
-                parameter_values, dataset.Tref, ld_par, sample_times, sample_edges
+                parameter_values, dataset.reference_time, ld_par, sample_times, sample_edges
             )[:, np.newaxis]
             return (master - local_ccf * (1. - flux)) / flux
 
@@ -179,11 +179,11 @@ class RossiterMcLaughlin_Revolutions(AbstractModel, AbstractTransit):
         np.divide(offset ** 2, width, out=exponent, where=width > 0.)
         return 1. - contrast[:, np.newaxis] * np.exp(-exponent)
 
-    def _transit_flux(self, parameter_values, tref, ld_par, times, sample_edges):
+    def _transit_flux(self, parameter_values, reference_time, ld_par, times, sample_edges):
         params = batman.TransitParams()
         params.a = parameter_values['a_Rs']
         params.inc = parameter_values['i']
-        params.t0 = parameter_values['Tc'] - tref
+        params.t0 = parameter_values['Tc'] - reference_time
         params.per = parameter_values['P']
         params.rp = parameter_values['R_Rs']
         params.ecc = parameter_values['e']

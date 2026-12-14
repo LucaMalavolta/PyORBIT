@@ -91,7 +91,7 @@ class Harmonics(AbstractModel):
                 phi_value = (
                     dataset.x - parameter_values['T0']) / parameter_values['P'] * 2 * np.pi
             else:
-                phi_value = (x0_input + dataset.Tref -
+                phi_value = (x0_input + dataset.reference_time -
                              parameter_values['T0']) / parameter_values['P'] * 2 * np.pi
         else:
             if x0_input is None:

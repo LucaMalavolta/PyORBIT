@@ -3,6 +3,9 @@ from yaml import parser
 import pyorbit
 import argparse
 import sys
+from unittest.mock import patch
+
+from pyorbit.classes.model_container_abstract import ModelContainer
 
 def pyorbit_results():
     # print 'This program is being run by itself'
@@ -96,11 +99,11 @@ def pyorbit_results():
     if args.a is not False:
         plot_dictionary['plot_acf'] = True
     if args.c is not False :
-        plot_dictionary['chains'] = True
+        plot_dictionary['plot_chains'] = True
     if args.t is not False:
-        plot_dictionary['traces'] = True
+        plot_dictionary['plot_traces'] = True
     if args.ln is not False:
-        plot_dictionary['lnprob_chain'] = True
+        plot_dictionary['plot_lnprob_chain'] = True
     if args.fc is not False:
         plot_dictionary['full_correlation'] = True
     if args.dc is not False:
@@ -124,10 +127,10 @@ def pyorbit_results():
     if args.all is not False:
         plot_dictionary['plot_models'] = True
         plot_dictionary['write_models'] = True
-        plot_dictionary['lnprob_chain'] = True
+        plot_dictionary['plot_lnprob_chain'] = True
         plot_dictionary['plot_acf'] = True
-        plot_dictionary['chains'] = True
-        plot_dictionary['traces'] = True
+        plot_dictionary['plot_chains'] = True
+        plot_dictionary['plot_traces'] = True
         plot_dictionary['full_correlation'] = True
         plot_dictionary['common_corner'] = True
         plot_dictionary['dataset_corner'] = True
@@ -213,5 +216,16 @@ def pyorbit_results():
         parameters['print_acf'] = False
         plot_dictionary['plot_acf'] = False
 
-    pyorbit.pyorbit_getresults(config_in, sampler_name, plot_dictionary)
+    #TODO remove in PyORBIT version 13
+    model_setup = ModelContainer.model_setup
+
+    def setup_with_reference_time(mc):
+        if hasattr(mc, 'Tref'):
+            for dataset in mc.dataset_dict.values():
+                if not hasattr(dataset, 'reference_time'):
+                    dataset.reference_time = mc.Tref
+        return model_setup(mc)
+
+    with patch.object(ModelContainer, 'model_setup', setup_with_reference_time):
+        pyorbit.pyorbit_getresults(config_in, sampler_name, plot_dictionary)
     #pyorbit.pyorbit_getresults_getdist(config_in, sampler, plot_dictionary)

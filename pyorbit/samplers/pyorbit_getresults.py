@@ -717,14 +717,25 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
     plt.rc("text", usetex=use_tex)
 
     parameters = config_in["parameters"]
-    plot_config_parameters = config_in.get("plot_parameters") or parameters
+    plot_config_parameters = dict(config_in.get("plot_parameters") or parameters)
+    plot_dictionary = dict(plot_dictionary)
+    #TODO to be updated in PyORBIT version 13
+    for options in (plot_config_parameters, plot_dictionary):
+        for old_key, new_key in (
+            ("chains", "plot_chains"),
+            ("lnprob_chain", "plot_lnprob_chain"),
+            ("traces", "plot_traces"),
+        ):
+            if old_key in options:
+                options.setdefault(new_key, options.pop(old_key))
+
     has_sampler_chain = sampler_name.startswith("emcee")
     plot_defaults = {
         "plot_models": False,
+        "plot_chains": False,
+        "plot_lnprob_chain": False,
         "plot_acf": False,
-        "chains": False,
-        "traces": False,
-        "lnprob_chain": False,
+        "plot_traces": False,
         "full_correlation": False,
         "dataset_corner": False,
         "common_corner": False,
@@ -899,7 +910,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
         except:
             pass
         print()
-        print(" Reference Time Tref: {}".format(mc.Tref))
+        print(" Reference Time: {}".format(mc.reference_time))
         print()
         print(" Data points:{}".format(mc.ndata))
         print(" Dimensions: {}".format(mc.ndim))
@@ -948,7 +959,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
             print("### Please update to the latest version of PyORBIT")
 
         print()
-        print(" Reference Time Tref: {}".format(mc.Tref))
+        print(" Reference Time: {}".format(mc.reference_time))
         print()
         print(" Data points:{}".format(mc.ndata))
         print(" Dimensions: {}".format(mc.ndim))
@@ -996,7 +1007,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
             print("### Please update to the latest version of PyORBIT")
 
         print()
-        print(" Reference Time Tref: {}".format(mc.Tref))
+        print(" Reference Time: {}".format(mc.reference_time))
         print()
         print(" Data points:{}".format(mc.ndata))
         print(" Dimensions: {}".format(mc.ndim))
@@ -1264,7 +1275,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
         #    flat_chain, flat_lnprob)
 
         print()
-        print(" Reference Time Tref: {}".format(mc.Tref))
+        print(" Reference Time: {}".format(mc.reference_time))
         print()
         print(" Data points:{}".format(mc.ndata))
         print(" Dimensions: {}".format(mc.ndim))
@@ -1354,7 +1365,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
         #    flat_chain, flat_lnprob)
 
         print()
-        print(" Reference Time Tref: {}".format(mc.Tref))
+        print(" Reference Time: {}".format(mc.reference_time))
         print()
         print(" Data points:{}".format(mc.ndata))
         print(" Dimensions: {}".format(mc.ndim))
@@ -1485,7 +1496,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
         #    flat_chain, flat_lnprob)
 
         print()
-        print(" Reference Time Tref: {}".format(mc.Tref))
+        print(" Reference Time: {}".format(mc.reference_time))
         print()
         print(" Data points:{}".format(mc.ndata))
         print(" Dimensions: {}".format(mc.ndim))
@@ -2135,7 +2146,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
         mc, chain_sampleMED, warnings=False
     )
 
-    if has_sampler_chain and (plot_dictionary["lnprob_chain"] or plot_dictionary["chains"]):
+    if has_sampler_chain and (plot_dictionary["plot_lnprob_chain"] or plot_dictionary["plot_chains"]):
         print("Plot PRIOR chain ")
 
         fig = plt.figure(figsize=(12, 12))
@@ -2283,7 +2294,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
             print()
             sys.stdout.flush()
 
-    if has_sampler_chain and plot_dictionary["chains"]:
+    if has_sampler_chain and plot_dictionary["plot_chains"]:
         print("Plotting the chains... ")
 
         os.system("mkdir -p " + dir_output + "chains")
@@ -2324,7 +2335,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
         print()
         sys.stdout.flush()
 
-    plot_traces = plot_dictionary["traces"]
+    plot_traces = plot_dictionary["plot_traces"]
     if has_sampler_chain and (parameters.get("compute_gelman_rubin", False) or plot_traces):
         print("Computing the Gelman-Rubin traces...")
         print()
@@ -2692,7 +2703,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
                 dataset, "compute_model_plot", True
             ):
                 print(
-                    "No model plot will be generated for dataset {0:s} (type: {1:s}) ".format(
+                    "Model output for dataset {0:s} (type: {1:s}) is evaluated at observed epochs.".format(
                         dataset_name, dataset.kind
                     )
                 )
@@ -2723,7 +2734,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
                     "start": np.amin(dataset.x),
                     "end": np.amax(dataset.x),
                     "range": np.amax(dataset.x) - np.amin(dataset.x),
-                    "x0_plot": dataset.x - mc.Tref,
+                    "x0_plot": dataset.x - mc.reference_time,
                     "x_plot": dataset.x,
                 }
                 continue
@@ -2821,7 +2832,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
                 bjd_plot[dataset_name]["step_size"],
             )
             bjd_plot[dataset_name]["x0_plot"] = (
-                bjd_plot[dataset_name]["x_plot"] - mc.Tref
+                bjd_plot[dataset_name]["x_plot"] - mc.reference_time
             )
 
             print(
@@ -2867,7 +2878,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
                 bjd_plot["combined"]["end"],
                 bjd_plot["combined"]["step_size"],
             )
-            bjd_plot["combined"]["x0_plot"] = bjd_plot["combined"]["x_plot"] - mc.Tref
+            bjd_plot["combined"]["x0_plot"] = bjd_plot["combined"]["x_plot"] - mc.reference_time
 
             print(
                 "Combined BJD array built with {0:d} data points".format(
@@ -2943,10 +2954,11 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
 
             for kind_name, kind in kinds.items():
                 for dataset_name in kind:
-                    if len(mc.dataset_dict[dataset_name].n_shape) > 1:
+                    dataset = mc.dataset_dict[dataset_name]
+                    if len(dataset.n_shape) > 1:
                         continue
 
-                    if mc.dataset_dict[dataset_name].compute_plot is False:
+                    if dataset.compute_plot is False:
                         continue
 
                     try:
@@ -3006,27 +3018,28 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
                         alpha=0.5,
                     )
 
-                    if getattr(dataset, "compute_model_plot", True):
+                    for prefix, label, color, zorder in (
+                        ("", "Median-corresponding model", "C1", 10),
+                        ("MAP_", "MAP-corresponding model", "C2", 9),
+                        ("sampleMED_", "sampleMED-corresponding model", "C5", 8),
+                    ):
+                        if getattr(dataset, "compute_model_plot", True):
+                            prediction = bjd_plot[prefix + "model_x"][dataset_name]["complete"]
+                            style = {}
+                        else:
+                            observed = bjd_plot[prefix + "model_out"][dataset_name]
+                            prediction = (
+                                observed["complete"] - observed["systematics"] - observed["time_independent"]
+                            )
+                            style = {"marker": "x", "linestyle": "none"}
+
                         ax_0.plot(
                             bjd_plot[dataset_name]["x_plot"],
-                            bjd_plot["model_x"][dataset_name]["complete"],
-                            label="Median-corresponding model",
-                            color="C1",
-                            zorder=10,
-                        )
-                        ax_0.plot(
-                            bjd_plot[dataset_name]["x_plot"],
-                            bjd_plot["MAP_model_x"][dataset_name]["complete"],
-                            label="MAP-corresponding model",
-                            color="C2",
-                            zorder=9,
-                        )
-                        ax_0.plot(
-                            bjd_plot[dataset_name]["x_plot"],
-                            bjd_plot["sampleMED_model_x"][dataset_name]["complete"],
-                            label="sampleMED-corresponding model",
-                            color="C5",
-                            zorder=8,
+                            prediction,
+                            label=label,
+                            color=color,
+                            zorder=zorder,
+                            **style,
                         )
 
                     ax_0.set_ylabel("Same as input data")
@@ -3142,8 +3155,17 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
                     if len(dataset.n_shape) > 1:
                         continue
 
+                    output_models = {}
                     for model_name in dataset.models:
-                        if getattr(mc.models[model_name], "systematic_model", False):
+                        model = mc.models[model_name]
+                        parent_name = getattr(model, "parent_model", None)
+                        if parent_name is None:
+                            output_models[model_name] = model
+                        elif parent_name in bjd_plot[plot_out_keyword][dataset_name]:
+                            output_models[parent_name] = mc.parent_models[parent_name]
+
+                    for model_name, model in output_models.items():
+                        if getattr(model, "systematic_model", False):
                             continue
 
                         fileout = open(
@@ -3157,14 +3179,14 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
                             np.size(bjd_plot[dataset_name]["x_plot"])
                         )
 
-                        for common_ref in mc.models[model_name].common_ref:
+                        for common_ref in model.common_ref:
                             if common_ref in planet_pams:
                                 if "P" in planet_pams[common_ref]:
                                     phase = (
                                         dataset.x0 / planet_pams[common_ref]["P"]
                                     ) % 1
                                     phase_plot = (
-                                        (bjd_plot[dataset_name]["x_plot"] - mc.Tref)
+                                        (bjd_plot[dataset_name]["x_plot"] - mc.reference_time)
                                         / planet_pams[common_ref]["P"]
                                     ) % 1
                                     if "Tc" in planet_pams[common_ref]:
@@ -3187,7 +3209,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
                                             dataset.x0 % planet_pams[common_ref]["P"]
                                         )
                                         tc_folded_plot = (
-                                            bjd_plot[dataset_name]["x_plot"] - mc.Tref
+                                            bjd_plot[dataset_name]["x_plot"] - mc.reference_time
                                         ) % planet_pams[common_ref]["P"]
 
                         if plot_dictionary.get("veuz_compatibility", False):
@@ -3294,10 +3316,10 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
                             )
                         fileout.close()
 
-                        if getattr(mc.models[model_name], "systematic_model", False):
+                        if getattr(model, "systematic_model", False):
                             continue
 
-                        if getattr(mc.models[model_name], "jitter_model", False):
+                        if getattr(model, "jitter_model", False):
                             continue
 
                         fileout = open(
@@ -3357,8 +3379,8 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
                             fileout.close()
 
                         if (
-                            getattr(mc.models[model_name], "model_class", False)
-                            in oversampled_models
+                            model_name not in getattr(mc, "parent_models", {})
+                            and getattr(model, "model_class", False) in oversampled_models
                         ):
                             """
                             Additional output to deal with under-sampled lightcurves, i.e. when folding
@@ -3368,24 +3390,24 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
                             """
 
                             parameter_values = {}
-                            for common_ref in mc.models[model_name].common_ref:
+                            for common_ref in model.common_ref:
                                 parameter_values.update(
                                     mc.common_models[common_ref].convert(chain_ref)
                                 )
                             parameter_values.update(
-                                mc.models[model_name].convert(chain_ref, dataset_name)
+                                model.convert(chain_ref, dataset_name)
                             )
 
                             fileout = open(
                                 dir_models + dataset_name + '_' + model_name + '_oversampled.dat', 'w')
 
-                            if getattr(mc.models[model_name], 'model_class', False) in transit_oversampled_models:
-                                mc.models[model_name].update_parameter_values(parameter_values)
+                            if getattr(model, 'model_class', False) in transit_oversampled_models:
+                                model.update_parameter_values(parameter_values)
                                 x_range = np.linspace(
                                     -parameter_values['P']/parameter_values['a_Rs'],
                                     parameter_values['P']/parameter_values['a_Rs'], 5000, endpoint=True)
-                            #elif getattr(mc.models[model_name], 'model_class', False) in eclipse_oversampled_models:
-                            #    mc.models[model_name].update_parameter_values(parameter_values)
+                            #elif getattr(model, 'model_class', False) in eclipse_oversampled_models:
+                            #    model.update_parameter_values(parameter_values)
                             #    x_range = np.linspace(
                             #        -parameter_values["P"] / parameter_values["a_Rs"],
                             #        parameter_values["P"] / parameter_values["a_Rs"],
@@ -3393,10 +3415,10 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
                             #        endpoint=True,
                             #    )
                             elif (
-                                getattr(mc.models[model_name], "model_class", False)
+                                getattr(model, "model_class", False)
                                 in eclipse_oversampled_models
                             ):
-                                mc.models[model_name].update_parameter_values(
+                                model.update_parameter_values(
                                     parameter_values
                                 )
                                 x_range = (
@@ -3424,11 +3446,11 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
                                     "Tc_" + repr(i_sub) in parameter_values
                                     and "Tc" not in parameter_values
                                 ):
-                                    parameter_values["Tc"] = dataset.Tref
+                                    parameter_values["Tc"] = dataset.reference_timerence_time
                                     break
 
                             try:
-                                delta_T = parameter_values["Tc"] - dataset.Tref
+                                delta_T = parameter_values["Tc"] - dataset.reference_time
                             except KeyError:
                                 delta_T = (
                                     kepler_exo.kepler_compute_deltaTc_from_meanlong(
@@ -3440,7 +3462,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
                                     )
                                 )
 
-                            y_plot = mc.models[model_name].compute(
+                            y_plot = model.compute(
                                 parameter_values, dataset, x_range + delta_T
                             )
 
@@ -3462,9 +3484,13 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
                     else:
                         fileout.write("# time model \n")
 
+                    full_model_key = (
+                        plot_x_keyword if getattr(dataset, "compute_model_plot", True)
+                        else plot_out_keyword
+                    )
                     for x, mod in zip(
                         bjd_plot[dataset_name]["x_plot"],
-                        bjd_plot[plot_x_keyword][dataset_name]["complete"],
+                        bjd_plot[full_model_key][dataset_name]["complete"],
                     ):
                         fileout.write("{0:f} {1:f} \n".format(x, mod))
                     fileout.close()
@@ -3472,7 +3498,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
                 for model in planet_pams:
                     try:
                         RV_out = kepler_exo.kepler_compute_rv_deltabjd(
-                            bjd_plot["combined"]["x_plot"] - mc.Tref,
+                            bjd_plot["combined"]["x_plot"] - mc.reference_time,
                             planet_pams[model]["K"],
                             planet_pams[model]["P"],
                             planet_pams[model]["mean_long"],
@@ -3521,7 +3547,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
                             Tc_range = (
                                 x_range * planet_pams[model]["P"]
                                 + planet_pams[model]["Tc"]
-                                - mc.Tref
+                                - mc.reference_time
                             )
                             RV_out = kepler_exo.kepler_compute_rv_deltabjd(
                                 Tc_range,

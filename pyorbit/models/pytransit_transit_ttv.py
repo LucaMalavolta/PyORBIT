@@ -91,7 +91,7 @@ class PyTransit_Transit_TTV(AbstractModel, AbstractTransit):
             return self.pytransit_models[dataset.name_ref].evaluate(
                 parameter_values['R_Rs'],
                 self.ld_vars,
-                parameter_values['Tc'] - dataset.Tref,
+                parameter_values['Tc'] - dataset.reference_time,
                 parameter_values['P'],
                 parameter_values['a_Rs'],
                 parameter_values['i'] * constants.deg2rad,
@@ -107,7 +107,7 @@ class PyTransit_Transit_TTV(AbstractModel, AbstractTransit):
             return self.pytransit_plot[dataset.name_ref].evaluate(
                 parameter_values['R_Rs'],
                 self.ld_vars,
-                parameter_values['Tc'] - dataset.Tref,
+                parameter_values['Tc'] - dataset.reference_time,
                 parameter_values['P'],
                 parameter_values['a_Rs'],
                 parameter_values['i'] * constants.deg2rad,

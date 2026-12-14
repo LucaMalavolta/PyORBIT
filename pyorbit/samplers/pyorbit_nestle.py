@@ -89,7 +89,7 @@ def pyorbit_nestle(config_in, input_datasets=None, return_output=None):
     print('Number of live points:', nlive)
     print('Number of threads:', nthreads)
 
-    print('Reference Time Tref: ', mc.Tref)
+    print('Reference Time: ', mc.reference_time)
     print()
     print('*************************************************************')
     print()

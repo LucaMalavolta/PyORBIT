@@ -177,7 +177,7 @@ Given `x` as the array with the time of the observations, `y` as the array with 
 x_range = np.max(x) - np.min(x)
 y_range = np.max(y) - np.min(y)
 y_trend = np.abs(y_range/x_range)
-y_diff = np.abs(np.mean(x)-Tref) * y_trend + 1000.
+y_diff = np.abs(np.mean(x)-reference_time) * y_trend + 1000.
 offset_boundaries = [np.min(y) - 10.*y_diff, np.max(y) + 10.*y_diff]
 ```
 where $T_{\rm ref}$ is the reference time specified in the parame 

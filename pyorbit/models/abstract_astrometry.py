@@ -112,19 +112,19 @@ class AbstractAstrometry(object):
                 parameter_values[prepend+'mean_long'],
                 parameter_values[prepend+'e'],
                 parameter_values[prepend+'omega'],
-                parameter_values[prepend+'Omega']) + self.Tref
+                parameter_values[prepend+'Omega']) + self.reference_time
 
         if self.compute_mean_longitude:
             parameter_values[prepend+'mean_long'] = kepler_exo.kepler_compute_meanlong_from_deltaTc(
                 parameter_values[prepend+'P'],
-                parameter_values[prepend+'Tc'] - self.Tref,
+                parameter_values[prepend+'Tc'] - self.reference_time,
                 parameter_values[prepend+'e'],
                 parameter_values[prepend+'omega'],
                 parameter_values[prepend+'Omega'])
 
             parameter_values[prepend+'Tperi'] = kepler_exo.kepler_compute_deltaTperi_from_deltaTc(
                     parameter_values[prepend+'P'],
-                    parameter_values[prepend+'Tc'] - self.Tref,
+                    parameter_values[prepend+'Tc'] - self.reference_time,
                     parameter_values[prepend+'e'],
                     parameter_values[prepend+'omega'])
         else:

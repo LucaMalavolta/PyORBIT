@@ -1,8 +1,9 @@
 ###### GitHub forks ######
 PyDE @ git+https://github.com/LucaMalavolta/PyDE_numpy2.git
 batman-package @ git+https://github.com/LucaMalavolta/batman.git
+pytrades
+
 # TRADES needs pytrades_lib.so built for CPython 3.14 on Linux x86_64.
-#trades @ git+https://github.com/LucaMalavolta/trades.git ; sys_platform == "linux" and platform_machine == "x86_64" and implementation_name == "cpython" and python_version == "3.14"
 
 # Optional packages kept disabled.
 #orbitize >= 3.4.0

@@ -48,7 +48,7 @@ models:
     planets:
       - b
 parameters:
-  Tref: 2459750.00
+  reference_time: 2459750.00
 solver:
   pyde:
     ngen: 50000
@@ -161,7 +161,7 @@ models:
     planets:
       - b
 parameters:
-  Tref: 2459750.00
+  reference_time: 2459750.00
 solver:
   pyde:
     ngen: 50000

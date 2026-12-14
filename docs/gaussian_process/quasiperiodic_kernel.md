@@ -205,7 +205,7 @@ models:
     boundaries:
       Hamp: [0.0, 100.0] # same range for all datasets
 parameters:
-  Tref: 59200.00
+  reference_timerence_time: 59200.00
 solver:
   pyde:
     ngen: 50000

@@ -271,7 +271,7 @@ class CommonPlanets(AbstractCommon):
 
     def initialize_model(self, mc, **kwargs):
 
-        self.Tref = mc.Tref
+        self.reference_time = mc.reference_time
 
         self.use_circular_orbit = kwargs.get('use_circular_orbit', False)
         self.orbit = kwargs.get('orbit', self.orbit)
@@ -592,19 +592,19 @@ class CommonPlanets(AbstractCommon):
                 parameter_values[prepend+'mean_long'],
                 parameter_values[prepend+'e'],
                 parameter_values[prepend+'omega'],
-                parameter_values[prepend+'Omega']) + self.Tref
+                parameter_values[prepend+'Omega']) + self.reference_time
 
         if self.compute_mean_longitude:
             parameter_values[prepend+'mean_long'] = kepler_exo.kepler_compute_meanlong_from_deltaTc(
                 parameter_values[prepend+'P'],
-                parameter_values[prepend+'Tc'] - self.Tref,
+                parameter_values[prepend+'Tc'] - self.reference_time,
                 parameter_values[prepend+'e'],
                 parameter_values[prepend+'omega'],
                 parameter_values[prepend+'Omega'])
 
             parameter_values[prepend+'Tperi'] = kepler_exo.kepler_compute_deltaTperi_from_deltaTc(
                     parameter_values[prepend+'P'],
-                    parameter_values[prepend+'Tc'] - self.Tref,
+                    parameter_values[prepend+'Tc'] - self.reference_time,
                     parameter_values[prepend+'e'],
                     parameter_values[prepend+'omega'])
         else:

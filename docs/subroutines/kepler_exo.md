@@ -56,7 +56,7 @@ periastron passage `Tperi` is known.
 
 `kepler_compute_rv_deltabjd(bjd_tref, rv_semiamplitude, period, mean_long, ecc,
 omega_deg, Omega_deg=0.0)` computes the same radial velocity using times
-relative to the reference epoch, `bjd_tref = BJD - Tref`, and the mean longitude
+relative to the reference epoch, `bjd_tref = BJD - reference_time`, and the mean longitude
 at the reference epoch.
 
 For nearly circular orbits, `abs(ecc) < 1e-3`, the routines use the mean anomaly

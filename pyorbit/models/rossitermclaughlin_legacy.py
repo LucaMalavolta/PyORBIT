@@ -299,7 +299,7 @@ class RossiterMcLaughlin_Legacy(AbstractModel, AbstractTransit):
             true_anomaly, orbital_distance_ratio = kepler_exo.kepler_compute_trueanomaly_orbitaldistance(
                 bjd_oversampling,
                 parameter_values['a_Rs'],
-                parameter_values['Tc']-dataset.Tref,
+                parameter_values['Tc']-dataset.reference_time,
                 parameter_values['P'],
                 parameter_values['e'],
                 parameter_values['omega'],

@@ -121,13 +121,13 @@ class Batman_Transit(AbstractModel, AbstractTransit):
                 coeff[index] = parameter_values[name]
             options = self.code_options[dataset.name_ref]
             return circular_transit(jnp.asarray(times), parameter_values['P'],
-                parameter_values['Tc'] - dataset.Tref, parameter_values['R_Rs'],
+                parameter_values['Tc'] - dataset.reference_time, parameter_values['R_Rs'],
                 parameter_values['a_Rs'], parameter_values['i']*np.pi/180.,
                 jnp.asarray(coeff), options['exp_time'], samples=options['sample_factor'])
 
         self.batman_params.a = parameter_values['a_Rs']
         self.batman_params.inc = parameter_values['i']
-        self.batman_params.t0 = parameter_values['Tc'] - dataset.Tref
+        self.batman_params.t0 = parameter_values['Tc'] - dataset.reference_time
 
         self.batman_params.per = parameter_values['P']  # orbital period
         # planet radius (in units of stellar radii)

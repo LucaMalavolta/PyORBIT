@@ -77,7 +77,7 @@ dataset when `use_improved_model: False` selects the residual-CCF formulation.
 * sets the time sampling for each exposure. The stellar-surface calculation
   and the improved model's transit light curve use the same sub-exposure times.
 
-When evaluating the model at explicitly supplied times, use `BJD - Tref`.
+When evaluating the model at explicitly supplied times, use `BJD - reference_time`.
 The original observation times use their own exposure durations. New times
 use the mean duration and require a shared velocity axis and, in the improved
 model, a shared master CCF.

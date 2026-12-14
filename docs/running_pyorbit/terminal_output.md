@@ -59,7 +59,7 @@ LaTeX disabled by default
 
 emcee version:  3.1.6
 
- Reference Time Tref: 56456
+ Reference Time: 56456
 
  Dimensions = 21
  Nwalkers = 84

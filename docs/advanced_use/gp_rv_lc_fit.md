@@ -164,7 +164,7 @@ The rest of the configuration file looks as usual.
 ```{code-block} yaml
 :lineno-start: 129
 parameters:
-  Tref: 59200.00
+  reference_time: 59200.00
   safe_reload: True
   use_tex: False
   low_ram_plot: True

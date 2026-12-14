@@ -127,7 +127,7 @@ models:
     correlated_variable: corr
     order: 1
 parameters:
-  Tref: 0.00 #BJD-2450000; istante arbitrario, più o meno centrale
+  reference_time: 0.00 #BJD-2450000; istante arbitrario, più o meno centrale
 solver:
   pyde:
     ngen: 20000
@@ -184,7 +184,7 @@ models:
     correlated_variable: corr
     order: 1
 parameters:
-  Tref: 0.00 #BJD-2450000; istante arbitrario, più o meno centrale
+  reference_time: 0.00 #BJD-2450000; istante arbitrario, più o meno centrale
 solver:
   pyde:
     ngen: 20000

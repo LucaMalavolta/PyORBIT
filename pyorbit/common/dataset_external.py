@@ -42,7 +42,7 @@ class DatasetExternal(Dataset):
         self.model_class = 'dataset'
         self.list_pams = OrderedSet()
 
-        self.Tref = None
+        self.reference_time = None
         self.residuals = None
         self.residuals_for_regression = None
         self.model = None
@@ -80,10 +80,10 @@ class DatasetExternal(Dataset):
 
         return None
 
-    def define_dataset_base(self, data_input, Tref, update=False,
+    def define_dataset_base(self, data_input, reference_time, update=False,
                             flag_shutdown_jitter=False):
         # Add a flag to save internally the input dataset
-        self.Tref = Tref
+        self.reference_time = reference_time
         """This method does nothing as there no dataset parameters for external datasets."""
         self.model_reset()
 

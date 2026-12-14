@@ -60,7 +60,10 @@ class GaiaDR4AstrometricOrbit(AbstractModel, AbstractAstrometry):
 
 
     def initialize_model(self, mc, **kwargs):
-        self.Tref = mc.Tref
+
+        self.reference_time = mc.reference_time
+        self.gaia_reference_time = mc.gaia_reference_time
+
         """Read fixed geometry conventions from the model configuration."""
         self.scan_angle_column = kwargs.get(
             "scan_angle_column", self.scan_angle_column

@@ -57,7 +57,7 @@ Model-wide keywords, with the default value in boldface.
 
 
 If `x_zero` is omitted,
-PyORBIT selects `Tref` when it lies inside a dataset and otherwise uses an
+PyORBIT selects `reference_timerence_timerence_timerence_time` when it lies inside a dataset and otherwise uses an
 average epoch.
 
 ## Examples
