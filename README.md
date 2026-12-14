@@ -48,6 +48,61 @@
 | Results | `pyorbit_results nautilus` runs to the end (it crashes in 12.0.1); Gelman–Rubin trace in one pass; the last point of chunked GP predictions is no longer dropped. | on |
 | Small fixes | `starts:` values of e and omega are converted correctly. | on |
 
+## Why these changes, and why they make fits faster
+
+**Short version.** Most of PyORBIT 12's time went into Python bookkeeping and waiting, not into the
+mathematics. Each likelihood call was slow because of interpreter overhead, and the samplers'
+workers sat idle between small tasks. On top of that, saves and the samplers' own housekeeping were
+done on a single core. We compiled the likelihood, changed how work is handed to the cores, and
+moved the remaining serial work off the critical path. The model and its likelihood values stay
+exactly those of PyORBIT 12. The few options that change a sampler's path (`queue_mult`,
+`fast_trainer`) are opt-in and give statistically equivalent results.
+
+- **One compiled function for the likelihood.** In PyORBIT 12 one log-probability call walks through
+  model objects and dictionaries and runs dozens of small numpy operations on arrays of a few hundred
+  points. Each step has a fixed Python cost, and together they dominate. `pyorbit/fast/` translates
+  the configured model once, at start-up, into flat arrays and one numba-compiled kernel: parameter
+  transformations, priors, Kepler solver, offsets, jitters and the S+LEAF GP. Per call, a two-planet
+  GP model went from 3.3 ms to 0.73 ms and a model without GP from 621 µs to 127 µs. Because a
+  translation can be wrong, the kernel is compared with PyORBIT's own Python code at the start of
+  every run, and anything unsupported or different falls back to Python.
+- **All walkers in one call (emcee, PyDE).** PyORBIT 12 sends each walker to a pool of processes,
+  one task per walker. That means pickling parameters, inter-process messages and a process waiting
+  on each result, costs as large as a compiled call itself. Now one call evaluates all walkers of a
+  step on threads in the same process, with no copying. A short GP emcee run on 4 cores went from
+  about 131 s to about 45 s.
+- **The autocorrelation report on several cores (emcee).** At every save PyORBIT prints an
+  autocorrelation report whose cost grows with the square of the chain length. It ran on one core,
+  and in a 200,000-step fit it took 43 % of the emcee stage while the other cores waited. Computing
+  it on worker processes, with the same numbers, cut the stage from 7172 s to 5048 s and raised core
+  use from 58 % to 83 %.
+- **Keeping dynesty's workers busy.** PyORBIT 12 gives each worker one proposal per round, so every
+  worker waits for the slowest proposal of the round (slice sampling varies a lot in cost).
+  `queue_mult` hands out several proposals per worker, and `pin_workers` keeps each worker on its own
+  core. Together they lifted core use from 60–70 % to 75–80 % and calls per second by 1.1–1.3×.
+  The compiled plan is built before the pool starts so every worker inherits it, and the prior
+  transform runs in one array operation (248 µs to 11 µs).
+- **Fewer, larger dynesty checkpoints.** dynesty saved every 60 s, but a checkpoint of a long run is
+  hundreds of MB and takes tens of seconds to write, so long runs spent up to a third of their time
+  saving. The default is now 900 s.
+- **Nautilus' own overhead.** Once the likelihood is compiled, 77–82 % of a Nautilus run is spent
+  building its bounds: ellipsoids, passes over all stored points, and neural-network training. The
+  optional `fast_bounds` does the ellipsoid and point work with less repetition and builds the outer
+  bound while the networks train, giving the same run bit for bit. `fast_trainer` trains the networks
+  in a compiled loop instead of scikit-learn. Two costs that grow with the square of the number of
+  calls were also removed: the f_live update and status lines that sort every stored likelihood value.
+  The fit in the table went from 2.33 h to 1.22 h with the compiled likelihood and these two fixes,
+  then to 0.40 h with both options.
+- **Batching on the GPU (tinygp).** With `gpu: true` PyORBIT 12 evaluates one walker at a time on
+  the GPU, including the Keplerians and residuals. Each call launches many tiny GPU operations:
+  9.3 ms per call, of which the GP itself was 0.9 ms. Now the Keplerians and residuals run in the
+  compiled CPU kernel, and one batched JAX call computes the GP term of all walkers at once (about
+  0.13 ms per walker). One emcee step of 232 walkers went from 1.6 s to 0.02 s.
+- **Changes made for reliability, not speed.** Long fits on a batch cluster get stopped at run-time
+  limits, so dynesty and Nautilus now stop cleanly on the cluster's signals, write checkpoints
+  atomically and continue exactly where they stopped. The fixed bugs (in [FAST.md](FAST.md)) made
+  fits crash, run more steps than asked, or start from wrong values.
+
 ## Measured speed
 
 Same configuration files, same hardware (8 cores of an Intel Xeon E5-2650 v4 node, Nautilus on
