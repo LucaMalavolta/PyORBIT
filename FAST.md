@@ -1,27 +1,35 @@
-# PyORBIT 12 fast: changes, options, checks and open work
+# PyORBIT fast paths: changes, options, checks and open work
 
-**Short version.** This tree is PyORBIT 12.0.1 (upstream commit `7b943b4`) plus a compiled likelihood,
-batched evaluation of the walkers, faster and restartable dynesty and Nautilus drivers, a batched
-tinygp path for GPUs, and fixes for bugs found in 12.0.1. Configuration files run unchanged, and
-results agree with unmodified PyORBIT 12 within sampling noise, 4.7–6× faster on CPU fits. Below: how
-to use it, every option, what differs from upstream by default, how it was checked, the measured
-numbers, the limitations, and what could be improved next.
+**Short version.** This branch adds to PyORBIT 12.0.7 a compiled likelihood, batched evaluation of the
+walkers, faster and restartable dynesty and Nautilus drivers, a batched tinygp path for GPUs, and
+fixes for bugs found on the way. Configuration files run unchanged, and results agree with unmodified
+PyORBIT within sampling noise, 4.7–6× faster on CPU fits. Below: where it comes from, how to use it,
+why each change makes fits faster, every option, what differs by default, how it was checked, the
+measured numbers, the limitations, and what could be improved next.
 
-Contents: [Origin](#origin) · [Use](#use) · [Options](#options) ·
-[Behaviour that differs from 12.0.1](#behaviour-that-differs-from-1201) ·
-[Upstream bugs fixed here](#upstream-bugs-fixed-here) · [How it was checked](#how-it-was-checked) ·
+Contents: [Origin and status](#origin-and-status) · [Use](#use) ·
+[Why these changes](#why-these-changes-and-why-they-make-fits-faster) · [Options](#options) ·
+[Behaviour that differs from unmodified PyORBIT](#behaviour-that-differs-from-unmodified-pyorbit) ·
+[Bugs fixed](#bugs-fixed) · [How it was checked](#how-it-was-checked) ·
 [Benchmarks](#benchmarks) · [Limitations and hazards](#limitations-and-hazards) ·
 [Things to improve](#things-to-improve) · [Commits](#commits)
 
-## Origin
+## Origin and status
 
-- Upstream: [LucaMalavolta/PyORBIT](https://github.com/LucaMalavolta/PyORBIT), version 12.0.1, commit
-  `7b943b4` ("Small documentation update"). MIT licence, copyright Luca Malavolta, unchanged.
-- The upstream history is kept; everything after `7b943b4` is this fork. Upstream has moved on since:
-  23 commits up to version 12.0.7 (2026-12-11; bug fixes, a single place for the version number,
-  documentation). They are not merged here. In 12.0.7 at least two of the bugs below are still present
-  (the crash of `pyorbit_results nautilus` and the missing prediction for the last point); the others
-  have not been checked against it.
+- **Developed on PyORBIT 12.0.1** (commit `7b943b4`, which already contains the GPU back-end of pull
+  request #96, `gpu: true`), in
+  [jinglinzhao/PyORBIT_v12-fast](https://github.com/jinglinzhao/PyORBIT_v12-fast).
+- **Merged with PyORBIT main at `12f9cd5`** (12.0.7 plus four commits) on 2026-12-14. The only conflict
+  was `README.md`, where the upstream text is kept. One line of the compiled path had to follow the
+  rename `Tref` → `reference_time`.
+- **The likelihood did not change between 12.0.1 and 12.0.7:** on the six test configurations the
+  unmodified codes give bit-identical log-prior and log-likelihood values at 300 points each. The
+  benchmarks and full-length comparison fits below were made on the 12.0.1-based tree and carry over.
+- **GPU back-end:** no GPU keyword is added or changed (`gpu`, `gpu_device`, `gpu_verbose`,
+  `gpu_workers`, `gpu_vram_fraction`, `PYORBIT_GPU`). With `gpu: true` the compiled CPU likelihood is
+  not built and the GPU code runs as before. The one exception is emcee/PyDE with the tinygp
+  multidimensional quasi-periodic GP, which the GPU batch (`lnprob_batch`) declines: there the GP
+  terms of all walkers go to the GPU in one call.
 - The ideas come from *PyORBIT-fast*, our optimised copy of PyORBIT 11. Only 42 of 135 files are
   identical between PyORBIT 11.0.1 and 12.0.1, and the model container, the Keplerian model, the
   results code and the emcee driver were rewritten. So nothing could be patched over: every change was
@@ -33,16 +41,18 @@ Contents: [Origin](#origin) · [Use](#use) · [Options](#options) ·
 ## Use
 
 ```bash
-# inside an environment where unmodified PyORBIT 12 already works
-source /path/to/PyORBIT_v12-fast/activate.sh
+# inside an environment where PyORBIT 12 already works, to run this checkout without installing it
+source /path/to/this/checkout/activate.sh
 pyorbit_run emcee config.yaml        # or dynesty, nautilus, ...
 pyorbit_results emcee config.yaml
 ```
 
-`activate.sh` puts this tree first on `PYTHONPATH` and the wrappers in `bin/` first on `PATH`, sets
-`PYTHONNOUSERSITE=1`, and sets one BLAS/OpenMP thread per process (the samplers and numba provide the
-parallelism). It does not touch the environment; a new shell goes back to the installed PyORBIT.
-`pip install` of this tree has not been tested.
+Nothing has to be switched on: the compiled likelihood is used whenever the model is supported.
+`activate.sh` is optional. It puts this tree first on `PYTHONPATH` and the wrappers in `bin/` first on
+`PATH`, sets `PYTHONNOUSERSITE=1`, and sets one BLAS/OpenMP thread per process (the samplers and numba
+provide the parallelism). It does not touch the environment; a new shell goes back to the installed
+PyORBIT. `pyorbit.fast` is in the package list of `pyproject.toml`, but a `pip install` of this tree
+has not been tested.
 
 Versions it was tested with: Python 3.14, numpy 2.5.5, scipy 1.18.1, numba 0.68.1, dynesty 3.2.0,
 nautilus-sampler 1.0.6, spleaf 2.1.20, emcee 3.1.6, pyde 2.0, jax / jaxlib 0.12.1, tinygp 0.3.1,
@@ -52,10 +62,65 @@ The first run compiles the numba kernels and caches them in `.numba_cache/` next
 the package, or in `~/.cache/pyorbit_fast` if that is not writable (`PYORBIT_FAST_CACHE_DIR`
 overrides). The cache key includes every source file the kernels depend on, so a cache cannot go stale.
 
+## Why these changes, and why they make fits faster
+
+**Short version.** Most of PyORBIT 12's time went into Python bookkeeping and waiting, not into the
+mathematics. Each likelihood call was slow because of interpreter overhead, and the samplers'
+workers sat idle between small tasks. On top of that, saves and the samplers' own housekeeping were
+done on a single core. We compiled the likelihood, changed how work is handed to the cores, and
+moved the remaining serial work off the critical path. The model and its likelihood values stay
+exactly those of PyORBIT 12. The few options that change a sampler's path (`queue_mult`,
+`fast_trainer`) are opt-in and give statistically equivalent results.
+
+- **One compiled function for the likelihood.** In PyORBIT 12 one log-probability call walks through
+  model objects and dictionaries and runs dozens of small numpy operations on arrays of a few hundred
+  points. Each step has a fixed Python cost, and together they dominate. `pyorbit/fast/` translates
+  the configured model once, at start-up, into flat arrays and one numba-compiled kernel: parameter
+  transformations, priors, Kepler solver, offsets, jitters and the S+LEAF GP. Per call, a two-planet
+  GP model went from 3.3 ms to 0.73 ms and a model without GP from 621 µs to 127 µs. Because a
+  translation can be wrong, the kernel is compared with PyORBIT's own Python code at the start of
+  every run, and anything unsupported or different falls back to Python.
+- **All walkers in one call (emcee, PyDE).** PyORBIT 12 sends each walker to a pool of processes,
+  one task per walker. That means pickling parameters, inter-process messages and a process waiting
+  on each result, costs as large as a compiled call itself. Now one call evaluates all walkers of a
+  step on threads in the same process, with no copying. A short GP emcee run on 4 cores went from
+  about 131 s to about 45 s.
+- **The autocorrelation report on several cores (emcee).** At every save PyORBIT prints an
+  autocorrelation report whose cost grows with the square of the chain length. It ran on one core,
+  and in a 200,000-step fit it took 43 % of the emcee stage while the other cores waited. Computing
+  it on worker processes, with the same numbers, cut the stage from 7172 s to 5048 s and raised core
+  use from 58 % to 83 %.
+- **Keeping dynesty's workers busy.** PyORBIT 12 gives each worker one proposal per round, so every
+  worker waits for the slowest proposal of the round (slice sampling varies a lot in cost).
+  `queue_mult` hands out several proposals per worker, and `pin_workers` keeps each worker on its own
+  core. Together they lifted core use from 60–70 % to 75–80 % and calls per second by 1.1–1.3×.
+  The compiled plan is built before the pool starts so every worker inherits it, and the prior
+  transform runs in one array operation (248 µs to 11 µs).
+- **Fewer, larger dynesty checkpoints.** dynesty saved every 60 s, but a checkpoint of a long run is
+  hundreds of MB and takes tens of seconds to write, so long runs spent up to a third of their time
+  saving. The default is now 900 s.
+- **Nautilus' own overhead.** Once the likelihood is compiled, 77–82 % of a Nautilus run is spent
+  building its bounds: ellipsoids, passes over all stored points, and neural-network training. The
+  optional `fast_bounds` does the ellipsoid and point work with less repetition and builds the outer
+  bound while the networks train, giving the same run bit for bit. `fast_trainer` trains the networks
+  in a compiled loop instead of scikit-learn. Two costs that grow with the square of the number of
+  calls were also removed: the f_live update and status lines that sort every stored likelihood value.
+  The Nautilus benchmark fit went from 2.33 h to 1.22 h with the compiled likelihood and these two fixes,
+  then to 0.40 h with both options.
+- **Batching on the GPU (tinygp).** With `gpu: true` PyORBIT 12 evaluates one walker at a time on
+  the GPU, including the Keplerians and residuals. Each call launches many tiny GPU operations:
+  9.3 ms per call, of which the GP itself was 0.9 ms. Now the Keplerians and residuals run in the
+  compiled CPU kernel, and one batched JAX call computes the GP term of all walkers at once (about
+  0.13 ms per walker). One emcee step of 232 walkers went from 1.6 s to 0.02 s.
+- **Changes made for reliability, not speed.** Long fits on a batch cluster get stopped at run-time
+  limits, so dynesty and Nautilus now stop cleanly on the cluster's signals, write checkpoints
+  atomically and continue exactly where they stopped. The fixed bugs (listed below) made
+  fits crash, run more steps than asked, or start from wrong values.
+
 ## Options
 
-All new YAML keys are optional. Without them a fit behaves as in 12.0.1, except for the fixes in the
-next section.
+All new YAML keys are optional. Without them a fit behaves as in unmodified PyORBIT, except for the
+fixes in the next section. None of these keys exists in PyORBIT 12.0.7.
 
 ### Compiled likelihood
 
@@ -80,7 +145,9 @@ the Python code.
 | Key under `solver: emcee:` | Meaning |
 |---|---|
 | `exact_nsteps` (default `True`) | run `nsteps` steps; `False` gives the old `ceil(nsteps/nsave)*nsave` |
-| `moves` | emcee proposal moves (default: the stretch move, as before) |
+
+The existing `moves` key is unchanged, except that a single move name (`moves: stretch`) now works
+(see the bugs below).
 
 ### dynesty (`solver: nested_sampling:`)
 
@@ -106,40 +173,42 @@ start, so they can be changed when a stopped fit is continued.
 | `nautilus_options: fast_trainer` | false | `float32` or `float64`: network training as a compiled loop (same model and stopping rule; rounding differs, so the run differs as with another seed) |
 | `nautilus_options: speculate` | false | `true` or `auto` (needs `fast_bounds`): start the network training before the split attempt; same numbers |
 
-## Behaviour that differs from 12.0.1
+## Behaviour that differs from unmodified PyORBIT
 
 These are fixes, on by default:
 
-1. **emcee runs exactly `nsteps` steps** (12.0.1 runs `ceil(nsteps/nsave)*nsave`). `exact_nsteps: False`
+1. **emcee runs exactly `nsteps` steps** (12.0.7 runs `ceil(nsteps/nsave)*nsave`). `exact_nsteps: False`
    restores the old count.
 2. **dynesty checkpoints every 900 s**, not every 60 s. A stopped fit continues in the run it was in
    (baseline or maximum-evidence run) with the `dlogz` and `maxcall` of the configuration file
-   (12.0.1 continued with dynesty's defaults), and the baseline run keeps its call limit across a
+   (12.0.7 continues with dynesty's defaults), and the baseline run keeps its call limit across a
    restore (dynesty 3.2.0 restarts the count). Both runs share one pool.
 3. **Nautilus stops cleanly** on SIGUSR2 (the run limit of LSF), SIGTERM and SIGINT: it saves its
    checkpoint and exits with status 128 + signal. It continues with the same random stream when
    started again. An unreadable checkpoint is reported instead of silently starting a new run, and
    `results.p` is written atomically.
 4. **Nautilus accepts a Gaussian prior on a parameter sampled in log space** (for example `Oamp` in
-   `Log_Base2` in the standard activity model). 12.0.1 prints "not implemented yet" and exits with
+   `Log_Base2` in the standard activity model). 12.0.7 prints "not implemented yet" and exits with
    status 0. The transformation is the one PyORBIT's other nested samplers use.
 5. **`starts:` of e and omega** are converted correctly (see the bugs below).
 6. **Results stage:** `pyorbit_results nautilus` runs to the end; the last point of chunked GP
    predictions gets its prediction.
 
-## Upstream bugs fixed here
+## Bugs fixed
 
-All found in PyORBIT 12.0.1 while porting; candidates for upstream pull requests.
+All found in PyORBIT 12.0.1 while porting. Each was looked up again in main at `12f9cd5`
+(12.0.7 + 4 commits) on 2026-12-14 and is still there.
 
-| Bug in 12.0.1 | Effect | Commit |
+| Bug in 12.0.1 and 12.0.7 | Effect | Commit |
 |---|---|---|
+| `moves: <name>` (a single name instead of a dictionary) uses `emcee_moves` before it is defined | emcee stops with `UnboundLocalError` | `da1963e` |
 | `pyorbit_results nautilus` unpacks `np.shape()` of a dictionary, then uses an unset `theta_dictionary` | the results stage of every Nautilus fit crashes | `a82f4cf` |
 | `id_end = -1` for the last chunk of GP predictions (four places in `results_analysis.py`) | the last data point has no prediction in model files and plots | `59d9e6d` |
 | `starts:` of e and omega use cos/sin of degrees as radians, and `sre_sino` is written into the `sre_coso` slot | wrong starting points | `6745b40` |
 | emcee runs `ceil(nsteps/nsave)*nsave` steps | more steps than asked | `da1963e` |
 | `dynesty_call` returns a JAX value from JAX models | reading it starts JAX in the main process; the second dynesty run deadlocks after the fork | `27a14e3` |
 | a restored dynesty run continues with dynesty's defaults and a fresh call budget | a stopped fit can use more than twice its `maxcall` | `27a14e3`, `32f97b9` |
-| a restored dynesty 3.2.0 checkpoint keeps its old queue size | warning, wrong queue | `26bf74b` |
+| a restored dynesty 3.2.0 checkpoint keeps the queue size it was written with | a fit continued with another number of workers gets a warning and the old queue | `26bf74b` |
 | only nlive, bound and sample reach dynesty | slices, walks, bootstrap, ... cannot be set | `86e67d8` |
 | Nautilus refuses Gaussian priors in log space and exits with status 0 | the standard activity model cannot run, and job scripts see success | `f72a9f9` |
 | Nautilus reads its checkpoint inside a bare `except:` | a damaged checkpoint silently starts a new run | `d4fda61` |
@@ -163,11 +232,17 @@ PyORBIT 11 because the log-prior differs (likelihoods agree); neither has been i
   - `acf_tests.sh`, `acf_workers_test.py`, `tinygp_tests.sh` (also on a V100 GPU).
   An independent review compared 3000 more points on four configurations, and the Kepler kernel on
   24,000 combinations bit for bit.
+- **After the merge with 12.0.7** (2026-12-14) the tests take their reference from a clean checkout of
+  main at `12f9cd5` (`PYORBIT12_REF_TREE`):
+  - `lnprob_tests.sh`: 0 failed on the six configurations, compiled plan in use, 4.3–8.4× faster per
+    call than unmodified 12.0.7;
+  - the values of the merged tree are bit-identical to those of the tree before the merge;
+  - `prior_transform_test.py` and `acf_workers_test.py` pass.
 - **Same seed, same run:** a Nautilus fit with the same seed gives the same points, calls, bounds and
   ln Z as unmodified PyORBIT 12, with default settings and with `fast_bounds`. Stored emcee chains are
   reproduced by unmodified PyORBIT 12 at the saved positions to about 1e-15.
 - **Full-length fits:**
-  - dynesty, 2 planets: 14 runs of this fork against 8 unmodified runs. Parameters: no detectable
+  - dynesty, 2 planets: 14 runs with these changes against 8 unmodified runs. Parameters: no detectable
     difference (largest Welch |t| 2.56 over 29 parameters). ln Z: indistinguishable (means differ
     by 0.9 ± 1.1).
   - emcee, 3 planets: same solution, all parameters within 0.08 σ.
@@ -180,9 +255,10 @@ PyORBIT 11 because the log-prior differs (likelihoods agree); neither has been i
 ## Benchmarks
 
 8 cores of an Intel Xeon E5-2650 v4 node, Nautilus on 5 cores, simulated RV and activity-indicator data,
-identical configuration files (only the worker count set).
+identical configuration files (only the worker count set). Measured on the 12.0.1-based tree; the
+likelihood of 12.0.7 is bit-identical to that of 12.0.1 on the test configurations.
 
-| Fit | PyORBIT 12.0.1 | This fork | Speed-up |
+| Fit | PyORBIT 12.0.1 | With these changes | Speed-up |
 |---|---|---|---|
 | emcee, 2 planets + S+LEAF GP, 200,000 steps | 6.91 h (531 µs per call) | 1.30 h (100 µs) | 5.3× |
 | emcee, 3 planets + S+LEAF GP, 272 walkers × 200,000 steps | 7.45 h (483 µs) | 1.38 h (90 µs) | 5.4× |
@@ -211,8 +287,6 @@ The results stage takes the same time in both codes.
 - **`fast_bounds`** works only with nautilus 1.0.6 and refuses other versions.
 - **GPU results stage** prints "parallel ... failed, retrying serially" when the GPU is in
   exclusive-process mode; the serial retry works.
-- **Version string** is still 12.0.1, so the version alone does not tell the two codes apart; check
-  which tree is first on `PYTHONPATH`.
 - **`tests_fast/`** was only run on one LSF cluster. It needs the python of an environment with
   unmodified PyORBIT 12 and a work folder with the test configurations: set `PYORBIT12_ENV_BIN`,
   `PYORBIT12_FAST_DEV` (and optionally `PYORBIT12_REF_TREE`) in the environment or in
@@ -234,11 +308,11 @@ The results stage takes the same time in both codes.
 5. **Evidence reliability:** with wide period priors, dynesty's ln Z scatters by about 2.4 between repeat
    fits (quoted error 0.26), because each run settles on its own mix of period solutions; at
    `nlive_mult: 40` it also reads about 1.4 too high on a 29-parameter GP model (it agrees with Nautilus
-   at `nlive_mult: 160`). Upstream behaves the same. Worth documenting, and maybe a default that warns.
-6. **Upstream:** merge upstream 12.0.2–12.0.7 (and later), re-run the tests and benchmarks, and send
-   the bug fixes above that upstream does not have as pull requests.
-7. **Packaging and tests:** a distinct version string (e.g. `12.0.1+fast`), a tested `pip install`,
-   the test configurations and data in the repository, and continuous integration.
+   at `nlive_mult: 160`). Unmodified PyORBIT behaves the same. Worth documenting, and maybe a warning.
+6. **Benchmarks on 12.0.7:** the full-length benchmark fits were made on the 12.0.1-based tree. The
+   likelihood is bit-identical, so the ratios should hold, but they have not been re-timed.
+7. **Packaging and tests:** a tested `pip install`, the test configurations and data in the repository,
+   and continuous integration.
 8. **GPU:** keep the Keplerians and residuals on the CPU when only the GP needs the GPU (PyORBIT 12's
    `gpu: true` moves everything to the GPU, one walker at a time).
 9. **A gradient-based sampler with flow-based evidence:** NUTS for the posterior and the learned harmonic
@@ -255,7 +329,7 @@ The results stage takes the same time in both codes.
 
 ## Commits
 
-The changes after upstream `7b943b4`, oldest first:
+The changes after PyORBIT 12.0.1 (`7b943b4`), oldest first (documentation commits left out):
 
 | Commit | Change |
 |---|---|
@@ -281,3 +355,7 @@ The changes after upstream `7b943b4`, oldest first:
 | `f932fa7` | emcee: fork the autocorrelation workers only when JAX has not computed |
 | `86e67d8` | dynesty: pass sampler options from the YAML to dynesty |
 | `60c056f` | Nautilus: `speculate` option |
+| `d4efa71` | packaging: `pyorbit.fast` in the package list |
+| `5e9d588` | tests: machine paths out of the tracked files |
+| `6672b6c` | merge of PyORBIT main at `12f9cd5` (12.0.7 + 4 commits) |
+| `1d2d6e8` | compiled path follows the rename `Tref` → `reference_time`; tests against a chosen reference |
