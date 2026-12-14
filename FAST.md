@@ -241,6 +241,17 @@ The results stage takes the same time in both codes.
    the test configurations and data in the repository, and continuous integration.
 8. **GPU:** keep the Keplerians and residuals on the CPU when only the GP needs the GPU (PyORBIT 12's
    `gpu: true` moves everything to the GPU, one walker at a time).
+9. **A gradient-based sampler with flow-based evidence:** NUTS for the posterior and the learned harmonic
+   mean ([harmonic](https://github.com/astro-informatics/harmonic), normalizing flow) for ln Z. A prototype
+   exists outside this repository, still being validated:
+   - it exports a configured PyORBIT model (parameters, priors, data, reference ln L at test points);
+   - it re-implements the RV Keplerians, offsets, jitters and the S+LEAF multidimensional GP in JAX,
+     agreeing with PyORBIT's likelihood to about 1e-12;
+   - it runs NUTS with NumPyro and checks the harmonic ln Z against importance sampling and a bridge
+     estimate with the same flow.
+
+   It could be built in as a sampler (`pyorbit_run nuts`) once validated. Each supported model would need
+   a differentiable JAX version, checked at start-up against PyORBIT the way `pyorbit/fast/` is.
 
 ## Commits
 

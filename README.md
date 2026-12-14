@@ -146,6 +146,12 @@ dynesty 3.2.0, nautilus-sampler 1.0.6, spleaf 2.1.20, emcee 3.1.6, jax 0.12.1 an
 - **dynesty evidence.** With wide period priors, ln Z of repeat fits scatters by about 2.4 (quoted
   error 0.26). At `nlive_mult: 40` it reads about 1.4 too high on a 29-parameter GP model. This
   happens in upstream PyORBIT 12 too. Compare models with repeat fits, more live points, or Nautilus.
+- **A gradient-based sampler with flow-based evidence.** A prototype outside this repository exports a
+  PyORBIT model into JAX (RV Keplerians with the S+LEAF multidimensional GP; likelihood equal to
+  PyORBIT's to about 1e-12). It samples the posterior with NUTS (NumPyro) and computes the evidence
+  with [harmonic](https://github.com/astro-informatics/harmonic) (learned harmonic mean with a
+  normalizing flow), cross-checked by importance and bridge sampling. It is still being validated.
+  Building it into PyORBIT as a sampler would need a JAX version of each supported model.
 - **Keeping up with upstream.** Merge newer upstream commits, and offer the bug fixes upstream as
   pull requests.
 - **Portability.** The scripts in `tests_fast/` need a few machine paths (set in the environment or in
