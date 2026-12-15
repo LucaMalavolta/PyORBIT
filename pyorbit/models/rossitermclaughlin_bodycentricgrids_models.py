@@ -42,20 +42,30 @@ class RossiterMcLaughlin_Classic(RossiterMcLaughlin_BodyCentricGrids_Abstract):
         """ unitary model for CCF and lightcurve modelling """
         self.unitary_model = False
 
-        """ This one could be changed, default return the best modelling """
-        self.use_model_ccf = True
+        """ The following two keywords are used only whem modelling the full intransit CCF,
+            i.e., if  `rml_fullmodel` is True OR when using `compute_fastccf_lc`
+            `use_model_ccf`, `return_improved_model`
+        """
+
+        """ when rml_fullmodel = True or  when using `compute_fastccf_lc`:
+        a) return_improved_model = False
+            This is the CCF originally modelled by RM Revolutions
+            that one would observe if they new the exact amopunt of flux subtracted by planet and exomoon
+            Not actually used as it is impossible to know the flux of moon & planet in real observations
+            unless simultanous observationas are happening
+
+        b) return_improved_model = True
+            The model returns the CCF that one obtains after normalizing each observed CCF by the local continuum
+            This is an obligatory step as the absolute flux of the CCF cannot be retrieved, and normalization
+            is the only way to take out variations due to the transparency of the sky
+            """
         self.return_improved_model = True
 
-        """  self.return_improved_model = False
-        This is the CCF originally modelled by RM Revolutions
-        that one would observe if they new the exact amopunt of flux subtracted by planet and exomoon
-        Not actually used as it is impossible to know the flux of moon & planet in real observations
-        unless simultanous observationas are happening"""
-
-        """ self.return_improved_model = True
-        The model returns the CCF that one obtains after normalizing each observed CCF by the local continuum
-        This is an obligatory step as the absolute flux of the CCF cannot be retrieved, and normalization
-        is the only way to take out variations due to the transparency of the sky"""
+        """ In addition to the previous conditions, when return_improved_model = True:
+            a) use_model_ccf = True: the model returns the CCF that one would observe if they new the exact amopunt of flux subtracted by planet and exomoon
+            b) use_model_ccf = False: the model returns the CCF that one obtains after normalizing each observed CCF by the local continuum
+        """
+        self.use_model_ccf = True
 
         """ self.use_dataset_rv_axes = True when the model produces a CCF map """
         self.use_dataset_rv_axes = False
@@ -218,7 +228,7 @@ class Lightcurve_Exomoon(RossiterMcLaughlin_BodyCentricGrids_Abstract):
         self._precompute(parameter_values, dataset)
 
     def compute(self, parameter_values, dataset, x0_input=None):
-        return self.compute_rml_exomoon(parameter_values, dataset, x0_input)
+        return self.compute_fastccf_lc(parameter_values, dataset, x0_input)
 
 
 class RossiterMcLaughlin_Classic_Exomoon(RossiterMcLaughlin_BodyCentricGrids_Abstract):

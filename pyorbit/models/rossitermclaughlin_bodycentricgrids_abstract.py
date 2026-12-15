@@ -944,11 +944,18 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
 
         if x0_input is None:
             times = dataset.x - dataset.reference_time
-            exptime = dataset.ancillary['exptime']
-
+            try:
+                exptime = dataset.ancillary['exptime']
+            except:
+                dt = np.diff(np.sort(times)) * 86400.0
+                exptime = np.ones_like(times, dtype=np.single) * np.median(dt, dtype=np.single)
         else:
             times = x0_input
-            exptime = np.ones_like(times, dtype=np.single) * np.mean(dataset.ancillary['exptime'], dtype=np.single)
+            try:
+                exptime = np.ones_like(times, dtype=np.single) * np.mean(dataset.ancillary['exptime'], dtype=np.single)
+            except:
+                dt = np.diff(np.sort(times)) * 86400.0
+                exptime = np.ones_like(times, dtype=np.single) * np.median(dt, dtype=np.single)
 
         n_obs = len(times)
         rv = np.zeros(n_obs)
@@ -1020,7 +1027,8 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
             ccf_eclipsed_sum = ccf_planet_sum + ccf_moon_sum
 
             lightcurve[i] = 1.0 - np.max(ccf_eclipsed_sum/n_sub) # broadening non necessario
-
+            if dataset.kind == 'photometry':
+                continue
 
             if self.rml_fullmodel:
 
@@ -1051,8 +1059,13 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
                 except Exception:
                     rv[i], flag[i] = 0.0, -1
 
+        
+        if dataset.kind == 'photometry':
+            return lightcurve
+
         if self.rml_fullmodel:
             return ccf_model_out
+
         if self.rml_classic:
             return rv
 
@@ -1152,7 +1165,7 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
             if self.only_lightcurve:
                 flux_planet_sum = 0.
                 flux_moon_sum = 0.
-            elif self.semplified_revolutions:
+            elif self.simplified_revolutions:
                 planet_rv_star  = 0.
                 moon_rv_star    = 0.
                 planet_contrast   = 0.
@@ -1182,7 +1195,7 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
                         contrast = limbangle * parameter_values['contrast_m'] + parameter_values['contrast_q']
                         sigma = (limbangle * parameter_values['fwhm_m'] + parameter_values['fwhm_q']) / constants.sigma2FWHM
 
-                        if self.semplified_revolutions:
+                        if self.simplified_revolutions:
                             planet_rv_star += rv_star / n_sub
                             planet_contrast += contrast / n_sub
                             planet_sigma += sigma / n_sub
@@ -1203,7 +1216,7 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
                         contrast = limbangle * parameter_values['contrast_m'] + parameter_values['contrast_q']
                         sigma = (limbangle * parameter_values['fwhm_m'] + parameter_values['fwhm_q']) / constants.sigma2FWHM
 
-                        if self.semplified_revolutions:
+                        if self.simplified_revolutions:
                             moon_rv_star += rv_star / n_sub
                             moon_contrast += contrast / n_sub
                             moon_sigma += sigma / n_sub
@@ -1216,7 +1229,7 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
                 lightcurve[i] = 1.0 - (flux_planet_sum + flux_moon_sum)
                 continue
 
-            if self.semplified_revolutions:
+            if self.simplified_revolutions:
                 ccf_eclipsed_sum = planet_cell_flux * (1. - planet_contrast*np.exp(-(planet_rv_star - dataset.x1)**2/(2*planet_sigma**2) ))
                 ccf_moon_sum = moon_cell_flux * (1. - moon_contrast*np.exp(-(moon_rv_star - dataset.x1)**2/(2*moon_sigma**2) ))
             

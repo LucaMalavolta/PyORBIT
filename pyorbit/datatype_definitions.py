@@ -18,6 +18,7 @@ datatype_definition = {
               'log(R)', 'log(Rhk)', 'log(RHK)', 'log(R_hk)', 'log(R_HK)'],
     'S_index': ['S', 'S_index', 'Shk', 'SHK', 'S_HK', 'S_hk'],
     'CCF': ['CCF', 'CCFs', 'ccf', 'ccfs'],
+    'spectral_profile': ['spectral_profile', 'Spectral_profile', 'SpectralProfile', 'spectralprofile'],
     #'orbitize': ['orbitize', 'Orbitize', 'ORBITIZE'],
 }
 
