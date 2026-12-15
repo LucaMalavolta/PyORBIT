@@ -9,6 +9,16 @@
 #   6  queue_mult 4 and pin_workers on four cores: messages, workers on one core each, wall time and CPU efficiency
 #   7  a run started with the default queue is continued with queue_mult 4; pin_workers on a node without cores of its own
 #   8  slices / walks given in solver/nested_sampling reach dynesty (PyORBIT 12 passes nlive, bound and sample only)
+# Not part of "all" (about 20 minutes):  tests_fast/dynesty_tests.sh simgpu
+# the gpu: true code of the driver on a CPU node, JAX on the CPU (tests_fast/simulated_gpu.py), tinygp model.  With
+# gpu_workers: N PyORBIT 12 gives dynesty a pool of N worker processes that share the GPU; this tree keeps that pool
+# and puts its checkpoints, its restarts and its single pool for both runs around it.
+#   9   log-probability of the dynesty container with gpu: true: this tree against the unmodified PyORBIT, same points
+#   10  unmodified PyORBIT, gpu_workers 3: a double run from start to end (the simulation runs the reference code)
+#   11  this tree, same file: double run complete, one pool of 3 workers for both runs, no compiled likelihood
+#   12  this tree: stopped in the first run, started again
+#   13  this tree: stopped in the second run, started again with queue_mult and pin_workers (ignored, with a message)
+#   14  this tree: gpu: true in one process (no gpu_workers); pyorbit_results on the fit of test 11
 # Each test prints one line starting with PASS or FAIL; the last line is "DYNESTY TESTS: n failed".
 . "$(dirname "$(readlink -f "$0")")/env.sh"
 WHAT=${1:-all}
@@ -204,5 +214,120 @@ if [ $WHAT = options ] || [ $WHAT = all ]; then
     grep -aq "sample =  rwalk" $W/t8c/run.log || ok=1
     awk -v a="$a" -v b="$b" -v c="$c" 'BEGIN {exit !(a > 0 && b > 0 && c > 0 && b < 0.5 * a && c < 0.5 * a)}' || ok=1
     verdict $ok "8 sampler options reach dynesty (exit $rca / $rcb / $rcc): calls per iteration $a with the dynesty default (rslice, 3 + ndim slices), $b with slices: 4, $c with rwalk and walks: 5; no message without options"
+fi
+
+if [ $WHAT = simgpu ]; then
+    G=$W/simgpu; rm -rf $G; mkdir -p $G
+    SIM=$TREE/tests_fast/simulated_gpu.py
+    # one JAX thread per process, as on a GPU node the work is on the card: 3 workers and the main process on 4 cores
+    export XLA_FLAGS='--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1'
+    gconfig () {   # $1 output yaml, $2 maxcall, $3 gpu_workers (0: key not given)
+        config $1 tinygp_multidimensional_quasiperiodic $2 5
+        sed -i "s/^parameters:/parameters:\n  gpu: true/" $1
+        [ "$3" = 0 ] || sed -i "s/^  gpu: true/&\n  gpu_workers: $3/" $1
+    }
+    gstart () {    # $1 REF or NEW, $2 log, $3 time limit
+        if [ $1 = REF ]; then
+            setsid timeout -k 20 ${3:-1500} env -u PYTHONPATH $REFPATH $E12/python $SIM $E12/pyorbit_run dynesty t.yaml > $2 2>&1 & pid=$!
+        else
+            setsid timeout -k 20 ${3:-1500} env PYTHONPATH=$TREE $E12/python $SIM $TREE/bin/pyorbit_run dynesty t.yaml > $2 2>&1 & pid=$!
+        fi
+    }
+    workers () { grep -a -o 'SpawnPoolWorker-[0-9]*' $1 | sort -u | wc -l; }   # worker processes that built the model (their messages can share a line)
+    files () { ls t/dynesty 2>/dev/null | tr '\n' ' '; }
+
+    # ---- 9: values of the gpu: true code, this tree against the unmodified PyORBIT
+    mkdir -p $G/t9; cd $G/t9
+    gconfig t.yaml 40000 3
+    REF $SIM $TREE/tests_fast/lnprob_dump.py t.yaml $G/t9/ref --sampler dynesty --n 200 > ref.log 2>&1; rca=$?
+    NEW $SIM $TREE/tests_fast/lnprob_dump.py t.yaml $G/t9/new --sampler dynesty --thetas $G/t9/ref_thetas.npy > new.log 2>&1; rcb=$?
+    NEW $TREE/tests_fast/lnprob_compare.py $G/t9/ref $G/t9/new > compare.log 2>&1; rcc=$?
+    sed 's/^/   /' compare.log
+    ok=0
+    [ $rca = 0 ] && [ $rcb = 0 ] && [ $rcc = 0 ] || ok=1
+    grep -aq "simulated_gpu. gpu_enabled() is True" ref.log && grep -aq "simulated_gpu. gpu_enabled() is True" new.log || ok=1
+    grep -aq '"fast_plan": false' new.log || ok=1                 # no compiled CPU likelihood with gpu: true
+    verdict $ok "9 gpu: true code path on the CPU, dynesty container: log-prior and log-likelihood of this tree against the unmodified PyORBIT at the same points (exit $rca / $rcb / $rcc; $(tail -1 compare.log); $(grep -a 'PyORBIT-fast' new.log | head -1))"
+
+    # ---- 10: the unmodified PyORBIT with its pool of GPU workers
+    mkdir -p $G/t10; cd $G/t10
+    gconfig t.yaml 40000 3
+    t0=$(date +%s); gstart REF run.log; wait $pid; rc=$?; tref=$(( $(date +%s) - t0 ))
+    ok=0
+    [ $rc = 0 ] && [ -f t/dynesty/results.p ] && [ -f t/dynesty/results_maxevidence.p ] && [ "$(ncall run.log | wc -w)" = 2 ] || ok=1
+    grep -aq "Using 3-worker dynesty pool" run.log || ok=1
+    verdict $ok "10 unmodified PyORBIT, gpu: true and gpu_workers: 3 on the CPU: double run complete in $tref s (exit $rc; calls: $(ncall run.log); worker processes that built the model: $(workers run.log); files: $(files))"
+
+    # ---- 11: this tree, same file
+    mkdir -p $G/t11; cd $G/t11
+    gconfig t.yaml 40000 3
+    t0=$(date +%s); gstart NEW run.log; wait $pid; rc=$?; tnew=$(( $(date +%s) - t0 ))
+    ok=0
+    [ $rc = 0 ] && [ -f t/dynesty/results.p ] && [ -f t/dynesty/results_maxevidence.p ] && [ "$(ncall run.log | wc -w)" = 2 ] || ok=1
+    ls t/dynesty/*.save > /dev/null 2>&1 && ok=1
+    grep -aq "Using 3-worker dynesty pool" run.log || ok=1
+    grep -aq "PyORBIT-fast compiled likelihood available: False" run.log || ok=1
+    grep -aq "Checkpoints: every 5 seconds" run.log || ok=1
+    [ "$(workers run.log)" = 3 ] || ok=1                          # one pool for both runs
+    verdict $ok "11 this tree, gpu: true and gpu_workers: 3 on the CPU: double run complete in $tnew s (exit $rc; calls: $(ncall run.log); worker processes that built the model: $(workers run.log); files: $(files))"
+
+    # ---- 12: stopped in the first run
+    mkdir -p $G/t12; cd $G/t12
+    gconfig t.yaml 120000 3
+    gstart NEW run_a.log; stop_when t/dynesty/dynesty_maxevidence.save 6
+    c1=$(stat -c %Y t/dynesty/dynesty_maxevidence.save 2>/dev/null)
+    at_stop=$(tr '\r' '\n' < run_a.log | grep -ao 'ncall: [0-9]*' | tail -1 | tr -dc 0-9)
+    gstart NEW run_b.log
+    seen=""
+    while alive $pid; do
+        sleep 4
+        m=$(stat -c %Y t/dynesty/dynesty_maxevidence.save 2>/dev/null)
+        [ -n "$m" ] && [ "$m" != "$c1" ] && seen="$seen $m"
+    done
+    wait $pid; rc=$?
+    nsaves=$(echo $seen | tr ' ' '\n' | sort -u | grep -c .)
+    ok=0
+    [ -n "$c1" ] || ok=1
+    grep -aq "Restoring Dynamic Nested Sampling for MaxEvidence" run_b.log || ok=1
+    [ $rc = 0 ] && [ -f t/dynesty/results.p ] && [ -f t/dynesty/results_maxevidence.p ] || ok=1
+    ls t/dynesty/*.save > /dev/null 2>&1 && ok=1
+    [ $nsaves -ge 2 ] || ok=1
+    n1=$(ncall run_b.log | awk '{print $1}')
+    [ -n "$n1" ] && [ $n1 -le 128000 ] || ok=1                    # the call limit of the YAML still holds after the restore
+    grep -aq "Restoring the sampler with the original queue_size\|The checkpoint had a dynesty queue" run_b.log && ok=1
+    verdict $ok "12 gpu_workers: 3, first run stopped and restored (exit $rc; checkpoints written after the restore: $nsaves; calls: $(ncall run_b.log); limit 120000; calls at the stop: $at_stop; worker processes after the restart: $(workers run_b.log))"
+
+    # ---- 13: stopped in the second run; started again with the options of the CPU pool in the file
+    mkdir -p $G/t13; cd $G/t13
+    gconfig t.yaml 60000 3
+    gstart NEW run_a.log; stop_when t/dynesty/dynesty.save 6
+    first_a=$(ncall run_a.log | awk '{print $1}')
+    [ -f t/dynesty/dynesty.save ]; have=$?
+    sed -i "s/^    maxcall: .*/&\n    queue_mult: 4\n    pin_workers: true/" t.yaml
+    gstart NEW run_b.log; wait $pid; rc=$?
+    ok=0
+    [ $have = 0 ] || ok=1
+    [ $rc = 0 ] && [ -f t/dynesty/results.p ] && ! ls t/dynesty/*.save > /dev/null 2>&1 || ok=1
+    [ "$(grep -ac "Restoring Dynamic Nested Sampling" run_b.log)" = 2 ] || ok=1
+    first_b=$(ncall run_b.log | awk '{print $1}')
+    [ -n "$first_a" ] && [ "$first_a" = "$first_b" ] || ok=1      # the finished first run is not sampled again
+    grep -aq "queue_mult and pin_workers apply to the CPU pool only; ignored with the GPU worker pool" run_b.log || ok=1
+    grep -aq "Restoring the sampler with the original queue_size\|The checkpoint had a dynesty queue\|pin_workers: the" run_b.log && ok=1
+    verdict $ok "13 gpu_workers: 3, second run stopped and restored, queue_mult and pin_workers ignored with a message (exit $rc; first run calls before / after: $first_a / $first_b; calls: $(ncall run_b.log))"
+
+    # ---- 14: gpu: true in one process; the results of a fit made with the pool of GPU workers
+    mkdir -p $G/t14; cd $G/t14
+    gconfig t.yaml 12000 0
+    t0=$(date +%s); gstart NEW run.log; wait $pid; rc=$?; tone=$(( $(date +%s) - t0 ))
+    ok=0
+    [ $rc = 0 ] && [ -f t/dynesty/results.p ] && [ -f t/dynesty/results_maxevidence.p ] || ok=1
+    grep -aq "GPU enabled: single-process (use_threading_pool is ignored)" run.log || ok=1
+    grep -aq "Running Dynamic Nested Sampling without parallelization" run.log || ok=1
+    grep -aq "PyORBIT-fast compiled likelihood available: False" run.log || ok=1
+    cd $G/t11
+    t0=$(date +%s); timeout -k 20 900 env PYTHONPATH=$TREE $E12/python $TREE/bin/pyorbit_results dynesty t.yaml > results.log 2>&1; rcr=$?; tres=$(( $(date +%s) - t0 ))
+    [ $rcr = 0 ] || ok=1
+    grep -aq "Traceback" results.log && ok=1
+    verdict $ok "14 gpu: true in one process: double run complete in $tone s (exit $rc; calls: $(ncall $G/t14/run.log)); pyorbit_results on the fit of test 11: exit $rcr, $tres s, $(ls $G/t11/t/dynesty 2>/dev/null | wc -l) files in the output folder"
 fi
 echo "DYNESTY TESTS: $fails failed"

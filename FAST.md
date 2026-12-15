@@ -237,7 +237,18 @@ PyORBIT 11 because the log-prior differs (likelihoods agree); neither has been i
   - `lnprob_tests.sh`: 0 failed on the six configurations, compiled plan in use, 4.3–8.4× faster per
     call than unmodified 12.0.7;
   - the values of the merged tree are bit-identical to those of the tree before the merge;
-  - `prior_transform_test.py` and `acf_workers_test.py` pass.
+  - `prior_transform_test.py` and `acf_workers_test.py` pass;
+  - the sampler suites pass, 37 checks and none failed: `emcee_tests.sh` (6), `dynesty_tests.sh` (10),
+    `nautilus_tests.sh` (11), `tinygp_tests.sh` on the CPU (7), `acf_tests.sh` (3).
+- **dynesty with `gpu: true`, simulated** (`dynesty_tests.sh simgpu`, 6 tests, 2026-12-14): the GPU code
+  of the driver with JAX on the CPU in place of the GPU (`simulated_gpu.py`), tinygp model,
+  `gpu_workers: 3`, against unmodified 12.0.7:
+  - log-prior and log-likelihood are bit-identical, and the compiled CPU likelihood is not built;
+  - a double run finishes, with one pool of three workers for both runs (12.0.7 starts a second pool);
+  - a fit killed in the first or in the second run continues from its checkpoint and keeps its call limit;
+  - `queue_mult` and `pin_workers` are ignored with a message;
+  - `gpu: true` in one process finishes, and `pyorbit_results` reads the fit made with the pool.
+  This checks the code path, not the arithmetic or the memory of a GPU.
 - **Same seed, same run:** a Nautilus fit with the same seed gives the same points, calls, bounds and
   ln Z as unmodified PyORBIT 12, with default settings and with `fast_bounds`. Stored emcee chains are
   reproduced by unmodified PyORBIT 12 at the saved positions to about 1e-15.
@@ -284,6 +295,10 @@ The results stage takes the same time in both codes.
   calls, the vectorised emcee has no pool).
 - **tinygp** is fast only on a GPU, and only for emcee and PyDE; dynesty and Nautilus keep PyORBIT 12's
   code for tinygp models.
+- **`gpu: true` ran on a real GPU only for emcee and PyDE with the tinygp GP.** dynesty with `gpu: true`
+  (one process, and the pool of `gpu_workers`) ran only with JAX on the CPU in place of the GPU, and only
+  for the tinygp model: the GPU code of the S+LEAF models is CUDA and needs a card. Nautilus with
+  `gpu: true` was not run; its driver has no GPU handling, here or in 12.0.7.
 - **`fast_bounds`** works only with nautilus 1.0.6 and refuses other versions.
 - **GPU results stage** prints "parallel ... failed, retrying serially" when the GPU is in
   exclusive-process mode; the serial retry works.
