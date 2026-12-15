@@ -342,6 +342,11 @@ class CommonPlanets(AbstractCommon):
             if self.tc_tols:
                 break
 
+        """ file with excluded time ranges (t_min t_max, same time system as the data) where the planet was
+            observed but did NOT transit, as obs_excluded.dat in TRADES: solutions with a transit (T0, T1 or T4)
+            inside any range are rejected """
+        self.excluded_windows = kwargs.get('excluded_windows', None)
+
         """ name of the column in the ancillary file associated to the a given planet
         for the identification of a transit whem measuring TTVs"""
         for tc_flag in keywords_tc_flag:
@@ -401,6 +406,8 @@ class CommonPlanets(AbstractCommon):
 
         if self.tc_list:
             print('    list of times of inferior conjuctions: ', self.tc_list)
+        if self.excluded_windows:
+            print('    windows without transits (excluded): ', self.excluded_windows)
 
         if self.tc_flag:
                 print('    dataset flag of times of inferior conjuctions: ', self.tc_flag)
