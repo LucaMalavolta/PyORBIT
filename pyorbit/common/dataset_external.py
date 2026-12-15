@@ -1,7 +1,7 @@
 from pyorbit.subroutines.common import np, OrderedSet
 from pyorbit.common.abstract_common import AbstractCommon
 from pyorbit.common.dataset import Dataset
-from pyorbit.datatype_definitions import datatype_definition
+from pyorbit.datatype_definitions import canonical_dataset_kind
 
 
 class DatasetExternal(Dataset):
@@ -15,11 +15,7 @@ class DatasetExternal(Dataset):
     def __init__(self, model_name, kind, models):
         AbstractCommon.__init__(self, None)
 
-        self.kind = kind
-        for kind_name, kind_list in datatype_definition.items():
-            if kind in kind_list:
-                self.kind = kind_name
-                break
+        self.kind = canonical_dataset_kind(kind)
 
         # model kind:  'RV', 'PHOT', 'ACT'...
         self.models = models

@@ -108,7 +108,7 @@ by a trusted source, and do not treat pickle as a safe interchange format.
 
 ## 6. Connect the file to PyORBIT
 
-Under `inputs`, set `dataset_2d: True` and `kind: CCF` and point `file` to
+Under `inputs`, set `dataset_2d: True` and `kind: spectral_profile` and point `file` to
 the prepared pickle. In the model configuration, set `use_improved_model`
 to match the CCF representation. The
 [HD 189733 RM Revolutions examples](revolutions.md#examples) show the input

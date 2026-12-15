@@ -465,6 +465,9 @@ model_requires_limb_darkening = [
 model_requires_exomoon = ["rossiter_mclaughlin_exomoon"]
 
 model_requires_star = [
+    "spectral_rotation",
+    "subset_spectral_rotation",
+    "subset_spectral_rotation_polynomial",
     "rossiter_mclaughlin",
     "rossiter_mclaughlin_nold",
     "rossiter_mclaughlin_exomoon",
@@ -485,6 +488,9 @@ model_requires_secondary_star = [
 model_requires_multiple_planets = []
 
 model_requires_spectrograph = [
+    "spectral_rotation",
+    "subset_spectral_rotation",
+    "subset_spectral_rotation_polynomial",
     "rossiter_mclaughlin",
     "rossiter_mclaughlin_nold",
     "rossiter_mclaughlin_exomoon",

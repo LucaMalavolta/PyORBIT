@@ -559,5 +559,5 @@ parameters are shared among datasets or local to a dataset.
 | `harmonics` | `harmonics`. |
 | `sinusoid`, `local_sinusoid`, `sinusoid_common_period`, `sinusoid_polynomial_modulation` | `sinusoid`. |
 | `cheops_detrending`, `cheops_factormodel` | `cheops_modelling`. |
-| `spectral_rotation` and subset variants | `star_parameters` and, when requested, `ccf_parameters`. |
+| `spectral_rotation` and subset variants | `star_parameters`, limb darkening, and `spectrograph`. The polynomial variant also uses `polynomial_trend`. |
 | `rossitermclaughlin_*` models | `planets`, `star_parameters`, limb darkening, and in some implementations `ccf_parameters`. |

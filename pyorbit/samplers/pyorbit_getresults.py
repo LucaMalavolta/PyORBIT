@@ -17,7 +17,9 @@ from pyorbit.classes.model_container_emcee import ModelContainerEmcee
 from pyorbit.subroutines.input_parser import pars_input
 from pyorbit.subroutines.io_subroutines import *
 
-from pyorbit.datatype_definitions import activity_datatype, skip_plot, skip_model_plot
+from pyorbit.datatype_definitions import (
+    activity_datatype, skip_plot, skip_model_plot, spectral_datatype,
+)
 
 
 import numpy as np
@@ -2693,6 +2695,14 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
         bjd_plot = {"combined": {}}
 
         kinds = {}
+        # Axis units come from the model, independently of the input kind alias.
+        spectral_velocity_datasets = {
+            name for name, dataset in mc.dataset_dict.items()
+            if dataset.kind in spectral_datatype and any(
+                getattr(mc.models.get(model_name), "baseline_RV", False)
+                for model_name in dataset.models
+            )
+        }
 
         # TODO Check if we want to keep this"""
         P_minimum = 2.0  # this temporal range will be divided in 20 subsets
@@ -2814,6 +2824,14 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
                 bjd_plot[dataset_name]["x_plot"] - mc.reference_time
             )
 
+            if dataset.kind in spectral_datatype:
+                # A spectral axis has its own grid and does not enter the combined BJD array.
+                units = "km/s" if dataset_name in spectral_velocity_datasets else "input units"
+                points = len(bjd_plot[dataset_name]["x0_plot"])
+                print(f"    Dataset: {dataset_name:20s} step size for model plot: "
+                      f"{step_size:.5f} {units}, # points: {points:d}")
+                continue
+
             print(
                 "    Dataset: {0:20s} step size for model plot: {1:.5f} days ({2:.2f} minutes), # points: {3:d}".format(
                     dataset_name,
@@ -2823,7 +2841,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
                 )
             )
 
-            """ Photometric datasets are excluded from the construction of the combined BJD array"""
+            # The combined BJD array is used for RVs and activity indicators.
             if dataset.kind == "photometry":
                 continue
 
@@ -3088,7 +3106,12 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
                     )
                     ax_1.axhline(0.0, color="k", alpha=0.5, zorder=0)
 
-                    ax_1.set_xlabel("Time [d] (offset as the input data)")
+                    if dataset_name in spectral_velocity_datasets:
+                        ax_1.set_xlabel("Velocity [km/s]")
+                    elif dataset.kind in spectral_datatype:
+                        ax_1.set_xlabel("Spectral coordinate (input units)")
+                    else:
+                        ax_1.set_xlabel("Time [d] (offset as the input data)")
                     ax_1.set_ylabel("Residuals (wrt median model)")
 
                     plt.savefig(
@@ -3458,7 +3481,12 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
 
                     fileout = open(dir_models + dataset_name + "_full.dat", "w")
 
-                    if plot_dictionary.get("veuz_compatibility", False):
+                    if dataset.kind in spectral_datatype:
+                        coordinate = ("velocity_km_s" if dataset_name in spectral_velocity_datasets
+                                      else "spectral_coordinate")
+                        prefix = "descriptor" if plot_dictionary.get("veuz_compatibility", False) else "#"
+                        fileout.write(f"{prefix} {coordinate} model\n")
+                    elif plot_dictionary.get("veuz_compatibility", False):
                         fileout.write("descriptor BJD mod \n")
                     else:
                         fileout.write("# time model \n")

@@ -1,7 +1,7 @@
 from pyorbit.subroutines.common import np, OrderedSet
 from pyorbit.common import gpu_backend
 from pyorbit.common.abstract_common import AbstractCommon
-from pyorbit.datatype_definitions import datatype_definition
+from pyorbit.datatype_definitions import canonical_dataset_kind, spectral_datatype
 
 from numpy.lib.recfunctions import append_fields, drop_fields
 
@@ -10,11 +10,7 @@ class Dataset(AbstractCommon):
     def __init__(self, model_name, kind, models):
         super(self.__class__, self).__init__(None)
 
-        self.kind = kind
-        for kind_name, kind_list in datatype_definition.items():
-            if kind in kind_list:
-                self.kind = kind_name
-                break
+        self.kind = canonical_dataset_kind(kind)
 
         # model kind:  'RV', 'PHOT', 'ACT'...
         self.models = models
@@ -83,7 +79,13 @@ class Dataset(AbstractCommon):
         self.compute_plot = True
         self.compute_model_plot = True
 
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        self.kind = canonical_dataset_kind(self.kind)
+
     def check_internal_consistency(self):
+        if self.kind in spectral_datatype:
+            return  # The independent coordinate is velocity or wavelength.
         if np.abs(self.x - self.reference_time).min() > 1e6:
             print("UNRECOVERABLE ERROR dataset {0:s} :".format(self.name_ref))
             print(

@@ -17,13 +17,24 @@ datatype_definition = {
               'logR', 'logRhk', 'logRHK', 'logR_hk', 'logR_HK',
               'log(R)', 'log(Rhk)', 'log(RHK)', 'log(R_hk)', 'log(R_HK)'],
     'S_index': ['S', 'S_index', 'Shk', 'SHK', 'S_HK', 'S_hk'],
-    'CCF': ['CCF', 'CCFs', 'ccf', 'ccfs'],
-    'spectral_profile': ['spectral_profile', 'Spectral_profile', 'SpectralProfile', 'spectralprofile'],
+    'spectral_profile': ['spectral_profile', 'Spectral_profile', 'SpectralProfile', 'spectralprofile',
+                         'CCF', 'CCFs', 'ccf', 'ccfs'],
     #'orbitize': ['orbitize', 'Orbitize', 'ORBITIZE'],
 }
 
+
+def canonical_dataset_kind(kind):
+    """Resolve an input alias to the internal dataset kind."""
+    for name, aliases in datatype_definition.items():
+        if kind in aliases:
+            return name
+    return kind
+
+
 skip_plot = ['orbtize']
 skip_model_plot = ['astrometry']
+
+spectral_datatype = ["spectral_profile"]
 
 activity_datatype = ['H-alpha', 'FWHM', 'BIS', 'EWs', 'activity', 'Ca_HK', 'S_index']
 activity_noderivative = ['H-alpha', 'FWHM', 'EWs', 'Ca_HK', 'S_index']

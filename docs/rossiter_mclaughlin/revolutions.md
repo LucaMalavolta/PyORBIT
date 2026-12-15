@@ -99,7 +99,7 @@ inputs:
   RVrevolutions_HARPS_G2:
     dataset_2d: True
     file: ./datasets/ccf_rmr_HARPS_G2_prefit_original.pkl
-    kind: CCF
+    kind: spectral_profile
     models:
       - rossiter_mclaughlin
 
@@ -127,7 +127,7 @@ inputs:
   RVrevolutions_HARPS_G2:
     dataset_2d: True
     file: ./datasets/ccf_rmr_HARPS_G2_prefit_improved.pkl
-    kind: CCF
+    kind: spectral_profile
     models:
       - rossiter_mclaughlin
 
