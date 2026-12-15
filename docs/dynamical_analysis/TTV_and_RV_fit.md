@@ -5,10 +5,16 @@
 The example fits transit timing variations (TTVs) for two interacting
 planets together with a radial-velocity (RV) time series.
 
+:::{admonition} *Thank you*!
+:class: tip
+
+Thank you [Luca Borsato&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0003-0066-9268) and [Pietro Leonardi&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-6026-9202), for the improvements described in this page!
+:::
+
 ```{note}
 PyORBIT and TRADES predict the time of inferior conjunction $T_c$.
 For eccentric orbits it can differ from the centre of the transit.
-This guide uses **transit time** for $T_c$.
+This guide and the code use the term `transit time` as a (wrong) shortcut for the  time of inferior conjunction $T_c$.
 ```
 
 ## Model definition and requirements
@@ -60,6 +66,29 @@ Fix one planet's longitude of the ascending node $\Omega$ to define the
 reference direction. Fit the other nodes as needed to model mutual inclinations.
 
 ## Keywords
+
+Strating from version `12.1.1` there are two additional options to the dynamical (TRADES) model. Defaults are unchanged, so existing configuration files behave as before.
+
+**1. Stability checks from the YAML.** `encounter_check`, `do_hill_check` and `amd_hill_check` were hard-coded in `prepare_trades` (True, False, False). They can now be set in the `parameters` section and are printed at startup:
+
+```yaml
+parameters:
+  do_hill_check: True
+  amd_hill_check: True
+```
+
+**2. Excluded time ranges (`excluded_windows`)**, equivalent to TRADES `obs_excluded.dat`. A planet keyword pointing to a file with `t_min t_max` per row (TRADES rows `body_id t_min t_max` are also accepted). The criterion follows `check_if_excluded_timerange` in `ode_run.f90`: a solution is rejected if, for any transit, T0 is in [t_min, t_max], T1 in [t_min, t_max) or T4 in (t_min, t_max]; it is then treated as unstable (lnprob = -inf), as when TRADES sets `Hc = .false.`. T1 and T4 are derived from the duration returned by `orbits_to_transits` (T0 -/+ T14/2). The integration span is extended to cover the ranges, and the check is skipped when `x_input` is given, so plotting is unaffected.
+
+```yaml
+common:
+  planets:
+    c:
+      excluded_windows: excluded_c.dat
+```
+
+Tested on a four-planet TTV fit (v12.1.0): the stability flags and excluded windows are read from the YAML and printed at startup.
+
+### Other pkanet keywords
 
 Set the following keywords on each object under `common.planets`.
 

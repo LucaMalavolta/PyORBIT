@@ -49,4 +49,4 @@ from .samplers.pyorbit_getresults import *
 from .subroutines.input_parser import yaml_parser
 
 
-__version__ = "12.1.0"
+__version__ = "12.1.1"

@@ -34,9 +34,12 @@ Alternatively, for easy automation, `PyORBIT` can be called as a Python function
 Released in early 2016, `PyORBIT` holds the record of the first Python exoplanet characterisation tool still actively maintained!. 
 
 
-:::{versionadded} 12.1.0
+:::{versionadded} 12.1.1
 
-Faster sampling, thanks to [Jinglin Zhao&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-5290-2952). Several bugfix resolved in the analysis of the results of astrometry data (thanks to [Domenico Nardiello&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0003-1149-3659) and [Alessandro Ruggieri&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-9349-1272))
+- Faster sampling, thanks to [Jinglin Zhao&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-5290-2952). 
+- Several bugfix resolved in the analysis of the results of astrometry data (thanks to [Domenico Nardiello&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0003-1149-3659) and [Alessandro Ruggieri&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-9349-1272)). 
+- Stability checks in dynamical analysis, thanks to  [Pietro Leonardi&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-6026-9202). 
+
 :::
 
 ## Documentation update

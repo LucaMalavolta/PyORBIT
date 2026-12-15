@@ -6,9 +6,22 @@ A photodynamical fit uses the transit light curves and radial velocities
 to constrain the orbits of interacting planets. TRADES integrates the
 orbits and predicts the times, durations and geometry of the transits.
 `pytransit_dynamical` uses those predictions to evaluate each light curve.
-Install TRADES and PyTransit in the PyORBIT environment.
+
+:::{admonition} *Thank you*!
+:class: tip
+
+Thank you [Luca Borsato&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0003-0066-9268) and [Pietro Leonardi&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-6026-9202), for the improvements described in this page!
+:::
+
+
+Before proceeding, install TRADES and PyTransit in the PyORBIT environment.
 [TRADES setup](pyorbit_trades_integration.md) ·
 [PyTransit models](../photometry/transit_light_curve_models.md)
+
+
+## Model definition and model parameters
+
+Planetary parameters involved in the dynamical modelling are the same as in the [TTV and RV fit](TTV_and_RV_fit.md). For the transiting planets, it is possible (and strongly suggested) to use the *impact parameter* instead of the inclination.
 
 ## Datasets and models
 

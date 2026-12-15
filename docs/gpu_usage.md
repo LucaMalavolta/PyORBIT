@@ -14,7 +14,7 @@ Thank you [Tiziano Zingales&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](htt
 ## Note on GPU acceleration
 
 GPU acceleration comes in two flavours:
-- acceleration only to the tinyGP modules, provided by [Jinglin Zhao&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-5290-2952) and described in [Code speed-up](code_speed_up) 
+- acceleration only to the tinyGP modules, provided by [Jinglin Zhao&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-5290-2952) and described in [Code speed-up](code_speed_up.md)
 - acceleration on a wider selection of models, prepared by [Tiziano Zingales&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-6880-5356) and described in this page
 
 

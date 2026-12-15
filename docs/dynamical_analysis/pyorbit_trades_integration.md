@@ -23,10 +23,20 @@ Remember to also install the other tools needed to build the Fortran extension.
 sudo apt install gcc gfortran make git
 ```
 
+Starting from version `v2.23.1`, `TRADES` and `pytrades` can be installed directly with `pip`. 
+Thye package is listed in the `extra_requirements.txt` to avoid any error causes by missing `gfortran` or `make`  preventing the installation of `PyORBIT`
+
+```{code} bash
+conda activate pyorbit
+pip install pytrades
+```
+
+The instructions for manual installation are left here for reference.
+
 Download the `TRADES` repository in a folder of your choice:
 
 ```{code} bash
-git clone https://github.com/LucaMalavolta/trades.git
+git clone https://github.com/lucaborsato/trades.git
 ```
 
 Enter the `src` directory inside the repository and execute the installation command to
