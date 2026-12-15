@@ -10,6 +10,12 @@ the difference between the Gaussian-fit centres of the in-transit and
 out-of-transit CCFs. The {ref}`two-planet variant <rossitermclaughlin_classic_multiplanets>`
 handles overlapping planetary silhouettes.
 
+:::{admonition} *Thank you*!
+:class: tip
+
+Thank you [Virginia Bettio&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0009-0009-7126-0268) and [Giacomo Mantovan&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0002-6871-6131), for the improvements described in this page!
+:::
+
 ## Model definition and requirements
 
 - model name: `rossitermclaughlin` (alias `rossitermclaughlin_classic`)
