@@ -33,6 +33,12 @@ Alternatively, for easy automation, `PyORBIT` can be called as a Python function
 
 Released in early 2016, `PyORBIT` holds the record of the first Python exoplanet characterisation tool still actively maintained!. 
 
+
+:::{versionadded} 12.1.0
+
+Faster sampling, thanks to [Jinglin Zhao&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-5290-2952). Several bugfix resolved in the analysis of the results of astrometry data (thanks to [Domenico Nardiello&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0003-1149-3659) and [Alessandro Ruggieri&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-9349-1272))
+:::
+
 ## Documentation update
 
 
@@ -120,6 +126,7 @@ A lot of people helped me in the development and testing of `PyORBIT`, this is a
 [Giacomo Mantovan&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0002-6871-6131),
 [Domenico Nardiello&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0003-1149-3659),
 [Alessandro Ruggieri&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-9349-1272),
+[Jinglin Zhao&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-5290-2952)
 [Tiziano Zingales&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-6880-5356).
 
 Several former UniPD students have used `PyORBIT` in their theses and provided valuable feedback to improve it:
@@ -254,6 +261,7 @@ And many more I may have missed!
 ```{toctree}
 :maxdepth: 2
 installation
+code_speed_up
 gpu_usage
 quickstart
 prepare_datasets

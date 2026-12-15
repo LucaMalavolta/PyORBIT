@@ -24,6 +24,12 @@ or keep it fixed if necessary. Thanks to abstraction, you can implement virtuall
 All the information you need to analyse your data is contained in an easy-to-use and portable configuration file in the ``yaml`` format.
 Alternatively, for easy automation, `PyORBIT` can be called as a Python function by passing a dictionary instead of a configuration file.
 
+> [!TIP]
+> **Added in version `12.1.0`**
+> Faster sampling, thanks to [Jinglin Zhao&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-5290-2952).
+> Several bugs resolved in the analysis of the results of astrometry data, thanks to [Domenico Nardiello&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0003-1149-3659) and [Alessandro Ruggieri&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-9349-1272). 
+
+
 
 ## Documentation update
 
@@ -104,6 +110,7 @@ A lot of people helped me in the development and testing of `PyORBIT`, this is a
 [Giacomo Mantovan](https://orcid.org/0000-0002-6871-6131),  
 [Domenico Nardiello](https://orcid.org/0000-0003-1149-3659),  
 [Alessandro Ruggieri](https://orcid.org/0000-0001-9349-1272),  
+[Jinglin Zhao](https://orcid.org/0000-0001-5290-2952),
 [Tiziano Zingales](https://orcid.org/0000-0001-6880-5356).
 
 Several former UniPD students have used `PyORBIT` in their theses and provided valuable feedback to improve it:

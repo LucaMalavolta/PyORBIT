@@ -7,6 +7,11 @@ The Gaia DR4 models predict an along-scan (AL) displacement in milliarcseconds.
 They project east and north sky offsets using the scan angle supplied for each
 epoch.
 
+:::{admonition} *Thank you*!
+:class: tip
+
+Thank you [Domenico Nardiello&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0003-1149-3659), for the improvements described in this page!
+:::
 
 ```{warning}
 Below, you can find important updates regarding the use of the correct **reference time** and **orbital parameters**

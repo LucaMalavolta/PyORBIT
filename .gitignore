@@ -52,3 +52,9 @@ pyorbit.egg-info/
 pyorbit_package.egg-info/
 # owner-local Claude Code guidance; excluded from the repo, kept on disk
 CLAUDE.md
+
+# numba cache of pyorbit.fast
+.numba_cache/
+
+# machine paths of the tests (see tests_fast/env.sh)
+tests_fast/env.local.sh

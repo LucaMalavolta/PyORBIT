@@ -350,3 +350,81 @@ def GelmanRubin_v2(sampler_chain):
     var_theta = (n - 1) / n * W + 1 / n * B
     Rhat = np.sqrt(var_theta / W)
     return Rhat
+
+
+def GelmanRubin_v2_trace(sampler_chain, step_sampling):
+    """
+    Gelman-Rubin trace of a single parameter, in O(nwalkers * nsteps) operations.
+
+    Equivalent to
+        np.array([GelmanRubin_v2(sampler_chain[:, :steps]) for steps in step_sampling])
+    (which costs O(nwalkers * nsteps**2) and dominated the run time of pyorbit_results
+    for long chains), up to floating-point rounding (relative differences ~1e-14).
+
+    :param sampler_chain: 2D array (nwalkers, nsteps) with the chain of one parameter
+    :param step_sampling: 1D array of prefix lengths (number of steps used for each value)
+    :return: 1D array with the Gelman-Rubin statistic for each prefix length
+             (NaN when a prefix has fewer than two steps)
+
+    For each walker, the running sums of the deviations from a per-walker shift (its mean
+    over the longest prefix) are accumulated with an extended-precision cumulative sum, so
+    that the per-prefix means and sums of squared deviations are not affected by
+    catastrophic cancellation.  The between-chain variance is computed with the walker means
+    expressed relative to a common reference value, which is again mathematically identical
+    to the original expression.
+    """
+    chain = np.asarray(sampler_chain, dtype=np.double)
+    steps = np.asarray(step_sampling, dtype=np.int64).ravel()
+    rhat = np.full(np.size(steps), np.nan, dtype=np.double)
+    if np.size(steps) == 0:
+        return rhat
+
+    m_walkers, n_total = np.shape(chain)
+    n_max = int(np.amax(steps))
+    if n_max > n_total or np.amin(steps) < 0:
+        raise ValueError('step_sampling outside the chain length')
+    if n_max < 2:
+        return rhat
+
+    chain = chain[:, :n_max]
+    # per-walker shift (two-pass formulation): mean of each walker over the longest prefix
+    shift = np.mean(chain, axis=1)
+    # common reference value for the walker means
+    ref_value = np.mean(shift)
+
+    # prefix sums of the shifted values and of their squares, in extended precision
+    y = chain.astype(np.longdouble) - shift.astype(np.longdouble)[:, None]
+    s1 = np.cumsum(y, axis=1)
+    s2 = np.cumsum(y * y, axis=1)
+    del y
+
+    sel = (steps >= 2)
+    n_sel = steps[sel]
+    idx = n_sel - 1
+    n_ld = n_sel.astype(np.longdouble)[:, None]
+
+    # (n_steps, nwalkers) arrays, one row per prefix length
+    s1_n = s1[:, idx].T
+    s2_n = s2[:, idx].T
+    del s1, s2
+    mean_dev = s1_n / n_ld                      # walker mean - shift
+    sum_sq = s2_n - s1_n * mean_dev             # sum of squared deviations from the walker mean
+    sum_sq[sum_sq < 0.] = 0.
+
+    n = n_sel.astype(np.double)
+    m = m_walkers * 1.0
+
+    # within-chain variance, ddof=1
+    ssq = np.ascontiguousarray((sum_sq / (n_ld - 1)).astype(np.double))
+    W = np.mean(ssq, axis=1)
+
+    # walker means relative to the common reference value
+    theta_b = np.ascontiguousarray(
+        ((shift - ref_value).astype(np.longdouble)[None, :] + mean_dev).astype(np.double))
+    theta_bb = np.mean(theta_b, axis=1)
+    B = n / (m - 1) * np.sum((theta_bb[:, None] - theta_b) ** 2, axis=1)
+
+    with np.errstate(divide='ignore', invalid='ignore'):
+        var_theta = (n - 1) / n * W + 1 / n * B
+        rhat[sel] = np.sqrt(var_theta / W)
+    return rhat

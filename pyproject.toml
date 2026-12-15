@@ -91,5 +91,6 @@ packages = [
     "pyorbit.models",
     "pyorbit.samplers",
     "pyorbit.subroutines",
+    "pyorbit.fast",
 ]
 zip-safe = false

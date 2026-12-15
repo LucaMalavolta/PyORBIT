@@ -252,11 +252,11 @@ class Dataset(AbstractCommon):
             y_diff = np.abs(np.mean(self.x) - self.reference_time) * y_trend + 10.0
             self.generic_default_bounds = {
                 "offset": [np.min(self.y) - y_diff, np.max(self.y) + y_diff],
-                "jitter": [np.min(self.e) / 100.0, 10 * np.max(self.e)],
+                "jitter": [np.min(self.e) / 100.0, 100 * np.max(self.e)],
             }
 
-            #if self.kind == "photometry":
-            #    self.generic_default_bounds["offset"][0] = -1000.0 * np.max(self.e)
+            if self.kind == "photometry":
+                self.generic_default_bounds["offset"] = [np.nanmin(self.y)-10 * np.nanmax(self.e), np.nanmax(self.y)+10 * np.nanmax(self.e)]
 
             self._setup_systematic_dictionaries(
                 "jitter", data_input[:, self.jitter_column]
