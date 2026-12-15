@@ -21,7 +21,8 @@ Contents: [Origin and status](#origin-and-status) · [Use](#use) ·
   [jinglinzhao/PyORBIT_v12-fast](https://github.com/jinglinzhao/PyORBIT_v12-fast).
 - **Merged with PyORBIT main at `12f9cd5`** (12.0.7 plus four commits) on 2026-12-14. The only conflict
   was `README.md`, where the upstream text is kept. One line of the compiled path had to follow the
-  rename `Tref` → `reference_time`.
+  rename `Tref` → `reference_time`. Main at `479e9f3` (one more commit, docstrings only) was merged on
+  2026-12-15, without conflict.
 - **The likelihood did not change between 12.0.1 and 12.0.7:** on the six test configurations the
   unmodified codes give bit-identical log-prior and log-likelihood values at 300 points each. The
   benchmarks and full-length comparison fits below were made on the 12.0.1-based tree and carry over.
@@ -240,6 +241,10 @@ PyORBIT 11 because the log-prior differs (likelihoods agree); neither has been i
   - `prior_transform_test.py` and `acf_workers_test.py` pass;
   - the sampler suites pass, 37 checks and none failed: `emcee_tests.sh` (6), `dynesty_tests.sh` (10),
     `nautilus_tests.sh` (11), `tinygp_tests.sh` on the CPU (7), `acf_tests.sh` (3).
+- **After the merge of main at `479e9f3`** (2026-12-15, one commit, docstrings only): `lnprob_tests.sh`
+  0 failed against the unmodified code at `479e9f3`; the unmodified code and the merged tree both give
+  the same bits as before that commit; `prior_transform_test.py` passes. The sampler suites were not
+  repeated.
 - **dynesty with `gpu: true`, simulated** (`dynesty_tests.sh simgpu`, 6 tests, 2026-12-14): the GPU code
   of the driver with JAX on the CPU in place of the GPU (`simulated_gpu.py`), tinygp model,
   `gpu_workers: 3`, against unmodified 12.0.7:
@@ -374,3 +379,5 @@ The changes after PyORBIT 12.0.1 (`7b943b4`), oldest first (documentation commit
 | `5e9d588` | tests: machine paths out of the tracked files |
 | `6672b6c` | merge of PyORBIT main at `12f9cd5` (12.0.7 + 4 commits) |
 | `1d2d6e8` | compiled path follows the rename `Tref` → `reference_time`; tests against a chosen reference |
+| `1b6953b` | tests: dynesty with `gpu: true` and the pool of GPU workers, simulated on a CPU |
+| `bebace3` | merge of PyORBIT main at `479e9f3` (one more commit, docstrings only) |
