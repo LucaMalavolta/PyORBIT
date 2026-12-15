@@ -126,6 +126,16 @@ class DynamicalIntegrator:
 
         self.dataset_key_ref = int_buffer['key_ref']
 
+        """ Excluded time ranges (as obs_excluded.dat in TRADES): the integration must cover them too.
+            File columns: t_min t_max  (a 3-column TRADES line 'body_id t_min t_max' is also accepted) """
+        self.excluded_windows = {}
+        for planet_name in mc.dynamical_dict:
+            win_file = getattr(mc.common_models[planet_name], 'excluded_windows', None)
+            if win_file:
+                windows = np.atleast_2d(np.genfromtxt(win_file))[:, -2:]
+                self.excluded_windows[planet_name] = windows
+                int_buffer['t0_time'].extend(windows.flatten().tolist())
+
         try:
             rv_minmax = [np.amin(int_buffer['rv_time']), np.amax(int_buffer['rv_time'])]
         except ValueError:
@@ -388,6 +398,24 @@ class DynamicalIntegrator:
             time_steps, self.dynamical_pams['M'], self.dynamical_pams['R'], orbits,
             transiting_body
         )
+
+        """ Excluded time ranges, same criterion as TRADES (check_if_excluded_timerange in ode_run.f90):
+            the solution is rejected if, for any transit of the planet, the mid-transit time T0, the first contact T1
+            or the fourth contact T4 falls in [t_min, t_max]  (T0 in [t_min, t_max], T1 in [t_min, t_max), T4 in (t_min, t_max]).
+            TRADES then sets Hc = .false. -> solution treated as unstable -> lnprob = -inf """
+        if x_input is None:
+            for planet_name, windows in getattr(self, 'excluded_windows', {}).items():
+                sel = (body_flag == self.planet_idflag[planet_name])
+                t_mid = transits[sel]
+                half_dur = durations[sel] / 1440. / 2.     # TRADES durations are in minutes
+                t_1 = t_mid - half_dur
+                t_4 = t_mid + half_dur
+                for t_min, t_max in windows:
+                    check_t0 = (t_mid >= t_min) & (t_mid <= t_max)
+                    check_t1 = (t_1 >= t_min) & (t_1 < t_max)
+                    check_t4 = (t_4 > t_min) & (t_4 <= t_max)
+                    if np.any(check_t0 | check_t1 | check_t4):
+                        return {'stable': False, 'pass': False, 'tc_check': False}
 
         for dataset_name, dataset in mc.dataset_dict.items():
 
