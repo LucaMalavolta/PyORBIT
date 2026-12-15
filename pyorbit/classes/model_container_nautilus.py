@@ -41,3 +41,22 @@ class ModelContainerNautilus(ModelContainer):
             chi_out = -np.inf
 
         return chi_out
+
+    def nautilus_call_batch(self, thetas):
+        """nautilus_call for an array of points (n_points, n_dim). With the compiled
+        likelihood the points are evaluated on threads by the kernel a single call
+        uses, so the values are those of nautilus_call; without it this is a loop."""
+        thetas = np.atleast_2d(np.asarray(thetas, dtype=np.double))
+        if not self.fast_available():
+            return np.array([self.nautilus_call(theta) for theta in thetas], dtype=np.double)
+
+        log_priors, log_likelihood = self.fast_logprob_batch(thetas, include_priors=True)
+        if self.include_priors:
+            chi_out = log_priors + log_likelihood
+        else:
+            chi_out = np.array(log_likelihood, dtype=np.double)
+
+        """ check for finite log_likelihood"""
+        chi_out[np.isnan(chi_out)] = -np.inf
+
+        return chi_out

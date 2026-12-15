@@ -500,13 +500,13 @@ class CommonPlanets(AbstractCommon):
             if 'e' in self.starts and 'omega' in self.starts:
 
                 starting_point[self.sampler_parameters['sre_coso']] = \
-                    np.sqrt(self.starts['e']) * np.cos(self.starts['omega'])
+                    np.sqrt(self.starts['e']) * np.cos(self.starts['omega'] * constants.deg2rad)
                 starting_point[self.sampler_parameters['sre_sino']] = \
-                    np.sqrt(self.starts['e']) * np.sin(self.starts['omega'])
+                    np.sqrt(self.starts['e']) * np.sin(self.starts['omega'] * constants.deg2rad)
 
             elif 'sre_coso' in self.starts and 'sre_sino' in self.starts:
                 starting_point[self.sampler_parameters['sre_coso']] = self.starts['sre_coso']
-                starting_point[self.sampler_parameters['sre_coso']] = self.starts['sre_sino']
+                starting_point[self.sampler_parameters['sre_sino']] = self.starts['sre_sino']
 
             return True
 
@@ -514,13 +514,13 @@ class CommonPlanets(AbstractCommon):
 
             if 'e' in self.starts and 'omega' in self.starts:
                 starting_point[self.sampler_parameters['e_coso']] = \
-                    self.starts['e'] * np.cos(self.starts['omega'])
+                    self.starts['e'] * np.cos(self.starts['omega'] * constants.deg2rad)
                 starting_point[self.sampler_parameters['e_sino']] = \
-                    self.starts['e'] * np.sin(self.starts['omega'])
+                    self.starts['e'] * np.sin(self.starts['omega'] * constants.deg2rad)
 
             elif 'e_coso' in self.starts and 'e_sino' in self.starts:
                 starting_point[self.sampler_parameters['e_coso']] = self.starts['e_coso']
-                starting_point[self.sampler_parameters['e_coso']] = self.starts['e_sino']
+                starting_point[self.sampler_parameters['e_sino']] = self.starts['e_sino']
 
             return True
 

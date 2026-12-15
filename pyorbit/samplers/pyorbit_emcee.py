@@ -79,6 +79,133 @@ def _emcee_vectorize_gate(version_str):
     )
 
 
+def _jax_in_use(mc=None):
+    """True when JAX computes in this process (gpu: true, tinygp models): it has then started its threads.
+
+    Importing PyORBIT imports JAX, which starts nothing; what counts is whether JAX has set up a back-end, which it
+    does at its first computation. If this JAX cannot be asked, the answer is taken from the models of the fit.
+    """
+    if gpu_backend.gpu_enabled():
+        return True
+    bridge = sys.modules.get("jax._src.xla_bridge")
+    if bridge is None:
+        return False
+    try:
+        return bool(bridge.backends_are_initialized())
+    except Exception:
+        models = getattr(mc, "models", None) or {}
+        return any("tinygp" in type(model).__module__ for model in models.values())
+
+
+def _acf_workers(num_threads, mc=None):
+    """Processes for the autocorrelation report of a save (the numbers do not depend on the count).
+
+    Workers are forked only from a process in which JAX does not compute: JAX is multithreaded and a fork from
+    such a process can deadlock (JAX warns about it). Asked at every report, because a model starts JAX when it
+    is first evaluated.
+    """
+    return 1 if _jax_in_use(mc) else num_threads
+
+
+def _fast_tinygp_requested(config_in):
+    """PyORBIT-fast: use the batched tinygp likelihood also without a GPU.
+
+    YAML   parameters: fast_tinygp_batch: True/False   (default False)
+    env    PYORBIT_FAST_TINYGP=1   enables it
+    With gpu: true it is used without asking (see pyorbit_emcee).
+    """
+    env = str(os.environ.get("PYORBIT_FAST_TINYGP", "")).strip().lower()
+    if env in ("1", "true", "yes", "on", "y", "t"):
+        return True
+    try:
+        return bool(config_in["parameters"].get("fast_tinygp_batch", False))
+    except (KeyError, AttributeError, TypeError):
+        return False
+
+
+def _fast_vectorize_requested(config_in):
+    """PyORBIT-fast: evaluate all the walkers in one call on threads (compiled
+    log-probability) instead of one walker per call in a pool of processes.
+
+    YAML   parameters: fast_vectorize: True/False   (default True)
+    env    PYORBIT_FAST_VECTORIZE=0   disables it (pool of processes, as PyORBIT 12)
+    """
+    env = str(os.environ.get("PYORBIT_FAST_VECTORIZE", "")).strip().lower()
+    if env in ("0", "false", "no", "off", "n", "f"):
+        return False
+    try:
+        return bool(config_in["parameters"].get("fast_vectorize", True))
+    except (KeyError, AttributeError, TypeError):
+        return True
+
+
+def _emcee_set_sampler_mode(sampler, vectorized):
+    """Point an emcee 3 EnsembleSampler to the per-walker or to the vectorized
+    module-level log-probability function.
+
+    The sampler is always pickled in per-walker mode (log_priors_likelihood_blob,
+    vectorize=False), as PyORBIT 12 does on the CPU, so that sampler.p can be
+    continued by an unmodified PyORBIT and with PYORBIT_FAST=0; the vectorized
+    mode is set again after every save and reload."""
+    if sampler is None or not hasattr(sampler, "log_prob_fn"):
+        return
+    fn = log_priors_likelihood_blob_vectorized if vectorized else log_priors_likelihood_blob
+    sampler.vectorize = bool(vectorized)
+    if hasattr(sampler.log_prob_fn, "f"):
+        sampler.log_prob_fn.f = fn
+    else:
+        from emcee.ensemble import _FunctionWrapper
+
+        sampler.log_prob_fn = _FunctionWrapper(fn, None, None)
+    if vectorized:
+        sampler.pool = None
+
+
+def _emcee_solver_option(config_in, key, default):
+    """Read an option from the emcee solver section of the YAML (same section
+    names as pars_input); ``default`` when it is not given."""
+    value = default
+    try:
+        conf_solver = config_in["solver"]
+        for conf_name in ["zeus", "mcmc", "affine", "emcee"]:
+            if (
+                conf_name in conf_solver
+                and conf_solver[conf_name] is not None
+                and key in conf_solver[conf_name]
+            ):
+                value = conf_solver[conf_name][key]
+    except (KeyError, TypeError, AttributeError):
+        pass
+    return value
+
+
+def _emcee_chunk_lengths(nsteps_todo, nsave, thin, exact_nsteps):
+    """Lengths of the successive ``run_mcmc`` calls when ``nsave`` > 0.
+
+    ``exact_nsteps`` False: ``ceil(nsteps_todo / nsave)`` chunks of ``nsave``
+    steps, i.e. up to ``nsave - 1`` steps more than requested (with
+    nsteps 200000 and nsave 150000: 300000 steps).
+
+    ``exact_nsteps`` True: chunks of ``nsave`` steps (rounded down to a
+    multiple of ``thin``) and a last chunk with the remainder, the total being
+    ``nsteps_todo`` rounded up to a multiple of ``thin``. emcee stores one
+    sample every ``thin`` steps counted from the beginning of each ``run_mcmc``
+    call, so chunk lengths that are multiples of ``thin`` keep the chain
+    regularly thinned and ``completed_nsteps = chain.shape[1] * thin`` exact.
+    """
+    nsteps_todo = int(nsteps_todo)
+    nsave = int(nsave)
+    thin = max(1, int(thin))
+    if not exact_nsteps:
+        return [nsave] * int(np.ceil(nsteps_todo / nsave))
+    total = int(np.ceil(nsteps_todo / thin)) * thin
+    chunk = max(thin, (nsave // thin) * thin)
+    lengths = [chunk] * (total // chunk)
+    if total % chunk:
+        lengths.append(total % chunk)
+    return lengths
+
+
 def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
 
     try:
@@ -201,7 +328,7 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
         results_analysis.print_bayesian_info(mc)
 
         results_analysis.print_integrated_ACF(
-            sampler_chain, theta_dict, mc.emcee_parameters["thin"]
+            sampler_chain, theta_dict, mc.emcee_parameters["thin"], workers=_acf_workers(num_threads, mc)
         )
 
         """ In case the current startin point comes from a previous analysis """
@@ -285,8 +412,8 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
 
     emcee_input_moves = mc.emcee_parameters.get("moves", "stretch")
 
+    emcee_moves = []
     if type(emcee_input_moves) == dict:
-        emcee_moves = []
         for key, val in emcee_input_moves.items():
             if key not in moves_definition:
                 print(
@@ -411,8 +538,71 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
                 )
             )
 
+    """ PyORBIT-fast (CPU): compiled log-probability, checked here against the
+        Python implementation before any pool is created (forked workers inherit
+        it). When it is available, all the walkers of a step are evaluated in one
+        call on cpu_threads threads (emcee and PyDE vectorize=True) and no pool
+        of processes is used. Same values as the per-walker functions above. """
+    global log_priors_likelihood_vectorized
+
+    def log_priors_likelihood_vectorized(thetas):
+        log_priors, log_likelihood = mc.fast_logprob_batch(thetas)
+        return log_priors + log_likelihood
+
+    global log_priors_likelihood_blob_vectorized
+
+    def log_priors_likelihood_blob_vectorized(thetas):
+        thetas = np.asarray(thetas, dtype=np.double)
+        if thetas.ndim != 2:
+            return log_priors_likelihood_blob(thetas)
+        log_priors, log_likelihood = mc.fast_logprob_batch(thetas)
+        # one (lnprob, log_priors) tuple per walker, as the per-walker function
+        return list(zip((log_priors + log_likelihood).tolist(), log_priors.tolist()))
+
+    fast_available = False
+    fast_vectorize = False
+    _gate_ok, _gate_msg = _emcee_vectorize_gate(getattr(emcee, "__version__", ""))
+    fast_vectorize_ok = (
+        _fast_vectorize_requested(config_in)
+        and _gate_ok
+        and mc.emcee_parameters.get("version", "3") != "2"
+    )
+    # tinygp multidimensional quasi-periodic GP: the compiled kernel does everything but
+    # the GP term on the CPU, and the GP terms of all the walkers of a batch go to one
+    # JAX call (pyorbit.fast.tinygp_batch). Used with gpu: true, where that call runs on
+    # the GPU. On the CPU a dense GP gains nothing from the batch (and the pool of
+    # processes of PyORBIT 12 is then the faster way), so there it is used only on
+    # request: parameters: fast_tinygp_batch: True, or PYORBIT_FAST_TINYGP=1. Only for
+    # the vectorized evaluation: with one walker per call the code of PyORBIT 12 is kept.
+    fast_batched_gp = False
+    if fast_vectorize_ok and (gpu_backend.gpu_enabled() or _fast_tinygp_requested(config_in)):
+        try:
+            from pyorbit import fast as _pyorbit_fast
+
+            fast_batched_gp = bool(_pyorbit_fast.batched_gp_candidate(mc))
+        except Exception:
+            fast_batched_gp = False
+    if fast_batched_gp or not gpu_backend.gpu_enabled():
+        fast_available = mc.fast_setup(verbose=True, batched_gp=fast_batched_gp)
+        fast_vectorize = fast_available and fast_vectorize_ok
+    print("PyORBIT-fast compiled likelihood available:", fast_available)
+    if fast_vectorize:
+        from pyorbit import fast as pyorbit_fast
+
+        fast_threads = pyorbit_fast.set_num_threads(num_threads)
+        print(
+            "PyORBIT-fast vectorized evaluation: True, threads used:",
+            fast_threads,
+            "(no multiprocessing pool)",
+        )
+    else:
+        print("PyORBIT-fast vectorized evaluation: False")
+    print()
+
     if reloaded_emcee:
         state, sampler = emcee_simpler_load_from_cpickle(emcee_dir_output)
+        if fast_vectorize:
+            _emcee_set_sampler_mode(sampler, True)
 
     """
       emcee:
@@ -547,7 +737,19 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
         print("PyDE running")
         sys.stdout.flush()
 
-        if mc.pyde_parameters["use_threading_pool"] and not gpu_backend.gpu_enabled():
+        if fast_vectorize:
+            print("Using PyORBIT-fast vectorized evaluation for PyDE")
+            sys.stdout.flush()
+            de = DiffEvol(
+                log_priors_likelihood_vectorized,
+                mc.bounds,
+                mc.emcee_parameters["nwalkers"],
+                maximize=True,
+                vectorize=True,
+            )
+
+            de.optimize(int(mc.pyde_parameters["ngen"]))
+        elif mc.pyde_parameters["use_threading_pool"] and not gpu_backend.gpu_enabled():
             with multiprocessing.Pool(num_threads) as pool:
                 de = DiffEvol(
                     log_priors_likelihood,
@@ -643,39 +845,23 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
             moves=emcee_moves,
             **emcee_vec_kwargs,
         )
+        if fast_vectorize:
+            print("Using PyORBIT-fast vectorized evaluation for emcee (vectorize=True)")
+            print()
+            _emcee_set_sampler_mode(sampler, True)
 
-    if mc.emcee_parameters["nsave"] > 0:
-        print("Saving temporary steps")
-        print()
-        niter = int(np.ceil(nsteps_todo / mc.emcee_parameters["nsave"]))
+    # a pool of processes only when the walkers are not evaluated on threads
+    use_process_pool = (
+        mc.emcee_parameters["use_threading_pool"]
+        and not gpu_backend.gpu_enabled()
+        and not fast_vectorize
+    )
 
-        for i in range(0, niter):
-            if (
-                mc.emcee_parameters["use_threading_pool"]
-                and not gpu_backend.gpu_enabled()
-            ):
-                with multiprocessing.Pool(num_threads) as pool:
-                    sampler.pool = pool
-                    population, prob, state, prior = sampler.run_mcmc(
-                        population,
-                        int(mc.emcee_parameters["nsave"]),
-                        thin=mc.emcee_parameters["thin"],
-                        rstate0=state,
-                        progress=progress_bar,
-                        skip_initial_state_check=emcee_skip_check,
-                    )
-            else:
-                population, prob, state, prior = sampler.run_mcmc(
-                    population,
-                    int(mc.emcee_parameters["nsave"]),
-                    thin=mc.emcee_parameters["thin"],
-                    rstate0=state,
-                    progress=progress_bar,
-                    skip_initial_state_check=emcee_skip_check,
-                )
-
-            sampled += mc.emcee_parameters["nsave"]
-            theta_dict = results_analysis.get_theta_dictionary(mc)
+    def _save_sampler(population, prob, state, theta_dict, sampled):
+        # sampler.p in per-walker mode (see _emcee_set_sampler_mode)
+        if fast_vectorize:
+            _emcee_set_sampler_mode(sampler, False)
+        try:
             emcee_save_to_cpickle(
                 mc,
                 starting_point,
@@ -686,13 +872,75 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
                 theta_dict,
                 samples=sampled,
             )
+        finally:
+            if fast_vectorize:
+                _emcee_set_sampler_mode(sampler, True)
+
+    # solver/emcee/exact_nsteps (default True): run the number of steps asked
+    # for, not ceil(nsteps / nsave) * nsave. False gives the previous behaviour.
+    exact_nsteps = bool(_emcee_solver_option(config_in, "exact_nsteps", True))
+
+    if mc.emcee_parameters["nsave"] > 0:
+        print("Saving temporary steps")
+        print()
+        chunk_lengths = _emcee_chunk_lengths(
+            nsteps_todo,
+            mc.emcee_parameters["nsave"],
+            mc.emcee_parameters["thin"],
+            exact_nsteps,
+        )
+        if exact_nsteps:
+            legacy_total = int(
+                np.ceil(int(nsteps_todo) / int(mc.emcee_parameters["nsave"]))
+            ) * int(mc.emcee_parameters["nsave"])
+            print(
+                "solver/emcee/exact_nsteps: True -> {0:d} steps to be performed, "
+                "saved every {1:d} steps".format(
+                    int(np.sum(chunk_lengths)),
+                    int(chunk_lengths[0]) if chunk_lengths else 0,
+                )
+            )
+            if legacy_total != int(np.sum(chunk_lengths)):
+                print(
+                    "   (exact_nsteps: False would run {0:d} steps "
+                    "= ceil({1:d} / nsave) * nsave)".format(
+                        legacy_total, int(nsteps_todo)
+                    )
+                )
+            print()
+
+        for i, nsteps_chunk in enumerate(chunk_lengths):
+            if use_process_pool:
+                with multiprocessing.Pool(num_threads) as pool:
+                    sampler.pool = pool
+                    population, prob, state, prior = sampler.run_mcmc(
+                        population,
+                        int(nsteps_chunk),
+                        thin=mc.emcee_parameters["thin"],
+                        rstate0=state,
+                        progress=progress_bar,
+                        skip_initial_state_check=emcee_skip_check,
+                    )
+            else:
+                population, prob, state, prior = sampler.run_mcmc(
+                    population,
+                    int(nsteps_chunk),
+                    thin=mc.emcee_parameters["thin"],
+                    rstate0=state,
+                    progress=progress_bar,
+                    skip_initial_state_check=emcee_skip_check,
+                )
+
+            sampled += int(nsteps_chunk)
+            theta_dict = results_analysis.get_theta_dictionary(mc)
+            _save_sampler(population, prob, state, theta_dict, sampled)
 
             flatchain = emcee_flatchain(
                 sampler.chain, mc.emcee_parameters["nburn"], mc.emcee_parameters["thin"]
             )
 
             results_analysis.print_integrated_ACF(
-                sampler.chain, theta_dict, mc.emcee_parameters["thin"]
+                sampler.chain, theta_dict, mc.emcee_parameters["thin"], workers=_acf_workers(num_threads, mc)
             )
 
             results_analysis.results_summary(mc, flatchain)
@@ -713,9 +961,17 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
             # It turns out that reloading the sampler from the file will
             # result in faster parallelization...
             state, sampler = emcee_simpler_load_from_cpickle(emcee_dir_output)
+            if fast_vectorize:
+                _emcee_set_sampler_mode(sampler, True)
 
     else:
-        if mc.emcee_parameters["use_threading_pool"] and not gpu_backend.gpu_enabled():
+        if exact_nsteps:
+            # emcee stores nsteps // thin samples: a multiple of thin keeps
+            # completed_nsteps = chain.shape[1] * thin >= nsteps (no spurious resume)
+            thin_int = max(1, int(mc.emcee_parameters["thin"]))
+            nsteps_todo = int(np.ceil(int(nsteps_todo) / thin_int)) * thin_int
+
+        if use_process_pool:
             with multiprocessing.Pool(num_threads) as pool:
                 sampler.pool = pool
                 population, prob, state, prior = sampler.run_mcmc(
@@ -728,7 +984,8 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
                 )
 
         else:
-            print("Warning: NOT using threading, pool, performances will be slower")
+            if not fast_vectorize:
+                print("Warning: NOT using threading, pool, performances will be slower")
             population, prob, state, prior = sampler.run_mcmc(
                 population,
                 nsteps_todo,
@@ -741,23 +998,14 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
         sampled += nsteps_todo
 
         theta_dict = results_analysis.get_theta_dictionary(mc)
-        emcee_save_to_cpickle(
-            mc,
-            starting_point,
-            population,
-            prob,
-            state,
-            sampler,
-            theta_dict,
-            samples=sampled,
-        )
+        _save_sampler(population, prob, state, theta_dict, sampled)
 
         flatchain = emcee_flatchain(
             sampler.chain, mc.emcee_parameters["nburn"], mc.emcee_parameters["thin"]
         )
 
         results_analysis.print_integrated_ACF(
-            sampler.chain, theta_dict, mc.emcee_parameters["thin"]
+            sampler.chain, theta_dict, mc.emcee_parameters["thin"], workers=_acf_workers(num_threads, mc)
         )
 
         results_analysis.results_summary(mc, flatchain)

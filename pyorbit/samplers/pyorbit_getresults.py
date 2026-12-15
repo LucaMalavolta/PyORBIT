@@ -100,12 +100,11 @@ def _results_worker_evaluate(item):
         theta_name, theta_id = item
         sampler_chain = _results_worker_payload["sampler_chain"]
         step_sampling = _results_worker_payload["step_sampling"]
-        rhat = np.asarray(
-            [
-                GelmanRubin_v2(sampler_chain[:, :steps, theta_id])
-                for steps in step_sampling
-            ]
-        )
+        # one pass over the chain (cumulative sums) instead of recomputing the
+        # statistic from scratch for every step, which costs O(nsteps**2); same
+        # values as [GelmanRubin_v2(sampler_chain[:, :steps, theta_id]) for steps
+        # in step_sampling] to rounding (~1e-14)
+        rhat = GelmanRubin_v2_trace(sampler_chain[:, :, theta_id], step_sampling)
         return theta_name, theta_id, rhat
     raise ValueError(
         "Unknown results worker operation: {0}".format(_results_worker_operation)
@@ -1313,7 +1312,22 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
         print()
         print("Summary - \n=======\n" + res)
 
+        # not set for nautilus in PyORBIT 12.0.1 (the statistics further down stop with UnboundLocalError)
+        theta_dictionary = results_analysis.get_theta_dictionary(mc)
+
         flat_chain = results["points"]
+        if isinstance(flat_chain, dict):
+            # The driver asks nautilus for the equal-weight points by parameter name (return_as_dict=True), and
+            # PyORBIT 12.0.1 stops at the next line with "not enough values to unpack".  One column per sampler
+            # parameter, placed by name; the order of nautilus (the order of the sampler parameters) otherwise.
+            names = list(flat_chain.keys())
+            columns = [np.asarray(flat_chain[name], dtype=np.double) for name in names]
+            order = [theta_dictionary.get(name, -1) for name in names]
+            if sorted(order) != list(range(len(names))):
+                order = list(range(len(names)))
+            flat_chain = np.empty((len(columns[0]), len(names)), dtype=np.double)
+            for column, i_column in zip(columns, order):
+                flat_chain[:, i_column] = column
         n_samplings, n_pams = np.shape(flat_chain)
 
         """ Filling the lnprob array the hard way """
@@ -2301,8 +2315,15 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
             )
 
             fig = plt.figure(figsize=(12, 12))
-            for xw in range(0, plot_x_nwalkers):
-                plt.scatter(x_range, sampler_chain[xw, :, ii], s=2, alpha=0.2, c="k")
+            # all the walkers in a single scatter call, in the same (walker-major)
+            # drawing order and with the same style as one call per walker
+            plt.scatter(
+                np.tile(x_range, plot_x_nwalkers),
+                sampler_chain[:, :, ii].reshape(-1),
+                s=2,
+                alpha=0.2,
+                c="k",
+            )
             plt.axvline(nburnin / nthin, c="r")
             plt.savefig(file_name, bbox_inches="tight", dpi=300)
             plt.close(fig)

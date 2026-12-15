@@ -322,7 +322,84 @@ class ModelContainer(object):
         else:
             return log_likelihood
 
+    # ------------------------------------------------------------------
+    # PyORBIT-fast: compiled log-probability (pyorbit.fast) with fallback
+    # ------------------------------------------------------------------
+    # A sampler driver calls fast_setup() once the container is set up. For the
+    # supported models (Keplerian radial velocities, optionally with the S+LEAF
+    # multidimensional ESP Gaussian process, CPU only) this builds a compiled
+    # evaluation of this container and checks it against the Python
+    # implementation below on several hundred parameter vectors; if the model is
+    # not supported or any value differs, nothing changes. Without a call to
+    # fast_setup(), or with the environment variable PYORBIT_FAST=0, only the
+    # Python implementation is used.
+
+    def __getstate__(self):
+        # The compiled plan is never pickled (model_container.p stays readable by
+        # an unmodified PyORBIT). Only its fingerprint travels, so that copies
+        # unpickled in this process or in forked workers get the validated plan back.
+        state = self.__dict__.copy()
+        plan = state.pop("_fast_plan", None)
+        state.pop("_fast_tried", None)
+        state.pop("_fast_fp", None)
+        if plan is not None:
+            state["_fast_fp"] = plan.fingerprint
+        return state
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        fingerprint = self.__dict__.pop("_fast_fp", None)
+        if fingerprint is not None:
+            try:
+                from pyorbit import fast
+
+                fast.attach_known_plan(self, fingerprint)
+            except Exception:
+                pass
+
+    def fast_setup(self, verbose=True, validate=True, batched_gp=False):
+        """Build and validate the compiled log-probability; True when it is used."""
+        try:
+            from pyorbit import fast
+        except Exception as exc:  # numba missing, ...
+            if verbose:
+                print("PyORBIT-fast: compiled likelihood NOT available ({0})".format(exc))
+            self._fast_plan = None
+            self._fast_tried = True
+            return False
+        return fast.setup(self, verbose=verbose, validate=validate, batched_gp=batched_gp)
+
+    def fast_available(self):
+        return getattr(self, "_fast_plan", None) is not None
+
+    def fast_logprob_batch(self, thetas, include_priors=True):
+        """(log_priors, log_likelihood) arrays for a 2D array of parameter vectors,
+        on the numba threads when the compiled log-probability is available."""
+        from pyorbit import fast
+
+        return fast.logprob_batch(self, thetas, include_priors=include_priors)
+
+    def fast_log_priors_batch(self, thetas):
+        """Same values as [self.log_priors(theta) for theta in thetas]."""
+        from pyorbit import fast
+
+        return fast.log_priors_batch(self, thetas)
+
     def log_priors_likelihood(self, theta, return_priors=True, *, rv_only=False, rv_statistics=None):
+
+        plan = getattr(self, "_fast_plan", None)
+        if plan is not None and not rv_only and rv_statistics is None:
+            log_priors, log_likelihood = plan.logprob(self, theta)
+            if return_priors is False:
+                return log_likelihood
+            return log_priors, log_likelihood
+
+        return self._log_priors_likelihood_python(
+            theta, return_priors, rv_only=rv_only, rv_statistics=rv_statistics
+        )
+
+    def _log_priors_likelihood_python(self, theta, return_priors=True, *, rv_only=False, rv_statistics=None):
+        """The Python implementation of PyORBIT (reference of the compiled one)."""
 
         log_priors = 0.00
         log_likelihood = 0.00
