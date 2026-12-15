@@ -70,6 +70,11 @@ class DynamicalIntegrator:
 
         self.to_be_initialized = True
 
+        # stability checks passed to TRADES (can be changed from the yaml 'parameters' section)
+        self.encounter_check = True
+        self.do_hill_check = False
+        self.amd_hill_check = False
+
         print("+++ {0:s} WARNING:".format(self.model_name))
         print('    Dynamical modelling requires the use of the stellar mass')
         print('    This may cause a clash with models requiring stellar density and radius, e.g., RM modelling')
@@ -149,9 +154,6 @@ class DynamicalIntegrator:
         """
         self.n_body = 1  # The star is included among the bodies
         self.duration_check = 1
-        self.encounter_check=True
-        self.do_hill_check=False
-        self.amd_hill_check=False
         self.rv_res_gls=False
 
         for planet_name in mc.dynamical_dict:

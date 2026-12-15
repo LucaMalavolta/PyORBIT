@@ -893,6 +893,15 @@ def pars_input(config_in, mc, input_datasets=None, reload_emcee=False, reload_af
         except:
             pass
 
+    # stability checks for the dynamical integration (TRADES)
+    if mc.dynamical_model is not None:
+        for key in ['encounter_check', 'do_hill_check', 'amd_hill_check']:
+            if key in conf_parameters:
+                setattr(mc.dynamical_model, key, bool(conf_parameters[key]))
+        print('TRADES stability checks: encounter_check={0}, do_hill_check={1}, amd_hill_check={2}'.format(
+            mc.dynamical_model.encounter_check, mc.dynamical_model.do_hill_check, mc.dynamical_model.amd_hill_check))
+        print()
+
     if 'dynamical_integrator' in conf_solver:
         try:
             mc.dynamical_model.dynamical_integrator = conf_solver['dynamical_integrator']
