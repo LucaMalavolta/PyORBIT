@@ -287,24 +287,203 @@ class RossiterMcLaughlin_Classic_Exomoon(RossiterMcLaughlin_BodyCentricGrids_Abs
 
 
 class RossiterMcLaughlin_Revolutions_Exomoon(RossiterMcLaughlin_BodyCentricGrids_Abstract):
-    """ PLACEHOLDER CLASS FOR FUTURE DEVELOPMENT OF THE FULL MODEL INCLUDING EXOMOON """
+
     def __init__(self, *args, **kwargs):
-        pass
+        super().__init__(*args, **kwargs)
+
+        # Must be moved here because it will updated depending on the selected limb darkening
+        self.list_pams_common = OrderedSet([
+            'P',  # Period, log-uniform prior
+            'e',  # eccentricity, uniform prior
+            'omega',  # argument of pericenter (in radians)
+            'lambda', # Sky-projected angle between stellar rotation axis and normal of orbit plane [deg]
+            'R_Rs',  # planet radius (in units of stellar radii)
+            'natural_contrast',  # relative depth of the CCF
+            'natural_broadening',  # natural broadening of the CCF (in km/s)
+            'instrumental_broadening',  # instrumental broadening of the CCF (in km/s)
+            'macroturbulence',  # macroturbulence of the star (in km/s)
+            'em_P',  # moon period (in days)
+            'em_Tc',  # time of inferior conjunction of the moon (in days)
+            'em_M_Me',  # moon mass (in units of Earth masses)
+            'em_R_Rs',  # moon radius (in units of planetary radii)
+            'em_omega',  # moon argument of pericenter (in degrees)
+            'em_i',  # moon inclination (in degrees)
+        ])
+
+        """Decide what to computed depending on the model_out selected"""
+        self.rml_classic = False
+        self.rml_revolutions = True
+        self.rml_fullmodel = False
+        self.only_lightcurve = False
+
+        self.has_exomoon = True
+        self.accepts_multiple_planets = False
+
+        """ unitary model for CCF and lightcurve modelling """
+        self.unitary_model = False
+
+        """ This one could be changed, default return the best modelling """
+        self.use_model_ccf = True
+        self.return_improved_model = True
+
+        """ self.use_dataset_rv_axes = True when the model produces a CCF map """
+        self.use_dataset_rv_axes = True
+        self.initialize_rv_axes = True
+
+        self.model_class = 'rossiter_mclaughlin_exomoon'
+
+        
+    def precompute(self, planet_list, dataset):
+        self._precompute(self.parameter_values, dataset)
+
+    def compute(self, parameter_values, dataset, x0_input=None):
+        return self.compute_fastccf_lc(self.parameter_values, dataset, x0_input, multiple_planets=planet_list)
+
+
 
 
 class RossiterMcLaughlin_Revolutions_MultiPlanets(RossiterMcLaughlin_BodyCentricGrids_Abstract):
-    """ PLACEHOLDER CLASS FOR FUTURE DEVELOPMENT OF THE FULL MODEL INCLUDING EXOMOON """
+
     def __init__(self, *args, **kwargs):
-        pass
+        super().__init__(*args, **kwargs)
+
+        # Must be moved here because it will updated depending on the selected limb darkening
+        self.list_pams_common = OrderedSet([
+            'P',  # Period, log-uniform prior
+            'e',  # eccentricity, uniform prior
+            'omega',  # argument of pericenter (in radians)
+            'lambda', # Sky-projected angle between stellar rotation axis and normal of orbit plane [deg]
+            'R_Rs',  # planet radius (in units of stellar radii)
+            'natural_contrast',  # relative depth of the CCF
+            'natural_broadening',  # natural broadening of the CCF (in km/s)
+            'instrumental_broadening',  # instrumental broadening of the CCF (in km/s)
+            'macroturbulence',  # macroturbulence of the star (in km/s)
+        ])
+
+        """Decide what to computed depending on the model_out selected"""
+        self.rml_classic = False
+        self.rml_revolutions = True
+        self.rml_fullmodel = False
+        self.only_lightcurve = False
+
+        self.has_exomoon = False
+        self.accepts_multiple_planets = True
+
+        """ unitary model for CCF and lightcurve modelling """
+        self.unitary_model = False
+
+        """ This one could be changed, default return the best modelling """
+        self.use_model_ccf = True
+        self.return_improved_model = True
+
+        """ self.use_dataset_rv_axes = True when the model produces a CCF map """
+        self.use_dataset_rv_axes = True
+        self.initialize_rv_axes = True
+
+        self.model_class = 'rossiter_mclaughlin'
+
+        
+    def precompute(self, planet_list, dataset):
+        self._precompute(self.parameter_values, dataset)
+
+    def compute(self, planet_list, dataset, x0_input=None):
+        return self.compute_fastccf_lc(self.parameter_values, dataset, x0_input, multiple_planets=planet_list)
+
 
 
 class RossiterMcLaughlin_FullModel_Exomoon(RossiterMcLaughlin_BodyCentricGrids_Abstract):
-    """ PLACEHOLDER CLASS FOR FUTURE DEVELOPMENT OF THE FULL MODEL INCLUDING EXOMOON """
+
     def __init__(self, *args, **kwargs):
-        pass
+        super().__init__(*args, **kwargs)
+
+        # Must be moved here because it will updated depending on the selected limb darkening
+        self.list_pams_common = OrderedSet([
+            'P',  # Period, log-uniform prior
+            'e',  # eccentricity, uniform prior
+            'omega',  # argument of pericenter (in radians)
+            'lambda', # Sky-projected angle between stellar rotation axis and normal of orbit plane [deg]
+            'R_Rs',  # planet radius (in units of stellar radii)
+            'natural_contrast',  # relative depth of the CCF
+            'natural_broadening',  # natural broadening of the CCF (in km/s)
+            'instrumental_broadening',  # instrumental broadening of the CCF (in km/s)
+            'macroturbulence',  # macroturbulence of the star (in km/s)
+        ])
+
+        """Decide what to computed depending on the model_out selected"""
+        self.rml_classic = False
+        self.rml_revolutions = False
+        self.rml_fullmodel = True
+        self.only_lightcurve = False
+
+        self.has_exomoon = True
+        self.accepts_multiple_planets = False
+
+        """ unitary model for CCF and lightcurve modelling """
+        self.unitary_model = False
+
+        """ This one could be changed, default return the best modelling """
+        self.use_model_ccf = True
+        self.return_improved_model = True
+
+        """ self.use_dataset_rv_axes = True when the model produces a CCF map """
+        self.use_dataset_rv_axes = True
+        self.initialize_rv_axes = True
+
+        self.model_class = 'rossiter_mclaughlin_exomoon'
+
+        
+    def precompute(self, planet_list, dataset):
+        self._precompute(self.parameter_values, dataset)
+
+    def compute(self, parameter_values, dataset, x0_input=None):
+        return self.compute_rml_exomoon(self.parameter_values, dataset, x0_input)
+
 
 
 class RossiterMcLaughlin_FullModel_MultiPlanets(RossiterMcLaughlin_BodyCentricGrids_Abstract):
-    """ PLACEHOLDER CLASS FOR FUTURE DEVELOPMENT OF THE FULL MODEL INCLUDING EXOMOON """
+
     def __init__(self, *args, **kwargs):
-        pass
+        super().__init__(*args, **kwargs)
+
+        # Must be moved here because it will updated depending on the selected limb darkening
+        self.list_pams_common = OrderedSet([
+            'P',  # Period, log-uniform prior
+            'e',  # eccentricity, uniform prior
+            'omega',  # argument of pericenter (in radians)
+            'lambda', # Sky-projected angle between stellar rotation axis and normal of orbit plane [deg]
+            'R_Rs',  # planet radius (in units of stellar radii)
+            'natural_contrast',  # relative depth of the CCF
+            'natural_broadening',  # natural broadening of the CCF (in km/s)
+            'instrumental_broadening',  # instrumental broadening of the CCF (in km/s)
+            'macroturbulence',  # macroturbulence of the star (in km/s)
+        ])
+
+        """Decide what to computed depending on the model_out selected"""
+        self.rml_classic = False
+        self.rml_revolutions = False
+        self.rml_fullmodel = True
+        self.only_lightcurve = False
+
+        self.has_exomoon = False
+        self.accepts_multiple_planets = True
+
+        """ unitary model for CCF and lightcurve modelling """
+        self.unitary_model = False
+
+        """ This one could be changed, default return the best modelling """
+        self.use_model_ccf = True
+        self.return_improved_model = True
+
+        """ self.use_dataset_rv_axes = True when the model produces a CCF map """
+        self.use_dataset_rv_axes = True
+        self.initialize_rv_axes = True
+
+        self.model_class = 'rossiter_mclaughlin_exomoon'
+
+        
+    def precompute(self, planet_list, dataset):
+        self._precompute(self.parameter_values, dataset)
+
+    def compute(self, planet_list, dataset, x0_input=None):
+        return self.compute_rml_exomoon(self.parameter_values, dataset, x0_input, multiple_planets=planet_list)
+

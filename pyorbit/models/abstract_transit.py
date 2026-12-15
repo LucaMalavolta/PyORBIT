@@ -377,12 +377,20 @@ class AbstractTransit(object):
     def _convective_rv_order0(self, mean_mu, parameter_values):
         return 0
 
+    def _convective_integration_nodes(self):
+        mu = self.mu_integral
+        if self.limb_darkening_model in ('logarithmic', 'exponential') and mu[0] == 0.0:
+            # Use midpoints when the intensity formula is undefined at the limb.
+            return mu[1:] - self.mu_step / 2.0
+        return mu
+
     def _convective_c0_order1(self, ld_par, parameter_values):
 
-        I_integral = self.compute_limb_darkening(ld_par, self.mu_integral)
+        mu = self._convective_integration_nodes()
+        I_integral = self.compute_limb_darkening(ld_par, mu)
 
-        int_1=parameter_values['convective_c1']*np.sum(I_integral*(self.mu_integral**2.)*self.mu_step)
-        dnm=np.sum(I_integral*self.mu_integral*self.mu_step)
+        int_1=parameter_values['convective_c1']*np.sum(I_integral*(mu**2.)*self.mu_step)
+        dnm=np.sum(I_integral*mu*self.mu_step)
         return -(int_1)/dnm
 
     def _convective_rv_order1(self, mean_mu, parameter_values):
@@ -391,11 +399,12 @@ class AbstractTransit(object):
 
     def _convective_c0_order2(self, ld_par, parameter_values):
 
-        I_integral = self.compute_limb_darkening(ld_par, self.mu_integral)
+        mu = self._convective_integration_nodes()
+        I_integral = self.compute_limb_darkening(ld_par, mu)
 
-        int_1=parameter_values['convective_c1']*np.sum(I_integral*(self.mu_integral**2.)*self.mu_step)
-        int_2=parameter_values['convective_c2']*np.sum(I_integral*(self.mu_integral**3.)*self.mu_step)
-        dnm=np.sum(I_integral*self.mu_integral*self.mu_step)
+        int_1=parameter_values['convective_c1']*np.sum(I_integral*(mu**2.)*self.mu_step)
+        int_2=parameter_values['convective_c2']*np.sum(I_integral*(mu**3.)*self.mu_step)
+        dnm=np.sum(I_integral*mu*self.mu_step)
         return -(int_1+int_2)/dnm
 
     def _convective_rv_order2(self, mean_mu, parameter_values):
@@ -403,12 +412,13 @@ class AbstractTransit(object):
 
     def _convective_c0_order3(self, ld_par, parameter_values):
 
-        I_integral = self.compute_limb_darkening(ld_par, self.mu_integral)
+        mu = self._convective_integration_nodes()
+        I_integral = self.compute_limb_darkening(ld_par, mu)
 
-        int_1=parameter_values['convective_c1']*np.sum(I_integral*(self.mu_integral**2.)*self.mu_step)
-        int_2=parameter_values['convective_c2']*np.sum(I_integral*(self.mu_integral**3.)*self.mu_step)
-        int_3=parameter_values['convective_c3']*np.sum(I_integral*(self.mu_integral**4.)*self.mu_step)
-        dnm=np.sum(I_integral*self.mu_integral*self.mu_step)
+        int_1=parameter_values['convective_c1']*np.sum(I_integral*(mu**2.)*self.mu_step)
+        int_2=parameter_values['convective_c2']*np.sum(I_integral*(mu**3.)*self.mu_step)
+        int_3=parameter_values['convective_c3']*np.sum(I_integral*(mu**4.)*self.mu_step)
+        dnm=np.sum(I_integral*mu*self.mu_step)
         return -(int_1+int_2+int_3)/dnm
 
     def _convective_rv_order3(self, mean_mu, parameter_values):

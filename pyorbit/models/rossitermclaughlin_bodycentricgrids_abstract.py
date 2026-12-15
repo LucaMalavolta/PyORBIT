@@ -295,6 +295,7 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
         }
 
         self.fit_ccf = kwargs.get("fit_ccf", self.fit_ccf)
+        self.use_analytical_ccf = kwargs.get("use_analytical_ccf", False)
         # --- Grids ---
         self.star_ngrid = kwargs.get("star_ngrid", 101)
         # Odd numbers of cells, so that one cell sits exactly on the body centre.
@@ -425,19 +426,26 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
 
         self.star_grid = {}
 
-        # Reference grid on the whole stellar disc (unit circle).
-        n = self.star_ngrid
-        axis = np.linspace(-1.0, 1.0, n)
-        x, y = np.meshgrid(axis, axis)
-        inside = np.sqrt(x ** 2 + y ** 2) < 1.0
-        x, y = x[inside], y[inside]
-        self.star_grid["n_cells_inside"] = int(inside.sum())
+        use_analytical_ccf = (
+            getattr(self, "use_analytical_ccf", False)
+            and not self.only_lightcurve
+            and (self.use_model_ccf or self.fit_ccf)
+        )
 
-        # Brightness and velocity of every cell, then the CCF of the whole star.
-        # The brightness is normalised so that the whole star sums to 1.
-        #I, v = self.stellar_brightness_and_velocity(x, y, star)
-        I, v, mu = self.stellar_brightness_velocity_mu(x, y, star)
-        I = I / np.sum(I)
+        if not use_analytical_ccf:
+            # Reference grid on the whole stellar disc (unit circle).
+            n = self.star_ngrid
+            axis = np.linspace(-1.0, 1.0, n)
+            x, y = np.meshgrid(axis, axis)
+            inside = np.sqrt(x ** 2 + y ** 2) < 1.0
+            x, y = x[inside], y[inside]
+            self.star_grid["n_cells_inside"] = int(inside.sum())
+
+            # Brightness and velocity of every cell, then the CCF of the whole star.
+            # The brightness is normalised so that the whole star sums to 1.
+            #I, v = self.stellar_brightness_and_velocity(x, y, star)
+            I, v, mu = self.stellar_brightness_velocity_mu(x, y, star)
+            I = I / np.sum(I)
 
         # Exact total flux of the star: F = 2 pi * integral_0^1 I(mu(r)) r dr
         # (fine numerical integral, midpoint rule with 200000 steps).
@@ -448,7 +456,27 @@ class RossiterMcLaughlin_BodyCentricGrids_Abstract(AbstractModel, AbstractTransi
             return
 
         if self.use_model_ccf or self.fit_ccf:
-            self.star_grid["ccf_total"] = self.ccf_of_cells(v, I, mu, star['natural_contrast'], star['natural_broadening'], star['macroturbulence'])
+            if use_analytical_ccf:
+                from pyorbit.subroutines.stellar_broadening import gaussian_stellar_ccf
+
+                # Keep ccf_total pre-instrumental for the subtraction of occulted light.
+                self.star_grid["ccf_total"] = 1.0 + gaussian_stellar_ccf(
+                    self.zz - star.get("rv_offset", 0.0),
+                    star["natural_contrast"],
+                    star["natural_broadening"] / constants.sigma2FWHM,
+                    instrumental_sigma=0.0,
+                    rv_step=self.rv_step,
+                    vsini=star["v_sini"],
+                    intensity=lambda mu: self.compute_limb_darkening(star["ld_par"], mu),
+                    macroturbulence=star["macroturbulence"],
+                    alpha_rotation=star["alpha_rotation"] if self.use_differential_rotation else 0.0,
+                    i_star=star["i_star"],
+                    convective_coefficients=tuple(
+                        star[f"convective_c{order}"] for order in range(1, self.convective_order + 1)
+                    ),
+                )
+            else:
+                self.star_grid["ccf_total"] = self.ccf_of_cells(v, I, mu, star['natural_contrast'], star['natural_broadening'], star['macroturbulence'])
             # Out-of-transit CCF as seen by the instrument (normalised to 1), and its centre.
             self.star_grid["ccf_star"] = self.instrumental_broadening_method(self.star_grid["ccf_total"] / np.max(self.star_grid["ccf_total"]), star['instrumental_broadening'])
             self.star_grid["rv_unperturbed"] = self.fit_ccf_centre(self.star_grid["ccf_star"])  # [m/s]
