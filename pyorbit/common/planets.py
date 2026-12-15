@@ -10,7 +10,7 @@ from packaging.version import Version
 
 class CommonPlanets(AbstractCommon):
 
-    """
+    r"""
     Inherited class from AbstractCommon
 
     For computational reason it is better to fit :math:`\sqrt{e}\sin{\omega}` and :math:`\sqrt{e}\cos{\omega}`.
@@ -26,7 +26,7 @@ class CommonPlanets(AbstractCommon):
 
     model_class = 'planet'
 
-    """ choice to parametrize the eccentricity and argument of pericenter:
+    r""" choice to parametrize the eccentricity and argument of pericenter:
         Standard: $e$ and $\omega$
         Ford2006: $e \cos{\omega }$ and $e \sin{\omega}$
         Eastman2013: $\sqrt{e} \cos{\omega }$ and $\sqrt{e} \sin{\omega}$
@@ -482,7 +482,7 @@ class CommonPlanets(AbstractCommon):
 
 
     def define_starting_point_from_derived(self, starting_point, var_sampler):
-        """
+        r"""
         Eccentricity and argument of pericenter require a special treatment
 
         since they can be provided as fixed individual values or may need to be combined

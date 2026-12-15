@@ -15,7 +15,7 @@ class CommonExomoons(AbstractCommon):
     """
     model_class = 'exomoons'
 
-    """ choice to parametrize the eccentricity and argument of pericenter:
+    r""" choice to parametrize the eccentricity and argument of pericenter:
         Standard: $e$ and $\omega$
         Ford2006: $e \cos{\omega }$ and $e \sin{\omega}$
         Eastman2013: $\sqrt{e} \cos{\omega }$ and $\sqrt{e} \sin{\omega}$
@@ -322,7 +322,7 @@ class CommonExomoons(AbstractCommon):
 
 
     def define_starting_point_from_derived(self, starting_point, var_sampler):
-        """
+        r"""
         Eccentricity and argument of pericenter require a special treatment
 
         since they can be provided as fixed individual values or may need to be combined
