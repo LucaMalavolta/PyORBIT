@@ -2,6 +2,12 @@ try:
     import cPickle as pickle
 except ModuleNotFoundError:
     import pickle
+from contextlib import contextmanager
+import errno
+import os
+from pathlib import Path
+import shutil
+
 import numpy as np
 
 try:
@@ -61,77 +67,151 @@ def emcee_write_dummy_file(mc, prefix=''):
     file_dummy.close()
 
 
+@contextmanager
+def _emcee_checkpoint_lock(output_dir, add_prefix, *, writing=False):
+    lock_path = output_dir / ('.' + add_prefix + 'checkpoint.lock')
+    if writing:
+        lock_file = lock_path.open('a+b')
+    else:
+        try:
+            lock_file = lock_path.open('rb')
+        except FileNotFoundError:
+            try:
+                lock_file = lock_path.open('a+b')
+            except OSError as exc:
+                if exc.errno not in (errno.EACCES, errno.EPERM, errno.EROFS):
+                    raise
+                # A legacy checkpoint in a read-only directory has no lock file.
+                yield
+                return
+
+    with lock_file:
+        if os.name == 'nt':
+            import msvcrt
+
+            lock_file.seek(0)
+            msvcrt.locking(lock_file.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(lock_file, fcntl.LOCK_EX if writing else fcntl.LOCK_SH)
+        yield
+
+
+@contextmanager
+def _emcee_checkpoint_reader(dir_output, prefix):
+    output_dir = Path(dir_output)
+    add_prefix = prefix + '_' if prefix else ''
+    previous_dir = output_dir / ('.' + add_prefix + 'checkpoint-previous')
+
+    with _emcee_checkpoint_lock(output_dir, add_prefix):
+        checkpoint_dir = previous_dir if previous_dir.is_dir() else output_dir
+
+        def load(name):
+            with (checkpoint_dir / (add_prefix + name + '.p')).open('rb') as stream:
+                return pickle.load(stream)
+
+        yield load
+
+
 def emcee_save_to_cpickle(mc, starting_point, population, prob, state, sampler, theta_dict, samples=None, prefix=None):
     if samples:
         mc.emcee_parameters['nsteps'] = samples
-    add_prefix = (prefix + '_' if prefix else '')
 
-    try:
-        pickle.dump(sampler.blobs, open(mc.emcee_dir_output + add_prefix + "sampler_lnprior.p", "wb"))
-    except:
-        pass
+    add_prefix = prefix + '_' if prefix else ''
+    output_dir = Path(mc.emcee_dir_output)
+    staging_dir = output_dir / ('.' + add_prefix + 'checkpoint-staging')
+    previous_dir = output_dir / ('.' + add_prefix + 'checkpoint-previous')
+    values = {
+        'sampler_lnprior': getattr(sampler, 'blobs', None),
+        'theta_dict': theta_dict,
+        'model_container': mc,
+        'starting_point': starting_point,
+        'population': population,
+        'prob': prob,
+        'state': state,
+        'sampler': sampler,
+        'sampler_chain': sampler.chain,
+        'sampler_lnprobability': sampler.lnprobability,
+        'sampler_acceptance_fraction': sampler.acceptance_fraction,
+    }
+    filenames = [add_prefix + name + '.p' for name in values]
 
-    pickle.dump(theta_dict, open(mc.emcee_dir_output + add_prefix + "theta_dict.p", "wb"))
-    pickle.dump(mc, open(mc.emcee_dir_output + add_prefix + "model_container.p", "wb"))
-    pickle.dump(starting_point, open(mc.emcee_dir_output + add_prefix + "starting_point.p", "wb"))
-    #pickle.dump(population, open(mc.emcee_dir_output + add_prefix + "starting_population.p", "wb"))
-    pickle.dump(population, open(mc.emcee_dir_output + add_prefix + "population.p", "wb"))
-    pickle.dump(prob, open(mc.emcee_dir_output + add_prefix + "prob.p", "wb"))
-    pickle.dump(state, open(mc.emcee_dir_output + add_prefix + "state.p", "wb"))
-    pickle.dump(sampler, open(mc.emcee_dir_output + add_prefix + "sampler.p", "wb"))
-    pickle.dump(sampler.chain, open(mc.emcee_dir_output + add_prefix + "sampler_chain.p", "wb"))
-    pickle.dump(sampler.lnprobability, open(mc.emcee_dir_output + add_prefix + "sampler_lnprobability.p", "wb"))
+    with _emcee_checkpoint_lock(output_dir, add_prefix, writing=True):
+        if staging_dir.exists():
+            shutil.rmtree(staging_dir)
+        staging_dir.mkdir()
+        try:
+            for filename, value in zip(filenames, values.values()):
+                with (staging_dir / filename).open('wb') as stream:
+                    pickle.dump(value, stream)
 
-    pickle.dump(sampler.acceptance_fraction,
-                open(mc.emcee_dir_output + add_prefix + "sampler_acceptance_fraction.p", "wb"))
+            staged_previous = staging_dir / 'previous'
+            if not previous_dir.exists():
+                staged_previous.mkdir()
+                for filename in filenames + [add_prefix + 'starting_population.p']:
+                    existing = output_dir / filename
+                    if existing.is_file():
+                        try:
+                            os.link(existing.resolve(), staged_previous / filename)
+                        except OSError as exc:
+                            if exc.errno not in (errno.EACCES, errno.EPERM, errno.ENOSYS, errno.EOPNOTSUPP, errno.EXDEV):
+                                raise
+                            shutil.copyfile(existing, staged_previous / filename)
+                os.replace(staged_previous, previous_dir)
 
+            # While previous_dir exists, readers use the old files even if a
+            # writer stopped after publishing only some of the new ones.
+            for filename in filenames:
+                os.replace(staging_dir / filename, output_dir / filename)
+            os.replace(previous_dir, staged_previous)
+        finally:
+            shutil.rmtree(staging_dir)
 
 
 def affine_load_from_cpickle(dir_output, prefix=''):
-    add_prefix = (prefix + '_' if prefix else '')
-    # For backward compatibility
-    try:
-        theta_dict = pickle.load(open(dir_output + add_prefix + "theta_dict.p", "rb"))
-    except FileNotFoundError:
-        theta_dict = None
+    with _emcee_checkpoint_reader(dir_output, prefix) as load:
+        # Optional files and the old population name are used by legacy checkpoints.
+        try:
+            theta_dict = load('theta_dict')
+        except FileNotFoundError:
+            theta_dict = None
 
-    mc = pickle.load(open(dir_output + add_prefix + "model_container.p", "rb"))
-    starting_point = pickle.load(open(dir_output + add_prefix + "starting_point.p", "rb"))
+        mc = load('model_container')
+        starting_point = load('starting_point')
+        try:
+            population = load('population')
+        except FileNotFoundError:
+            population = load('starting_population')
 
-    # For backward compatibility after changing a confusing name
-    try:
-        population = pickle.load(open(dir_output + add_prefix + "population.p", "rb"))
-    except FileNotFoundError:
-        population = pickle.load(open(dir_output + add_prefix + "starting_population.p", "rb"))
-
-    prob = pickle.load(open(dir_output + add_prefix + "prob.p", "rb"))
-    sampler_chain = pickle.load(open(dir_output + add_prefix + "sampler_chain.p", "rb"))
-    sampler_lnprobability = pickle.load(open(dir_output + add_prefix + "sampler_lnprobability.p", "rb"))
-    sampler_acceptance_fraction = pickle.load(
-        open(dir_output + add_prefix + "sampler_acceptance_fraction.p", "rb"))
-
-    try:
-        sampler_lnprior = pickle.load(open(dir_output + add_prefix + "sampler_lnprior.p", "rb"))
-    except FileNotFoundError:
-        sampler_lnprior = None 
+        prob = load('prob')
+        sampler_chain = load('sampler_chain')
+        sampler_lnprobability = load('sampler_lnprobability')
+        sampler_acceptance_fraction = load('sampler_acceptance_fraction')
+        try:
+            sampler_lnprior = load('sampler_lnprior')
+        except FileNotFoundError:
+            sampler_lnprior = None
 
     #TODO remove safety check in PyORBIT version 13
-    if hasattr(mc ,'Tref'):
+    if hasattr(mc, 'Tref'):
         mc.reference_time = mc.Tref
 
     return mc, starting_point, population, prob, \
         sampler_chain, sampler_lnprobability, sampler_acceptance_fraction, theta_dict, sampler_lnprior
 
+
 def affine_simpler_load_from_cpickle(dir_output, prefix=''):
-    add_prefix = (prefix + '_' if prefix else '')
     try:
-        state = pickle.load(open(dir_output + add_prefix + "state.p", "rb"))
-        sampler = pickle.load(open(dir_output + add_prefix + "sampler.p", "rb"))
+        with _emcee_checkpoint_reader(dir_output, prefix) as load:
+            state = load('state')
+            sampler = load('sampler')
     except (FileNotFoundError, ModuleNotFoundError):
         state = None
         sampler = None
 
     return state, sampler
+
 
 def emcee_load_from_cpickle(emcee_dir_output, prefix=''):
     return affine_load_from_cpickle(emcee_dir_output, prefix)
