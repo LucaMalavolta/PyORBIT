@@ -14,16 +14,31 @@ Thank you [Luca Borsato&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https:/
 :::
 
 
+## Model definition and requirements
+
 Before proceeding, install TRADES and PyTransit in the PyORBIT environment.
 [TRADES setup](pyorbit_trades_integration.md) ·
 [PyTransit models](../photometry/transit_light_curve_models.md)
 
 
-## Model definition and model parameters
+## Model parameters
 
 Planetary parameters involved in the dynamical modelling are the same as in the [TTV and RV fit](TTV_and_RV_fit.md). For the transiting planets, it is possible (and strongly suggested) to use the *impact parameter* instead of the inclination.
 
-## Datasets and models
+## Keywords
+
+Both configurations specify `orbit: dynamical` under `common.planets`.
+They sample the scaled mass `Me_Ms`, the impact parameter `b`, and the
+planet-to-star radius ratio `R_Rs`. They use the same reference epoch,
+`parameters.reference_time: 0.0`, in the time coordinates of the example datasets.
+
+The second configuration sets `use_time_inferior_conjunction: True` on
+the planet. See [TTV and RV fit](TTV_and_RV_fit.md#keywords) for the shared
+TRADES settings.
+
+## Examples
+
+### Datasets and models
 
 Both examples assign a `pytransit_dynamical` model to each planet's light
 curve. The two models share the quadratic limb-darkening object. The
@@ -71,13 +86,6 @@ models:
 [Planet b light curve](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/photodynamical_analysis/datasets_mod02/b_lc_all.dat) ·
 [Planet c light curve](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/photodynamical_analysis/datasets_mod02/c_lc_all.dat) ·
 [Radial velocities](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/photodynamical_analysis/datasets_mod02/obsRV_PyORBIT.dat)
-
-## Orbital phase
-
-Both configurations specify `orbit: dynamical` under `common.planets`.
-They sample the scaled mass `Me_Ms`, the impact parameter `b`, and the
-planet-to-star radius ratio `R_Rs`. They use the same reference epoch,
-`parameters.reference_time: 0.0`, in the time coordinates of the example datasets.
 
 ### Mean longitude at the reference epoch
 

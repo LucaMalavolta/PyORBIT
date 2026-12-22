@@ -15,6 +15,7 @@ local velocities and both RM Revolutions formulations.
 ```{toctree}
 :maxdepth: 1
 rossiter_mclaughlin/classic
+rossiter_mclaughlin/spectral_rotation
 rossiter_mclaughlin/pyarome
 rossiter_mclaughlin/reloaded
 rossiter_mclaughlin/revolutions_preparation

@@ -111,6 +111,13 @@ The default value is highlighted in boldface.
 * if `True`, samples `Omega` instead of holding it at its default value.
 
 
+**excluded_windows**
+* accepted values: file path | **unset**
+* for a dynamical planet, supplies time ranges in which the observations
+  rule out a transit. Use the same time coordinates as the
+  datasets. See the [TRADES keywords](../dynamical_analysis/TTV_and_RV_fit.md#keywords)
+  for the file format and the rejection criterion.
+
 ## Examples
 
 A minimal non-transiting, circular planet can be declared with one keyword:
@@ -196,7 +203,7 @@ common:
 ```
 
 For astrometry and RVs, the
-[HD5388_test03.yaml](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/astrometry/HD5388_test03.yaml)
+[gaia4_astro_test03.yaml](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/astrometry/gaia4_astro_test03.yaml)
 example samples the planet's true mass and orbital inclination:
 
 ```yaml
@@ -207,8 +214,8 @@ common:
       use_mass: True
       use_inclination: True
       boundaries:
-        P: [100.0, 10000.0]
-        M_Me: [100, 3000.0]
-        e: [0.00, 0.90]
-        i: [0.0, 90.0]
+        P: [570.0, 580.0]
+        M_Me: [100.0, 10000.0]
+        e: [0.0, 0.95]
+        i: [0.0, 180.00]
 ```

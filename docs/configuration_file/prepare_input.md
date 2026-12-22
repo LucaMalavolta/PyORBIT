@@ -33,5 +33,11 @@ The following datasets are recognized by the code. In the majority of the cases,
 - ``H-alpha``: measurements of the emission in the core of the H-alpha line. Aliases: ``H``, ``HA``, ``h``, ``ha``, ``Halpha``, ``H-alpha``, ``halpha``, ``h-alpha``.
 - ``S_index``: (uncalibrated) measurements of the emission in the core of the CA H&K  lines. Aliases: ``S``, ``S_index``.
 - ``Ca_HK``: as for the S index, but with the photometric contribution removed. Aliases: ``Ca_HK``, ``logR``.
+- ``spectral_profile``: line profiles or CCFs sampled along a spectral axis.
+  Aliases: ``Spectral_profile``, ``SpectralProfile``, ``spectralprofile``,
+  ``CCF``, ``CCFs``, ``ccf``, ``ccfs``.
+  See [Spectral rotation](../rossiter_mclaughlin/spectral_rotation.md) for a
+  one-dimensional profile and [Preparing an RM Revolutions dataset](../rossiter_mclaughlin/revolutions_preparation.md)
+  for a time series of profiles.
 
 .. _common-label:

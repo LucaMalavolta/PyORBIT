@@ -20,6 +20,14 @@ extends the calculation to overlapping planetary silhouettes.
 
 The spectrograph common object defines the CCF grid and broadening parameters.
 
+(rossitermclaughlin_multiplanets_legacy)=
+### Multi-planet variant for overlapping transits
+
+The `rossitermclaughlin_multiplanets_legacy` variant takes the transiting
+planets from `planets`. Its stellar grid uses `star_ngrid: 301` by default.
+Each planet has its own transit geometry and projected obliquity. The
+stellar rotation, limb darkening and CCF line properties are shared.
+
 ## Model parameters
 
 The model uses the selected planet, stellar rotation and limb-darkening
@@ -71,13 +79,7 @@ models:
     time_step: 49
 ```
 
-(rossitermclaughlin_multiplanets_legacy)=
-## Multi-planet variant for overlapping transits
-
-The `rossitermclaughlin_multiplanets_legacy` variant takes the transiting
-planets from `planets`. Its stellar grid uses `star_ngrid: 301` by default.
-Each planet has its own transit geometry and projected obliquity. The
-stellar rotation, limb darkening and CCF line properties are shared.
+### Multi-planet configuration
 
 Example 11 uses `model: rossitermclaughlin_multiplanets`, which selects the
 Classic implementation for planets `b` and `c`.

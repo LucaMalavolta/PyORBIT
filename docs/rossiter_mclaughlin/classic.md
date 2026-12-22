@@ -28,6 +28,19 @@ Thank you [Virginia Bettio&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](http
 Add a separate [planetary RV model](../radial_velocities/planetary_signals.md)
 to the same dataset when fitting the star's orbital motion.
 
+(rossitermclaughlin_classic_multiplanets)=
+### Multi-planet variant for overlapping transits
+
+Use `rossitermclaughlin_classic_multiplanets` (alias
+`rossitermclaughlin_multiplanets`) with `planets: [b, c]` for two planets
+defined in `common.planets`. The model follows a grid centred on each planet
+and counts any part of the stellar disk covered by both planets only once
+at each time sample.
+
+Each planet has its own orbit and transit geometry. Both planets share the
+stellar surface, limb darkening and spectrograph. The requirements and other
+keywords are the same as for the single-planet model.
+
 ## Model parameters
 
 | Parameter | Meaning |
@@ -93,6 +106,13 @@ Model-wide keywords, with the default value in boldface.
 * selects the order of the convective velocity polynomial. By default,
   the model uses the value from its `star_parameters` common object.
 
+**use_analytical_ccf**
+* accepted values: `True` | **`False`**
+* computes the out-of-transit stellar CCF with the same disc integration as
+  [spectral_rotation](spectral_rotation.md). The model still integrates
+  the occulted CCF on the planet-centred grid and applies instrumental
+  broadening to the resulting profile.
+
 ## Examples
 
 The HD 189733 configuration combines TESS photometry, orbital RVs and two
@@ -142,18 +162,15 @@ models:
     time_step: 49
 ```
 
-(rossitermclaughlin_classic_multiplanets)=
-## Multi-planet variant for overlapping transits
+### Joint fit of an out-of-transit CCF and in-transit RVs
 
-Use `rossitermclaughlin_classic_multiplanets` (alias
-`rossitermclaughlin_multiplanets`) with `planets: [b, c]` for two planets
-defined in `common.planets`. The model follows a grid centred on each planet
-and counts any part of the stellar disk covered by both planets only once
-at each time sample.
+Example 08 uses `use_analytical_ccf: True` for the RM component. The
+`spectral_rotation` component fits the out-of-transit CCF, and both
+components use the same stellar, limb-darkening and spectrograph objects.
 
-Each planet has its own orbit and transit geometry. Both planets share the
-stellar surface, limb darkening and spectrograph. The requirements and other
-keywords are the same as for the single-planet model.
+[Full HD 189733 joint CCF and analytical RM YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/rossiter_mclaughlin/example08_HD189733_joint_ccf_rm_analytical.yaml)
+
+### Multi-planet configuration
 
 The HD 189733 example adds a second transiting body, `c`, with a fixed
 period and time of inferior conjunction. Both bodies contribute to the RM

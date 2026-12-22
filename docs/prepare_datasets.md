@@ -136,7 +136,13 @@ Working on it!
 
 ### CCF data
 
-Working on it!
+Use `kind: spectral_profile` for line profiles and CCFs. For a single
+out-of-transit profile, the first column holds the velocity or wavelength
+coordinate, followed by normalized flux and its uncertainty. For a CCF
+time series, use the [expanded dataset format](rossiter_mclaughlin/revolutions_preparation.md).
+
+The [HD 189733 joint CCF and RM example](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/rossiter_mclaughlin/example08_HD189733_joint_ccf_rm_analytical.yaml)
+fits an out-of-transit CCF with [spectral_rotation](rossiter_mclaughlin/spectral_rotation.md).
 
 
 ### Ancillary data

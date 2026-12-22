@@ -17,35 +17,15 @@ Thank you [Domenico Nardiello&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](h
 Below, you can find important updates regarding the use of the correct **reference time** and **orbital parameters**
 ```
 
-The reference epoch for Gaia DR4 astrometric parameters is J2017.5 (see [ESA official webpage](https://www.cosmos.esa.int/web/gaia/dr4)), corresponding to ${\rm JD} = 2 457 936.875 {\rm (TCB)}$ or ${\rm BJD} = 2 457 936.87477064 {\rm (TDB)}$. Prior to **version 12.0.2**, `PyORBIT` used the same reference time for planetary orbital parameters and Gaia DR4 astrometry, as provided in `parameters: Tref`. 
-If you used `PyORBIT < 12.0.2`, you have to redo the analysis by setting
+## Model definition and requirements
 
-```yaml
-parameters:
-  Tref: 2457936.875
-```
-
-Starting from version `12.0.2`, the `Tref` parameter has been renamed to `reference_time`, and a new independent parameter `gaia_reference_time: 2457936.875` is now automatically set at runtime.
-
-If you decided to remove an offset from your epoch of observations, you have to declare it in the configuration file, so that the correct Gaia reference time can be computed:
-
-```yaml
-parameters:
-  reference_time: 7950.000
-  bjd_offset: 2450000.00
-```
-
-Alternatively, you can directly provide the modified Gaia reference time:
-
-```yaml
-parameters:
-  reference_time: 7950.000
-  bjd_offset: 2450000.000
-  gaia_reference_time: 7936.875
-```
-
-Providing the ' gaia_reference_time ' directly will replace the internal shift computed by `PyORBIT` using `bjd_offset`. 
-
+| Model | Components | Planets |
+| --- | --- | --- |
+| `gaiadr4_baseline` | position offsets, proper motion and annual parallax | none |
+| `gaiadr4_astrometric_baseline` | alias of `gaiadr4_baseline` | none |
+| `gaiadr4_orbit` | stellar reflex orbit | one |
+| `gaiadr4_astrometric_orbit` | alias of `gaiadr4_orbit` | one |
+| `gaiadr4_full` | baseline, parallax and reflex orbits | one or more |
 
 **Additional useful information** for astrometric fit:
 
@@ -63,20 +43,7 @@ Providing the ' gaia_reference_time ' directly will replace the internal shift c
 
 - Planetary mass is a parameter of the astrometric fit as well. If you are fitting radial velocity data as well, you can either decide to use the RV semiamplitude `K` as the main parameter, and then the mass `M_Me` will be derived using the stellar mass, or the other way around. Using both `K` and `M_Me` as free parameters may produce unexpected results.
 
-- Priors on `parallax`, proper motion in right ascension (`pm_ra`) and declination (`pm_dec`) are not required in the `gaiadr4_baseline` and `gaiadr4_full` models, as these parameters will be fit; however, some broad priors may speed up the global optimisation search. 
-
-
-
-
-## Model definition and requirements
-
-| Model | Components | Planets |
-| --- | --- | --- |
-| `gaiadr4_baseline` | position offsets, proper motion and annual parallax | none |
-| `gaiadr4_astrometric_baseline` | alias of `gaiadr4_baseline` | none |
-| `gaiadr4_orbit` | stellar reflex orbit | one |
-| `gaiadr4_astrometric_orbit` | alias of `gaiadr4_orbit` | one |
-| `gaiadr4_full` | baseline, parallax and reflex orbits | one or more |
+- Priors on `parallax`, proper motion in right ascension (`pm_ra`) and declination (`pm_dec`) are not required in the `gaiadr4_baseline` and `gaiadr4_full` models, as these parameters will be fit; however, some broad priors may speed up the global optimisation search.
 
 ### Required ancillary columns
 
@@ -143,56 +110,82 @@ Model-wide keywords, with defaults in boldface. The baseline and full models req
 * accepted values: number | **`1.0`**
 * sets the parallax-factor sign convention in models that use that column.
 
+### Reference epochs
+
+The reference epoch for Gaia DR4 astrometric parameters is J2017.5 (see [ESA official webpage](https://www.cosmos.esa.int/web/gaia/dr4)), corresponding to ${\rm JD} = 2 457 936.875 {\rm (TCB)}$ or ${\rm BJD} = 2 457 936.87477064 {\rm (TDB)}$. Prior to **version 12.0.2**, `PyORBIT` used the same reference time for planetary orbital parameters and Gaia DR4 astrometry, as provided in `parameters: Tref`.
+If you used `PyORBIT < 12.0.2`, you have to redo the analysis by setting
+
+```yaml
+parameters:
+  Tref: 2457936.875
+```
+
+Starting from version `12.0.2`, the `Tref` parameter has been renamed to `reference_time`, and a new independent parameter `gaia_reference_time: 2457936.87477064` is now automatically set at runtime.
+
+If you decided to remove an offset from your epoch of observations, you have to declare it in the configuration file, so that the correct Gaia reference time can be computed:
+
+```yaml
+parameters:
+  reference_time: 7950.000
+  bjd_offset: 2450000.00
+```
+
+Alternatively, you can directly provide the modified Gaia reference time:
+
+```yaml
+parameters:
+  reference_time: 7950.000
+  bjd_offset: 2450000.000
+  gaia_reference_time: 7936.87477064
+```
+
+Providing the ' gaia_reference_time ' directly will replace the internal shift computed by `PyORBIT` using `bjd_offset`.
+
+`gaia_reference_time` also accepts `Gaia_Tref`, `Gaia_tref`,
+`gaia_Tref`, `gaia_tref`, `Gaia_reference_time`,
+`Gaia_reference_epoch` and `gaia_reference_epoch`.
+
+In addition to `bjd_offset` and `time_offset`, the offset can be set with
+`offset_bjd`, `offset_time`, `tref_offset`, `offset_tref`, `Tref_offset`,
+`offset_Tref`, `reference_time_offset`, `offset_reference_time`,
+`reference_epoch_offset` or `offset_reference_epoch`.
+
 ## Examples
+
+The joint Gaia and radial-velocity fit uses `gaiadr4_full` for the
+along-scan data. The excerpt shows the model selection and the orbital
+reference epoch used by both datasets.
+
+[Full Gaia and radial-velocity YAML](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/astrometry/gaia4_astro_test03.yaml)
 
 ```yaml
 inputs:
-  Gaia_AL:
-    file: datasets/gaia_al.dat
-    ancillary: datasets/gaia_al_ancillary.dat
-    kind: Gaia
-    models: [gaia_solution]
-
-common:
-  planets:
-    b:
-      orbit: keplerian
-      parametrization: Eastman2013
-      use_mass: True
-      use_inclination: True
-      boundaries:
-        P: [570.0, 580.0]          # days
-        M_Me: [100.0, 10000.0]     # Earth masses
-        e: [0.0, 0.95]
-        mean_long: [0.0, 360.0]    # lambda(Tref), not M0
-        i: [0.0, 180.00]           # degrees
-        Omega: [300.0, 4000.0]     # degrees, north through east
-      spaces:
-        P: Linear
-        i: Cosine_Angle
-        M_Me: Linear
-      priors:
-        P: ['Gaussian',550.0,20.0]
-  star:
-    star_parameters:
-      boundaries:
-        parallax: [5.0, 30.0]
-        offset_ra: [-100.0, 100.0]
-        offset_dec: [-100.0, 100.0]
-        pm_ra: [-200.0, 50.0]
-        pm_dec: [-50.0, 100.0]
-        mass: [0.6, 0.7]
-      priors:
-        mass: ['Gaussian', 0.644, 0.02]
-        radius: ['Gaussian', 0.634, 0.015]
-        pm_ra:  ['Gaussian', -75.412, 1]
-        pm_dec:  ['Gaussian', 18.063, 1]
-        parallax:  ['Gaussian', 13.5448, 1]
+  gaia4_epoch_astrometry:
+    file: ./gaia4_al_pyorbit.dat
+    kind: astrometry
+    models:
+      - gaia_solution
+  gaia4_rv:
+    file: ./gaia4_rv.dat
+    kind: radial_velocity
+    models:
+      - rv_planets
 
 models:
+  rv_planets:
+    planets:
+      - b
   gaia_solution:
     model: gaiadr4_full
-    planets: [b]
+    planets: b
+    scan_angle_column: scan_angle_deg
+    parallax_factor_column: parallax_factor_al
+    scan_angle_sign: 1.0
+    scan_angle_offset_deg: 0.0
+    parallax_factor_sign: 1.0
+
+parameters:
+  reference_time: 2457936.875
 ```
 
 Alternatively, attach a `gaiadr4_baseline` model and one `gaiadr4_orbit`
@@ -204,6 +197,5 @@ Astrometry alone has the usual 180-degree ambiguity in the ascending node.
 Simultaneous radial velocities can select the physically consistent node.
 ```
 
-No dedicated Gaia DR4 configuration is currently present in the
-[PyORBIT examples repository](https://github.com/LucaMalavolta/PyORBIT_examples);
-the excerpt is a minimal configuration sketch.
+[Example 01](https://github.com/LucaMalavolta/PyORBIT_examples/blob/main/astrometry/gaia4_astro_test01.yaml)
+uses separate baseline and orbital components.
