@@ -74,6 +74,7 @@ class DynamicalIntegrator:
         self.encounter_check = True
         self.do_hill_check = False
         self.amd_hill_check = False
+        self.rv_res_gls = False
 
         print("+++ {0:s} WARNING:".format(self.model_name))
         print('    Dynamical modelling requires the use of the stellar mass')
@@ -177,7 +178,7 @@ class DynamicalIntegrator:
         self.do_hill_check = getattr(self, 'do_hill_check', False)
         self.amd_hill_check = getattr(self, 'amd_hill_check', False)
         self.rv_res_gls = getattr(self, 'rv_res_gls', False)
-        
+
         pytrades.args_init(
             self.n_body, # mandatory
             self.duration_check, # duration_check # mandatory
@@ -210,7 +211,7 @@ class DynamicalIntegrator:
             approximate values for the period and time of inferior conjunction
         """
 
-        #TODO check a keyword to activate this option 
+        #TODO check a keyword to activate this option
         self.tc_comparison_set = {}
         for planet_name in mc.dynamical_dict:
             try:
@@ -244,16 +245,16 @@ class DynamicalIntegrator:
             The user can specify which planets are subject to interactions, e.g. long-period planets can be approximated
             with a Keplerian function
 
-        Note: starting form version 11.3 of PyORBIT, dynamical modelling is performed assuming a stellar mass equal to one 
+        Note: starting form version 11.3 of PyORBIT, dynamical modelling is performed assuming a stellar mass equal to one
         and scaled masses for all the other objects in the system. Correction factor to the predicted RV and transit durations
-        are applied to account for the actual stellar mass, which is a free parameter of the fit. 
+        are applied to account for the actual stellar mass, which is a free parameter of the fit.
 
         :param mc: the class containing all the information about the model and the datasets
         :param theta: set of parameters optimized by the sampler, in the order specified by the list of parameters of the model
         :param x_input: array of times at which the user wants to compute the model, for plotting purposes
-        :return: a dictionary containing the computed values for the datasets, e.g. RVs, transit times, transit durations, 
+        :return: a dictionary containing the computed values for the datasets, e.g. RVs, transit times, transit durations,
             the orbital parameters for photodynamical modelling, and a flag for the stability of the system
-         
+
          """
 
         #time_0 = time.time()
@@ -293,13 +294,13 @@ class DynamicalIntegrator:
                 #print('   Planet %s: Predicted transit time differences = %s' % (planet_name, np.abs(self.tc_comparison_set[planet_name][:,1] - (parameter_values['Tc'] + new_idx * parameter_values['P']))))
 
 
-                new_t0 = parameter_values['Tc'] + new_idx * parameter_values['P']   
+                new_t0 = parameter_values['Tc'] + new_idx * parameter_values['P']
                 delta_time = np.abs(self.tc_comparison_set[planet_name][:,1] - new_t0)
-                within_transit_window = (delta_time < self.tc_comparison_set[planet_name][:,2]).all()  
+                within_transit_window = (delta_time < self.tc_comparison_set[planet_name][:,2]).all()
                 #print('   Planet %s: Predicted transit time differences = %s' % (planet_name, delta_time))
                 #print('   Planet %s: Within transit window = %s' % (planet_name, within_transit_window))
                 #print()
-                if not within_transit_window: 
+                if not within_transit_window:
                     return {'stable': False, 'pass': False, 'tc_check': False}
 
 
@@ -388,7 +389,7 @@ class DynamicalIntegrator:
             if len(x_input) > 0:
                 """ The RVs computed by TRADES are ordered according to the input time array, so we need to sort them according to the original order of the RV epochs provided by the user """
                 sel_t_rv = np.isin(time_steps, x_input)
-                rv_sorted = pytrades.orbits_to_rvs(self.dynamical_pams['M'], orbits[sel_t_rv, :]) * parameter_values['mass']**(1./3.) 
+                rv_sorted = pytrades.orbits_to_rvs(self.dynamical_pams['M'], orbits[sel_t_rv, :]) * parameter_values['mass']**(1./3.)
                 # apply correction factor to account for the actual stellar mass
 
         #print('COMPLETED Dynamical parameters', self.dynamical_pams)
@@ -485,5 +486,5 @@ class DynamicalIntegrator:
                 if np.sum(find_epoch) != dataset.n:
                     output[dataset_name] = np.zeros(dataset.n)
                     output['pass'] = False
-        
+
         return output
