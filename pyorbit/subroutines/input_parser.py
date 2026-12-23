@@ -22,7 +22,7 @@ __all__ = ["pars_input", "yaml_parser", "yaml_fix_nested"]
 
 
 def yaml_parser(file_conf):
-    """yaml_parser 
+    """yaml_parser
     Load the input configuration file and return the configuration dictionary. If the output name is not specified, it will be generated from the input file name.
 
     :param file_conf: Input configuration file name
@@ -296,7 +296,7 @@ def pars_input(config_in, mc, input_datasets=None, reload_emcee=False, reload_af
     planets_in_model = {}
 
     #TODO: Added in PyORBIT version 12 beta
-    """ First thing we do, we get the referecen time, that now is a global parameter, 
+    """ First thing we do, we get the referecen time, that now is a global parameter,
     and we assign it to all the datasets."""
 
     #TODO Remove safety check in PyORBIT version 13
@@ -556,7 +556,7 @@ def pars_input(config_in, mc, input_datasets=None, reload_emcee=False, reload_af
                     conf_name = iter_name
                 else:
                     conf_name = iter_name + '_' + model_name
-                
+
                 mc.common_models[conf_name] = define_common_type_to_class[model_type](conf_name)
                 bounds_space_priors_starts_fixed(mc, mc.common_models[conf_name], star_conf)
 
@@ -668,7 +668,7 @@ def pars_input(config_in, mc, input_datasets=None, reload_emcee=False, reload_af
                         planet_list = np.atleast_1d(model_conf['planet']).tolist()
                 except:
                     planet_list = np.atleast_1d(model_conf['common']).tolist()
-    
+
                 #TODO changed in PyORBIT version 12 beta
                 model_name_original = [model_name for pl_name in planet_list]
                 model_name_expanded = [model_name + '_' + pl_name for pl_name in planet_list]
@@ -696,7 +696,7 @@ def pars_input(config_in, mc, input_datasets=None, reload_emcee=False, reload_af
                         define_type_to_class[model_type][mc.common_models[planet_name].orbit](
                             model_name_exp, planet_name)
 
-                    #TODO: check if it still makes sense to have this check/flag here 
+                    #TODO: check if it still makes sense to have this check/flag here
                     if keplerian_approximation:
                         """ override default model from input file, to apply keplerian approximation """
                         mc.models[model_name_exp] = \
@@ -855,7 +855,7 @@ def pars_input(config_in, mc, input_datasets=None, reload_emcee=False, reload_af
 
             except:
                 pass
-            
+
             try:
                 mc.models[model_name].model_conf.update(model_conf)
             except:
@@ -895,12 +895,15 @@ def pars_input(config_in, mc, input_datasets=None, reload_emcee=False, reload_af
 
     # stability checks for the dynamical integration (TRADES)
     if mc.dynamical_model is not None:
-        for key in ['encounter_check', 'do_hill_check', 'amd_hill_check']:
+        for key in ['encounter_check', 'do_hill_check', 'amd_hill_check', 'rv_res_gls']:
             if key in conf_parameters:
                 setattr(mc.dynamical_model, key, bool(conf_parameters[key]))
         print('TRADES stability checks: encounter_check={0}, do_hill_check={1}, amd_hill_check={2}'.format(
             mc.dynamical_model.encounter_check, mc.dynamical_model.do_hill_check, mc.dynamical_model.amd_hill_check))
+        if mc.dynamical_model.rv_res_gls:
+            print('TRADES RV residual check with GLS={0}'.format(mc.dynamical_model.rv_res_gls))
         print()
+
 
     if 'dynamical_integrator' in conf_solver:
         try:

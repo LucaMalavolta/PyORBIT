@@ -164,7 +164,6 @@ class DynamicalIntegrator:
         """
         self.n_body = 1  # The star is included among the bodies
         self.duration_check = 1
-        self.rv_res_gls=False
 
         for planet_name in mc.dynamical_dict:
             self.n_body += 1
@@ -174,6 +173,11 @@ class DynamicalIntegrator:
         self.rv_epochs = np.asarray(int_buffer['rv_time'], dtype=np.float64)[self.rv_epochs_argsort]
         self.rv_epochs_reference = np.asarray(int_buffer['rv_ref'])
 
+        self.encounter_check = getattr(self, 'encounter_check', True)
+        self.do_hill_check = getattr(self, 'do_hill_check', False)
+        self.amd_hill_check = getattr(self, 'amd_hill_check', False)
+        self.rv_res_gls = getattr(self, 'rv_res_gls', False)
+        
         pytrades.args_init(
             self.n_body, # mandatory
             self.duration_check, # duration_check # mandatory
