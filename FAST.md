@@ -136,10 +136,13 @@ The compiled path covers: the parameter transformations and priors these models 
 transformation or prior kind falls back to Python), hard bounds and planet constraints (eccentricity
 range, period ordering and overlap), offsets, jitters, additive Keplerian RV models, and the S+LEAF
 multidimensional ESP GP with the hyper-parameter conditions PyORBIT 12 enforces.
+The CPU path also supports `pytransit_transit` with quadratic limb darkening and the RoadRunner
+backend when PyTransit provides the compiled RoadRunner kernels. It uses the configured passband
+coefficients and exposure settings, with parallelism across walkers for batched sampling.
 The tinygp multidimensional quasi-periodic GP is covered through the batched JAX call. Anything else
-(GPU runs without the batch, dynamical models, transits, parent models, external datasets, correlated
-residuals, other GP models, mass-parametrised RV models, ...) raises `Unsupported` and the run uses
-the Python code.
+(GPU runs without the batch, dynamical models, other transits, parent models, external datasets,
+correlated residuals, other GP models, mass-parametrised RV models, ...) raises `Unsupported` and
+the run uses the Python code.
 
 ### emcee
 
@@ -315,7 +318,7 @@ The results stage takes the same time in both codes.
 
 ## Things to improve
 
-1. **Cover more models in the compiled path:** photometry and transits, celerite2 and other GP kernels,
+1. **Cover more models in the compiled path:** other photometry and transit models, celerite2 and other GP kernels,
    mass-parametrised RV models, parent and multi-planet models, dynamical models. Each would need its
    kernel plus the start-up validation.
 2. **Nautilus bound building:** with the likelihood compiled, 77–82 % of a default Nautilus run is spent

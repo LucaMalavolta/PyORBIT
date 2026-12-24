@@ -9,7 +9,7 @@ boundaries_setup(), initialize_logchi2()) and translates everything that the gen
   * priors                      (kind, slot, parameters) in the exact accumulation order
   * check_bounds                hard bounds + planet constraints (e range, period overlap, ordering)
   * datasets                    offsets / jitters (masks), additive Keplerian RV models,
-                                Gaussian log-likelihood (model_logchi2)
+                                quadratic PyTransit RoadRunner transits, Gaussian log-likelihood (model_logchi2)
   * S+LEAF multidimensional ESP GP (spleaf_multidimensional_esp), with the conditions on its
                                 hyper-parameters that PyORBIT 12 enforces in lnlk_compute
   * tinygp multidimensional quasi-periodic GP (tinygp_multidimensional_quasiperiodic), on
@@ -20,7 +20,7 @@ boundaries_setup(), initialize_logchi2()) and translates everything that the gen
 The arrays are packed into one int64 array (I) and one float64 array (F), and a single
 numba-compiled kernel evaluates (log_priors, log_likelihood).  Anything that is not
 explicitly supported raises `Unsupported`, and PyORBIT keeps using the original Python
-implementation: GPU runs, dynamical models, transits, models with several planets or a
+implementation: GPU runs, dynamical models, other transits, models with several planets or a
 parent model, external datasets, correlated residuals, other GP models, RV models
 parametrised with the planet mass, ...  After building, the plan is validated against the
 original implementation on random parameter vectors; any mismatch disables it.
@@ -248,23 +248,17 @@ def _logprior_batch_kernel(thetas, I, F, out):
         out[i] = _logprior_kernel(thetas[i], I, F)
 
 
-@njit(cache=True, error_model='numpy', nogil=True)
-def _logprob_kernel(theta, bounds, I, F, gp_out):
-    # gp_out: used only when the GP term is evaluated outside this kernel (misc[5] == 1,
-    # see the GP section below); an empty array otherwise
-    ninf = -np.inf
-    ndim = bounds.shape[0]
-    for i in range(ndim):
+@njit(cache=True, nogil=True)
+def _inside_bounds(theta, bounds):
+    for i in range(theta.size):
         if not (bounds[i, 0] < theta[i] < bounds[i, 1]):
-            return ninf, ninf
+            return False
+    return True
 
-    slot_op = _iv(I, 0)
-    nslot = slot_op.size
-    pv = np.empty(nslot)
-    _compute_slots(theta, slot_op, _iv(I, 1), _iv(I, 2), _fv(I, F, 3), pv)
 
-    misc = _iv(I, 14)
-    n_ordered = misc[0]
+@njit(cache=True, error_model='numpy', nogil=True)
+def _planet_constraints(pv, I, F):
+    n_ordered = _iv(I, 14)[0]
 
     # ---- planet constraints (ModelContainer.check_bounds) ----
     pl_P = _iv(I, 8)
@@ -282,10 +276,10 @@ def _logprob_kernel(theta, bounds, I, F, gp_out):
         if pl_e[j] >= 0:
             e = pv[pl_e[j]]
             if not (pl_elim[2 * j] <= e < pl_elim[2 * j + 1]):
-                return ninf, ninf
+                return False
         if pl_b[j] >= 0:
             if not (abs(pv[pl_b[j]]) <= 1 + pv[pl_R[j]]):
-                return ninf, ninf
+                return False
     for j in range(npl - 1):
         Pj = pv[pl_P[j]]
         m = np.inf
@@ -294,7 +288,7 @@ def _logprob_kernel(theta, bounds, I, F, gp_out):
             if d < m:
                 m = d
         if m / Pj < 0.025:
-            return ninf, ninf
+            return False
     for j in range(n_ordered - 1):
         m = np.inf
         for k in range(j + 1, n_ordered):
@@ -302,7 +296,37 @@ def _logprob_kernel(theta, bounds, I, F, gp_out):
             if d < m:
                 m = d
         if m < 0.0:
-            return ninf, ninf
+            return False
+
+    return True
+
+
+@njit(cache=True, error_model='numpy', nogil=True)
+def _transit_parameters(thetas, bounds, I, F):
+    slot_op = _iv(I, 0)
+    slot_i0, slot_i1, slot_fix = _iv(I, 1), _iv(I, 2), _fv(I, F, 3)
+    values = np.empty((len(thetas), slot_op.size))
+    accepted = np.zeros(len(thetas), dtype=np.bool_)
+    for i in range(len(thetas)):
+        if _inside_bounds(thetas[i], bounds):
+            _compute_slots(thetas[i], slot_op, slot_i0, slot_i1, slot_fix, values[i])
+            accepted[i] = _planet_constraints(values[i], I, F)
+    return values, accepted
+
+
+@njit(cache=True, error_model='numpy', nogil=True)
+def _logprob_kernel(theta, bounds, I, F, gp_out, transit_flux):
+    # gp_out is used only when tinygp evaluates its term outside this kernel.
+    ninf = -np.inf
+    if not _inside_bounds(theta, bounds):
+        return ninf, ninf
+
+    slot_op = _iv(I, 0)
+    pv = np.empty(slot_op.size)
+    _compute_slots(theta, slot_op, _iv(I, 1), _iv(I, 2), _fv(I, F, 3), pv)
+    if not _planet_constraints(pv, I, F):
+        return ninf, ninf
+    misc = _iv(I, 14)
 
     # ---- priors, accumulated group by group exactly as the reference does ----
     log_priors = _priors_sum(pv, I, F)
@@ -350,6 +374,9 @@ def _logprob_kernel(theta, bounds, I, F, gp_out):
         else:
             ml = pv[kep_slots[6 * k + 4]]
         _kep_add(x0[s0:s0 + n], K, P, ml, ecc, om, Om, model[s0:s0 + n])
+
+    if transit_flux.size:
+        model += transit_flux
 
     log_likelihood = 0.0
     gp_active = misc[1]
@@ -458,17 +485,17 @@ def _logprob_kernel(theta, bounds, I, F, gp_out):
 
 
 @njit(cache=True, error_model='numpy', parallel=True)
-def _logprob_batch_kernel(thetas, bounds, I, F, out_lp, out_ll, gp_out):
+def _logprob_batch_kernel(thetas, bounds, I, F, out_lp, out_ll, gp_out, transit_flux):
     for i in prange(thetas.shape[0]):
-        lp, ll = _logprob_kernel(thetas[i], bounds, I, F, gp_out[i])
+        lp, ll = _logprob_kernel(thetas[i], bounds, I, F, gp_out[i], transit_flux[i])
         out_lp[i] = lp
         out_ll[i] = ll
 
 
 @njit(cache=True, error_model='numpy', nogil=True)
-def _logprob_serial_kernel(thetas, bounds, I, F, out_lp, out_ll, gp_out):
+def _logprob_serial_kernel(thetas, bounds, I, F, out_lp, out_ll, gp_out, transit_flux):
     for i in range(thetas.shape[0]):
-        lp, ll = _logprob_kernel(thetas[i], bounds, I, F, gp_out[i])
+        lp, ll = _logprob_kernel(thetas[i], bounds, I, F, gp_out[i], transit_flux[i])
         out_lp[i] = lp
         out_ll[i] = ll
 
@@ -618,6 +645,7 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
     from pyorbit.common.dataset import Dataset
     from pyorbit.models.abstract_model import AbstractModel
     from pyorbit.models.keplerian_modelling import RVkeplerian
+    from pyorbit.models.pytransit_transit import PyTransit_Transit
 
     if mc.bounds is None or mc.ndim == 0:
         raise Unsupported('model container not set up')
@@ -774,6 +802,7 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
     x0s, ys, e2s = [], [], []
     sys_ds, sys_kind, sys_slot, sys_ptr, sys_idx = [], [], [], [0], []
     kep_ds, kep_slots, kep_tc, kep_tref = [], [], [], []
+    roadrunner_transits = []
     gp_datasets = {}
     offset = 0
     ds_names = list(mc.dataset_dict.keys())
@@ -823,6 +852,26 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
                 raise Unsupported('jitter model ' + model_name)
             if getattr(dataset, 'dynamical', False) and getattr(model, 'dynamical_model', False):
                 raise Unsupported('dynamical model')
+            if type(model) is PyTransit_Transit:
+                if not model.use_roadrunner or model.limb_darkening_model != 'quadratic':
+                    raise Unsupported('PyTransit without quadratic RoadRunner')
+                if (model.ldvars != {'ld_c1': 0, 'ld_c2': 1} or model.list_pams_dataset
+                        or not model.unitary_model or model.normalization_model):
+                    raise Unsupported('custom PyTransit model ' + model_name)
+                from pyorbit.fast import _import_with_cache
+                try:
+                    roadrunner = _import_with_cache('pyorbit.fast.roadrunner')
+                except ImportError as exc:
+                    raise Unsupported('compiled PyTransit RoadRunner kernels unavailable') from exc
+
+                parameter_slots = {}
+                for ref in model.common_ref:
+                    common = mc.common_models[ref]
+                    for pam, index in common.parameter_index.items():
+                        parameter_slots[pam] = slots.get(common.transformation[pam], common.fixed, index)
+                roadrunner_transits.append(roadrunner.RoadRunnerTransit(
+                    model, dataset, offset, parameter_slots))
+                continue
             if model.unitary_model or model.normalization_model:
                 raise Unsupported('unitary/normalization model ' + model_name)
             if type(model) is not RVkeplerian:
@@ -1050,7 +1099,7 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
     pk.set('pl_R', pl_R)
 
     I, F = pk.pack()
-    plan = FastPlan(I, F, mc.ndim, gp_model is not None)
+    plan = FastPlan(I, F, mc.ndim, gp_model is not None, roadrunner_transits)
     gp_text = ', S+LEAF GP' if gp_kind == 'spleaf' else ''
     if gp_kind == 'tinygp':
         from pyorbit.fast.tinygp_batch import TinygpBatch
@@ -1065,8 +1114,9 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
         idx = tuple(int(i) for i in (slots.i0[s], slots.i1[s]) if i >= 0)
         if idx and idx not in plan.ecc_theta:
             plan.ecc_theta.append(idx)
-    plan.description ='PyORBIT-fast: compiled likelihood enabled ({0} parameters, {1} data points{2})'.format(
-        mc.ndim, ntot, gp_text)
+    transit_text = ', PyTransit RoadRunner' if roadrunner_transits else ''
+    plan.description ='PyORBIT-fast: compiled likelihood enabled ({0} parameters, {1} data points{2}{3})'.format(
+        mc.ndim, ntot, gp_text, transit_text)
     if validate:
         plan.validate(mc, verbose=verbose)
     if verbose:
@@ -1076,7 +1126,7 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
 
 class FastPlan(object):
 
-    def __init__(self, I, F, ndim, has_gp):
+    def __init__(self, I, F, ndim, has_gp, roadrunner_transits=()):
         import hashlib
         self.I = I
         self.F = F
@@ -1085,6 +1135,12 @@ class FastPlan(object):
         h = hashlib.sha1(I.tobytes())
         h.update(F.tobytes())
         h.update(str(ndim).encode())
+        self.roadrunner_transits = tuple(roadrunner_transits)
+        # One unit baseline per photometric dataset, even with multiple planets.
+        self.transit_targets = tuple(dict.fromkeys(
+            (transit.target.start, transit.target.stop) for transit in self.roadrunner_transits))
+        for transit in self.roadrunner_transits:
+            transit.update_fingerprint(h)
         self.fingerprint = h.hexdigest()
         self.description = ''
         self.ecc_theta = []
@@ -1100,10 +1156,24 @@ class FastPlan(object):
             return mc._log_priors_likelihood_python(theta)
         if not th.flags.c_contiguous:
             th = np.ascontiguousarray(th)
-        if self.gp_ext is not None:
+        if self.gp_ext is not None or self.roadrunner_transits:
             lp, ll = self.logprob_batch(mc, th.reshape(1, -1), parallel=False)
             return float(lp[0]), float(ll[0])
-        return _logprob_kernel(th, mc.bounds, self.I, self.F, _NO_GP_OUT)
+        return _logprob_kernel(th, mc.bounds, self.I, self.F, _NO_GP_OUT, _NO_GP_OUT)
+
+    def _transit_flux(self, thetas, bounds, parallel):
+        if not self.roadrunner_transits:
+            return np.empty((len(thetas), 0))
+        flux = np.zeros((len(thetas), _fv(self.I, self.F, 19).size))
+        values, accepted = _transit_parameters(thetas, bounds, self.I, self.F)
+        rows = np.flatnonzero(accepted)
+        values = values[rows]
+        if rows.size:
+            for transit in self.roadrunner_transits:
+                transit.add(flux, values, rows, parallel)
+        for start, stop in self.transit_targets:
+            flux[:, start:stop] += 1.0
+        return flux
 
     def logprob_batch(self, mc, thetas, parallel=True):
         thetas = np.ascontiguousarray(thetas, dtype=np.float64)
@@ -1112,10 +1182,11 @@ class FastPlan(object):
         ll = np.empty(n)
         bounds = np.ascontiguousarray(mc.bounds, dtype=np.float64)
         gp_out = np.empty((n, self.gp_out_size))      # no column unless gp_ext is set
+        transit_flux = self._transit_flux(thetas, bounds, parallel)
         if parallel and n > 1:
-            _logprob_batch_kernel(thetas, bounds, self.I, self.F, lp, ll, gp_out)
+            _logprob_batch_kernel(thetas, bounds, self.I, self.F, lp, ll, gp_out, transit_flux)
         else:
-            _logprob_serial_kernel(thetas, bounds, self.I, self.F, lp, ll, gp_out)
+            _logprob_serial_kernel(thetas, bounds, self.I, self.F, lp, ll, gp_out, transit_flux)
         if self.gp_ext is not None:
             # the rows the kernel did not reject: their GP terms in one call. A term that
             # is not a number (covariance matrix not positive definite) rejects the row
