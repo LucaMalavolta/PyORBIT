@@ -165,6 +165,13 @@ class CommonPlanets(AbstractCommon):
                 'spaces': 'Linear',
                 'fixed' : 1.0,
             },
+        'T_41':
+            {
+                'bounds': [0.001, 2.0],
+                'priors': ['Uniform', []],
+                'spaces': 'Linear',
+                'fixed' : 0.1,
+            },
         'b':
             {
                 'bounds': [0.0, 2.0],
@@ -238,6 +245,9 @@ class CommonPlanets(AbstractCommon):
     }
 
     recenter_pams = {'mean_long', 'omega', 'Omega'}
+
+    """ Class attribute, so that it is defined for planets saved by previous versions as well """
+    use_transit_duration = False
 
     def __init__(self, *args, **kwargs):
         super(CommonPlanets, self).__init__(*args, **kwargs)
@@ -316,6 +326,21 @@ class CommonPlanets(AbstractCommon):
         self.use_stellar_scaled_mass = kwargs.get('use_stellar_scaled_mass', self.use_stellar_scaled_mass)
 
 
+        """ The total transit duration T_41 replaces the scaled semi-major axis, which is computed by
+            inverting Winn (2010), eq. 14. The inversion holds for circular orbits, and only the
+            transit models support it """
+        self.use_transit_duration = kwargs.get('use_transit_duration', self.use_transit_duration)
+        if self.use_transit_duration:
+            if not (self.orbit == 'circular' or self.use_circular_orbit) \
+                or self.use_scaled_semimajor_axis or self.use_semimajor_axis or self.use_inclination \
+                or self.use_mass or self.use_scaled_mass or self.use_stellar_scaled_mass:
+                print("UNRECOVERABLE ERROR model {0:s} :".format(self.common_ref))
+                print('    use_transit_duration requires a circular orbit and the impact parameter, and it')
+                print('    cannot be combined with use_scaled_semimajor_axis, use_semimajor_axis, use_mass,')
+                print('    use_scaled_mass or use_stellar_scaled_mass')
+                quit()
+            self.compute_scaled_semimajor_axis = False
+
         self.use_time_inferior_conjunction = kwargs.get('use_time_inferior_conjunction', self.use_time_inferior_conjunction)
         if self.use_time_inferior_conjunction:
             self.compute_time_inferior_conjunction = False
@@ -377,6 +402,8 @@ class CommonPlanets(AbstractCommon):
 
         if self.use_scaled_semimajor_axis:
             print("    scaled semi-major axis replacing stellar density as a free parameter: ", self.use_scaled_semimajor_axis)
+        if self.use_transit_duration:
+            print("    total transit duration T_41 replacing stellar density as a free parameter: ", self.use_transit_duration)
         if self.use_semimajor_axis:
             print("    semi-major axis in AU replacing period as a free parameter: ", self.use_semimajor_axis)
         if self.use_inclination:
