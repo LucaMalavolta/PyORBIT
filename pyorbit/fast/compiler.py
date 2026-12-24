@@ -50,7 +50,8 @@ _HAVE_SPLEAF = True
 # --------------------------------------------------------------------------------------
 # op codes
 # --------------------------------------------------------------------------------------
-OP_VAL, OP_FIX, OP_EXP2, OP_EXP, OP_EXP10, OP_SRE, OP_E2, OP_OMEGA, OP_ASIN, OP_ACOS, OP_SIN, OP_COS = range(12)
+OP_VAL, OP_FIX, OP_EXP2, OP_EXP, OP_EXP10, OP_SRE, OP_E2, OP_OMEGA, \
+    OP_ASIN, OP_ACOS, OP_SIN, OP_COS, OP_LD_C1, OP_LD_C2 = range(14)
 
 _TRANSFORM_OPS = {
     C.get_var_val: OP_VAL,
@@ -67,6 +68,8 @@ _TRANSFORM_OPS = {
     C.get_var_sin: OP_SIN,
     C.get_var_sine: OP_SIN,
     C.get_var_cosine: OP_COS,
+    C.get_2var_c1: OP_LD_C1,
+    C.get_2var_c2: OP_LD_C2,
 }
 
 PR_NONE, PR_CONST, PR_GAUSS, PR_HALFGAUSS, PR_NEGHALFGAUSS, PR_JEFFREYS, PR_MODJEFFREYS, \
@@ -151,8 +154,18 @@ def _compute_slots(theta, slot_op, slot_i0, slot_i1, slot_fix, out):
             out[k] = np.arccos(theta[slot_i0[k]]) * _RAD2DEG
         elif op == 10:
             out[k] = np.sin(theta[slot_i0[k]] * _DEG2RAD)
-        else:
+        elif op == OP_COS:
             out[k] = np.cos(theta[slot_i0[k]] * _DEG2RAD)
+        elif op == OP_LD_C1:
+            q1 = theta[slot_i0[k]]
+            q2 = theta[slot_i1[k]]
+            out[k] = 2.0 * np.sqrt(q1) * q2
+        elif op == OP_LD_C2:
+            q1 = theta[slot_i0[k]]
+            q2 = theta[slot_i1[k]]
+            out[k] = np.sqrt(q1) * (1.0 - 2.0 * q2)
+        else:
+            raise ValueError('unknown parameter transformation opcode')
 
 
 @njit(cache=True, error_model='numpy', nogil=True)
@@ -509,7 +522,7 @@ class _Slots:
             raise Unsupported('parameter transformation {0}'.format(getattr(transformation, '__name__', transformation)))
         if op == OP_FIX:
             key = (op, -1, -1, float(fixed[index]))
-        elif op in (OP_SRE, OP_E2, OP_OMEGA):
+        elif op in (OP_SRE, OP_E2, OP_OMEGA, OP_LD_C1, OP_LD_C2):
             key = (op, int(index[0]), int(index[1]), 0.0)
         else:
             key = (op, int(index), -1, 0.0)
