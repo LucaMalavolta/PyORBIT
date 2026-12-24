@@ -84,6 +84,11 @@ class DynamicalIntegrator:
         print('    compute_mass, compute_radius, compute_density')
         print()
 
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        # TRADES keeps its native state in the process that initialized it.
+        self.to_be_initialized = True
+
     def compute(self, mc, theta, x_input=None, *args, **kwargs):
         """
         Run the appropriate subroutine according to chosen dynamical integrator
