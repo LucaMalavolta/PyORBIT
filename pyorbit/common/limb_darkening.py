@@ -2,7 +2,8 @@ from pyorbit.subroutines.common import \
     get_var_val,\
     get_2var_c1,\
     get_2var_c2,\
-    nested_sampling_prior_prepare
+    nested_sampling_prior_prepare,\
+    giveback_priors
 
 from pyorbit.common.abstract_common import AbstractCommon
 
@@ -134,15 +135,36 @@ class LimbDarkening_2Pam(AbstractCommon):
 
         return
 
+    def return_priors(self, theta):
+        """ With the Kipping parametrization, define_derived_parameters replaces
+        ld_q1 and ld_q2 with ld_c1 and ld_c2 in self.parameter_index, so the
+        inherited method evaluates only the priors on ld_c1 and ld_c2. The priors
+        on the sampled ld_q1 and ld_q2 are added here. """
+
+        prior_out = super(LimbDarkening_2Pam, self).return_priors(theta)
+
+        for pam in ('ld_q1', 'ld_q2'):
+            if pam in self.sampler_parameters and pam not in self.parameter_index:
+                value = self.transformation[pam](
+                    theta, self.fixed, self.sampler_parameters[pam])
+                prior_out += giveback_priors(
+                    self.prior_kind[pam], self.bounds[pam], self.prior_pams[pam], value)
+
+        return prior_out
+
     def define_starting_point_from_derived(self, starting_point, var_sampler):
         if var_sampler == 'ld_q1' or var_sampler == 'ld_q2':
 
             if 'ld_c1' in self.starts and 'ld_c2' in self.starts:
                 starting_point[self.sampler_parameters['ld_q1']] = \
-                    self.starts['ld_c1']**2 + self.starts['ld_c2']**2
+                    (self.starts['ld_c1'] + self.starts['ld_c2'])**2
                 starting_point[self.sampler_parameters['ld_q2']] = \
                     self.starts['ld_c1'] / \
                     (self.starts['ld_c1'] + self.starts['ld_c2'])/2.0
+
+            elif 'ld_q1' in self.starts and 'ld_q2' in self.starts:
+                starting_point[self.sampler_parameters['ld_q1']] = self.starts['ld_q1']
+                starting_point[self.sampler_parameters['ld_q2']] = self.starts['ld_q2']
 
             return True
         return False

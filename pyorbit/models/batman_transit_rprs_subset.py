@@ -10,6 +10,9 @@ except (ModuleNotFoundError,ImportError):
 
 class Batman_Transit_RpRs_Subset(AbstractModel, AbstractTransit):
 
+    """ The planet radius changes with the subset, so T_41 does not define a single a_Rs """
+    accepts_transit_duration = False
+
     def __init__(self, *args, **kwargs):
         # this calls all constructors up to AbstractModel
         super().__init__(*args, **kwargs)

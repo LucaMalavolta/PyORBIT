@@ -1,10 +1,14 @@
-from pyorbit.subroutines.common import np, convert_rho_to_ars, convert_b_to_i
+from pyorbit.subroutines.common import np, convert_rho_to_ars, convert_t41_to_ars, convert_b_to_i
 import pyorbit.subroutines.constants as constants
 import pyorbit.subroutines.kepler_exo as kepler_exo
 from pyorbit.keywords_definitions import *
 from pyorbit.subroutines.transformations import *
 
 class AbstractTransit(object):
+
+    """ Class attributes, so that they are defined for models saved by previous versions as well """
+    accepts_transit_duration = True
+    compute_scaled_semimajor_axis_from_duration = False
 
     def __init__(self, *args, **kwargs):
 
@@ -278,6 +282,11 @@ class AbstractTransit(object):
 
         if self.compute_scaled_semimajor_axis:
             parameter_values[prepend+'a_Rs'] = convert_rho_to_ars(parameter_values[prepend+'P'], parameter_values['density'])
+
+        if self.compute_scaled_semimajor_axis_from_duration:
+            parameter_values[prepend+'a_Rs'] = convert_t41_to_ars(
+                parameter_values[prepend+'T_41'], parameter_values[prepend+'b'],
+                parameter_values[prepend+'R_Rs'], parameter_values[prepend+'P'])
 
         if self.compute_inclination:
             parameter_values[prepend+'i'] = convert_b_to_i(
