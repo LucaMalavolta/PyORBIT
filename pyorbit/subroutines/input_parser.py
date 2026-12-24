@@ -900,7 +900,8 @@ def pars_input(config_in, mc, input_datasets=None, reload_emcee=False, reload_af
                 setattr(mc.dynamical_model, key, bool(conf_parameters[key]))
         print('TRADES stability checks: encounter_check={0}, do_hill_check={1}, amd_hill_check={2}'.format(
             mc.dynamical_model.encounter_check, mc.dynamical_model.do_hill_check, mc.dynamical_model.amd_hill_check))
-        if mc.dynamical_model.rv_res_gls:
+        
+        if getattr(mc.dynamical_model, "rv_res_gls", False):
             print('TRADES RV residual check with GLS={0}'.format(mc.dynamical_model.rv_res_gls))
         print()
 
