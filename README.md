@@ -25,9 +25,12 @@ All the information you need to analyse your data is contained in an easy-to-use
 Alternatively, for easy automation, `PyORBIT` can be called as a Python function by passing a dictionary instead of a configuration file.
 
 > [!TIP]
-> **Added in version `12.1.0`**
-> Faster sampling, thanks to [Jinglin Zhao&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-5290-2952).
-> Several bugs resolved in the analysis of the results of astrometry data, thanks to [Domenico Nardiello&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0003-1149-3659) and [Alessandro Ruggieri&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-9349-1272). 
+> **Added in version `12.1.3`**
+>
+> - Faster sampling, thanks to [Jinglin Zhao](https://orcid.org/0000-0001-5290-2952).
+> - New parametrization for mono- and duo-transits and improved handling of LD coefficients, thanks to [David Degen](https://orcid.org/0009-0008-1068-481X).
+> - Several bugs resolved in the analysis of the results of astrometry data, thanks to [Domenico Nardiello](https://orcid.org/0000-0003-1149-3659) and [Alessandro Ruggieri](https://orcid.org/0000-0001-9349-1272). 
+> - Stability checks in dynamical analysis, thanks to  [Pietro Leonardi](https://orcid.org/0000-0001-6026-9202). 
 
 
 
@@ -105,6 +108,7 @@ A lot of people helped me in the development and testing of `PyORBIT`, this is a
 
 [Virginia Bettio](https://orcid.org/0009-0009-7126-0268),  
 [Luca Borsato](https://orcid.org/0000-0003-0066-9268),  
+[David Degen](https://orcid.org/0009-0008-1068-481X),
 [Caterina Guerra](https://orcid.org/0009-0005-9850-776X),  
 [Pietro Leonardi](https://orcid.org/0000-0001-6026-9202),  
 [Giacomo Mantovan](https://orcid.org/0000-0002-6871-6131),  

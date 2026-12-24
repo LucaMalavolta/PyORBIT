@@ -34,10 +34,11 @@ Alternatively, for easy automation, `PyORBIT` can be called as a Python function
 Released in early 2016, `PyORBIT` holds the record of the first Python exoplanet characterisation tool still actively maintained!. 
 
 
-:::{versionadded} 12.1.1
+:::{versionadded} 12.1.3
 
 - Faster sampling, thanks to [Jinglin Zhao&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-5290-2952). 
-- Several bugfix resolved in the analysis of the results of astrometry data (thanks to [Domenico Nardiello&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0003-1149-3659) and [Alessandro Ruggieri&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-9349-1272)). 
+- New parametrization for mono- and duo-transits and improved handling of LD coefficients, thanks to [David Degen&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0009-0008-1068-481X).
+- Several bugs resolved in the analysis of the results of astrometry data (thanks to [Domenico Nardiello&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0003-1149-3659) and [Alessandro Ruggieri&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-9349-1272)). 
 - Stability checks in dynamical analysis, thanks to  [Pietro Leonardi&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-6026-9202). 
 
 :::
@@ -124,7 +125,8 @@ A lot of people helped me in the development and testing of `PyORBIT`, this is a
 
 [Virginia Bettio&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0009-0009-7126-0268),
 [Luca Borsato&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0003-0066-9268),
-[Caterina Guerra,&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0009-0005-9850-776X),
+[David Degen&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0009-0008-1068-481X) .
+[Caterina Guerra&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0009-0005-9850-776X),
 [Pietro Leonardi&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-6026-9202),
 [Giacomo Mantovan&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0002-6871-6131),
 [Domenico Nardiello&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0003-1149-3659),
