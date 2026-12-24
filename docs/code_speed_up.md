@@ -2,6 +2,18 @@
 
 # Code speed-up
 
+:::{tip}
+PyORBIT uses the compiled likelihood by default when the model supports it.
+To use the reference likelihood for a fit, add this setting to its YAML configuration.
+
+```yaml
+parameters:
+  fast_likelihood: false
+```
+
+`fast_vectorize` controls batched evaluation independently.
+:::
+
 Version `12.1` does provided a substantial speed up in computational time
 
 :::{admonition} *Thank you*!
