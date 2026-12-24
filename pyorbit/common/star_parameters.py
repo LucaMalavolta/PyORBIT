@@ -267,7 +267,8 @@ class CommonStarParameters(AbstractCommon):
             as a free parameter.
         """
 
-        if 'density' not in kwargs['priors'] and 'mass' in kwargs['priors'] and 'radius' in kwargs['priors']:
+        priors = kwargs.get('priors', {})
+        if 'density' not in priors and 'mass' in priors and 'radius' in priors:
             self.compute_mass = False
             self.compute_radius = False
             self.compute_density = True
