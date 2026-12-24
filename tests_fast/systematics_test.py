@@ -49,6 +49,51 @@ class SystematicsTest(unittest.TestCase):
         np.testing.assert_allclose(batch, expected, rtol=1e-9, atol=1e-9)
         np.testing.assert_allclose(batch, scalar, rtol=2e-15, atol=1e-12)
 
+    def test_common_dilution_is_shared_by_two_light_curves(self):
+        config = {
+            'inputs': {
+                name: {'kind': 'photometry', 'models': ['contamination', 'normalization']}
+                for name in ('first', 'second')
+            },
+            'common': {
+                'contamination': {
+                    'type': 'dilution_factor',
+                    'priors': {'d_factor': ['Gaussian', 0.25, 0.03]},
+                },
+            },
+            'models': {
+                'normalization': {'model': 'local_normalization_factor', 'fixed': {'n_factor': 0.8}},
+            },
+            'parameters': {'reference_time': 2459750.0},
+            'solver': {},
+            'output': 'common_dilution_test',
+        }
+        times = 2459750.0 + np.linspace(0.0, 1.0, 9)
+        first = np.column_stack((
+            times, np.linspace(0.97, 1.03, 9), np.full(9, 0.02), np.full((9, 3), -1.0),
+        ))
+        second = first.copy()
+        second[:, 0] += 2.0
+        second[:, 1] += 0.01
+
+        mc = ModelContainerEmcee()
+        pars_input(config, mc, {'first': first, 'second': second})
+        mc.model_setup()
+        mc.boundaries_setup()
+        mc.initialize_logchi2()
+        self.assertEqual(mc.ndim, 1)
+        self.assertTrue(mc.fast_setup(verbose=False, validate=False))
+
+        points = np.array([[0.18], [0.30], [0.25], [-0.01]])
+        expected = np.array([mc._log_priors_likelihood_python(point) for point in points])
+        self.assertTrue(np.all(np.isfinite(expected[:3])))
+        self.assertTrue(np.all(np.isneginf(expected[-1])))
+        mc._log_priors_likelihood_python(points[2])
+        for dataset in mc.dataset_dict.values():
+            np.testing.assert_allclose(dataset.model, 1.0)
+        np.testing.assert_allclose(np.column_stack(mc.fast_logprob_batch(points)), expected,
+                                   rtol=1e-9, atol=1e-9)
+
     def test_cheops_factor_model_with_sampled_scale(self):
         config = {
             'inputs': {'photometry': {'kind': 'photometry', 'models': ['factor', 'normalization']}},
