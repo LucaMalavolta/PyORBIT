@@ -58,6 +58,7 @@ def _numba_cache_dir():
     if _cache_dir is not None:
         return _cache_dir
     import hashlib
+    from importlib.metadata import PackageNotFoundError, version
     import tempfile
     import numba
     here = os.path.dirname(os.path.abspath(__file__))
@@ -72,6 +73,13 @@ def _numba_cache_dir():
             h.update(f.read())
     h.update(numba.__version__.encode())
     h.update(np.__version__.encode())
+    # The RoadRunner kernel calls compiled PyTransit and meepmeep functions.
+    for dependency in ('PyTransit', 'meepmeep'):
+        h.update(dependency.encode())
+        try:
+            h.update(version(dependency).encode())
+        except PackageNotFoundError:
+            pass
     key = h.hexdigest()[:16]
     candidates = []
     if os.environ.get('PYORBIT_FAST_CACHE_DIR'):

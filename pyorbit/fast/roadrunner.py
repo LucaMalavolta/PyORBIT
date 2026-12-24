@@ -1,0 +1,95 @@
+"""Use the PyTransit RoadRunner kernels for quadratic light curves."""
+
+import numpy as np
+from numba import njit, prange
+from pytransit.models.limb_darkening.quadratic import ld_quadratic, ldi_quadratic
+from pytransit.models.roadrunner.model_simple import rr_simple_flux_serial, rr_simple_precompute
+
+from pyorbit.subroutines.common import convert_b_to_i, convert_rho_to_ars
+from pyorbit.subroutines.constants import deg2rad
+from pyorbit.subroutines.kepler_exo import kepler_compute_deltaTc_from_meanlong
+
+
+@njit(cache=True, nogil=True)
+def _add_flux(out, params, times, mu, pt0, pdt, rules, ng, splimit, samples, exposure):
+    tc, period, ars, inc, ecc, omega, radius, _, _ = params
+    if inc == 0.0:
+        return
+
+    coefficients = params[7:]
+    profile = ld_quadratic(mu, coefficients)
+    intensity = ldi_quadratic(coefficients)
+    bad, small_planet, gc, n1, coef, xyc, bt1, bt4 = rr_simple_precompute(
+        radius, period, ars, inc, ecc, omega, splimit, profile, pt0, pdt, rules, ng)
+    if bad:
+        out[:] = np.nan
+        return
+
+    margin = 0.003 + exposure
+    flux = rr_simple_flux_serial(times, radius, tc, period, xyc, bt1 - margin, bt4 + margin,
+                                 gc, n1, coef, profile, pt0, pdt, small_planet, samples,
+                                 exposure, intensity)
+    out += flux - 1.0
+
+
+@njit(cache=True, nogil=True, parallel=True)
+def _add_flux_batch(out, rows, params, times, mu, pt0, pdt, rules, ng, splimit, samples, exposure):
+    for i in prange(len(rows)):
+        _add_flux(out[rows[i]], params[i], times, mu, pt0, pdt, rules, ng, splimit, samples, exposure)
+
+
+class RoadRunnerTransit:
+    def __init__(self, model, dataset, start, slots):
+        self.target = slice(start, start + dataset.n)
+        self.slots = slots
+        self.reference_time = dataset.reference_time
+        self.model_reference_time = model.reference_time
+        self.default_omega_node = model.default_Omega
+        self.density_from_mass_radius = model.multivariate_mass_radius
+        self.derive_semimajor_axis = model.compute_scaled_semimajor_axis
+        self.derive_inclination = model.compute_inclination
+        self.derive_conjunction = model.compute_time_inferior_conjunction
+
+        native = model.pytransit_models[dataset.name_ref]
+        self.times = np.array(native.time, dtype=np.float64, order='C', copy=True)
+        self.mu = np.array(native.mu, order='C', copy=True)
+        self.rules = np.array(native._rules, order='C', copy=True)
+        self.settings = (native._t0, native._dt, native.ng, native.splimit or 0.0,
+                         native.nsamples[0], native.exptimes[0])
+
+    def update_fingerprint(self, digest):
+        settings = (self.target.start, self.target.stop, self.settings, self.reference_time,
+                    self.model_reference_time, self.default_omega_node,
+                    self.density_from_mass_radius, self.derive_semimajor_axis,
+                    self.derive_inclination, self.derive_conjunction, tuple(self.slots.items()),
+                    self.rules.shape)
+        digest.update(repr(settings).encode())
+        for array in (self.times, self.mu, self.rules):
+            digest.update(array.tobytes())
+
+    def add(self, output, values, rows, parallel):
+        params = {name: values[:, slot] for name, slot in self.slots.items()}
+        if self.density_from_mass_radius:
+            params['density'] = params['mass'] / params['radius'] ** 3
+        if self.derive_semimajor_axis:
+            params['a_Rs'] = convert_rho_to_ars(params['P'], params['density'])
+        if self.derive_inclination:
+            params['i'] = convert_b_to_i(params['b'], params['e'], params['omega'], params['a_Rs'])
+        if self.derive_conjunction:
+            delta_tc = kepler_compute_deltaTc_from_meanlong(
+                params['P'], params['mean_long'], params['e'], params['omega'],
+                params.get('Omega', self.default_omega_node))
+            params['Tc'] = delta_tc + self.model_reference_time
+
+        packed = np.column_stack((params['Tc'] - self.reference_time, params['P'],
+                                  params['a_Rs'], params['i'] * deg2rad, params['e'],
+                                  params['omega'] * deg2rad, params['R_Rs'],
+                                  params['ld_c1'], params['ld_c2']))
+        pt0, pdt, ng, splimit, samples, exposure = self.settings
+        output = output[:, self.target]
+        args = (self.times, self.mu, pt0, pdt, self.rules, ng, splimit, samples, exposure)
+        if parallel and len(rows) > 1:
+            _add_flux_batch(output, rows, packed, *args)
+        else:
+            for row, parameters in zip(rows, packed):
+                _add_flux(output[row], parameters, *args)
