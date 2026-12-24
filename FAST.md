@@ -146,7 +146,8 @@ The transit kernels use the configured exposure settings and parallelize across 
 samples during batched evaluation.
 
 Compiled deterministic models include common, local and subset polynomial trends and normalization
-factors, shared polynomial trends, polynomial and exponential detrending, and CHEOPS detrending.
+factors, shared polynomial trends, polynomial and exponential detrending, and CHEOPS systematics
+(`cheops_detrending` and `cheops_factormodel`).
 Common and local dilution factors and the common offset and jitter models are also supported.
 These models use the same additive, unitary and multiplicative composition as the reference
 likelihood, including when a supported GP evaluates the residuals.

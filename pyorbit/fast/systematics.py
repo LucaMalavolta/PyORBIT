@@ -4,6 +4,7 @@ import numpy as np
 from numba import njit
 
 from pyorbit.models.cheops_detrending import CheopsDetrending
+from pyorbit.models.cheops_factormodel import CheopsFactorModel
 from pyorbit.models.common_jitter import Jitter
 from pyorbit.models.common_offset import Offset
 from pyorbit.models.detrending import ExponentialDetrending, FullDetrending, PolynomialDetrending
@@ -34,6 +35,7 @@ _SCALAR_MODELS = {
 }
 _POLYNOMIAL_MODELS = (PolynomialTrend, LocalPolynomialTrend, SharedPolynomialTrend)
 _DETRENDING_MODELS = (PolynomialDetrending, ExponentialDetrending, FullDetrending)
+_CHEOPS_MODELS = (CheopsDetrending, CheopsFactorModel)
 
 
 @njit(cache=True, error_model='numpy', nogil=True, inline='always')
@@ -100,8 +102,8 @@ class Systematics:
     def add(self, model, dataset, start, resolve):
         model_type = type(model)
         if (model_type not in _SCALAR_MODELS and model_type not in _POLYNOMIAL_MODELS
-                and model_type not in _DETRENDING_MODELS
-                and model_type not in (SubsetPolynomialTrend, SubsetNormalizationFactor, CheopsDetrending)):
+                and model_type not in _DETRENDING_MODELS and model_type not in _CHEOPS_MODELS
+                and model_type not in (SubsetPolynomialTrend, SubsetNormalizationFactor)):
             return False
 
         def parameter(name, default=None):
@@ -153,15 +155,20 @@ class Systematics:
             factor = parameter('poly_factor') if model_type is SharedPolynomialTrend else one
             self._add_term(dataset.x, coefficients, origin, offset, model.time_interval)
             self._add_model(mode, indices, first_term, zero, factor)
-        elif model_type is CheopsDetrending:
-            # CHEOPS is linear in its coefficients. Use its own model to obtain
-            # the observed-data basis, including the selected roll and time terms.
-            values = dict.fromkeys(model.list_pams_dataset, 0.0)
-            for name in values:
+        elif model_type in _CHEOPS_MODELS:
+            # Evaluate the diagnostic basis at unit scale so the sampled or
+            # fixed scale_factor multiplies the full trend during the fit.
+            names = [name for name in model.list_pams_dataset if name != 'scale_factor']
+            values = dict.fromkeys(names, 0.0)
+            factor = one
+            if model_type is CheopsFactorModel:
+                values['scale_factor'] = 1.0
+                factor = parameter('scale_factor')
+            for name in names:
                 values[name] = 1.0
                 self._add_term(model.compute(values, dataset), (zero, parameter(name)), zero, zero)
                 values[name] = 0.0
-            self._add_model(mode, indices, first_term, zero, one)
+            self._add_model(mode, indices, first_term, zero, factor)
         else:
             exp_op = EXP if model.natural_base else EXP10
             for name, order in model.pams_order.items():
