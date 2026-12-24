@@ -127,7 +127,8 @@ fixes in the next section. None of these keys exists in PyORBIT 12.0.7.
 
 | Where | Key | Meaning |
 |---|---|---|
-| env | `PYORBIT_FAST=0` | do not build the compiled plan: PyORBIT 12's Python code everywhere |
+| env | `PYORBIT_FAST=0` | disable PyORBIT-fast for the process, regardless of the YAML setting |
+| `parameters:` | `fast_likelihood: False` | use the reference likelihood for this fit. The default is `True`, which uses the compiled likelihood when available |
 | `parameters:` | `fast_vectorize: False` (env `PYORBIT_FAST_VECTORIZE=0`) | emcee and PyDE keep PyORBIT 12's pool of processes instead of one threaded call for all walkers |
 | `parameters:` | `fast_tinygp_batch: True` (env `PYORBIT_FAST_TINYGP=1`) | batched tinygp GP term on CPU (automatic with `gpu: true`; on CPU it is not faster) |
 | env | `PYORBIT_ACF_WORKERS=N` | worker processes for the autocorrelation report (the emcee driver sets it from `cpu_threads`) |

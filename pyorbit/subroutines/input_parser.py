@@ -287,6 +287,14 @@ def pars_input(config_in, mc, input_datasets=None, reload_emcee=False, reload_af
     conf_parameters = config_in['parameters']
     conf_solver = config_in['solver']
 
+    fast_likelihood = conf_parameters.get('fast_likelihood', True)
+    if not isinstance(fast_likelihood, (bool, np.bool_)):
+        raise ValueError('parameters.fast_likelihood must be true or false')
+    if fast_likelihood != getattr(mc, 'fast_likelihood', True):
+        mc._fast_plan = None
+        mc._fast_tried = False
+    mc.fast_likelihood = bool(fast_likelihood)
+
     if conf_models is None:
         conf_models = {'dummy_model': True}
 
