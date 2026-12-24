@@ -98,11 +98,18 @@ _FIELDS = [
     ('gp_hyp_slot', 'i'),                                                              # Prot, Pdec, Oamp slots
     ('model_steps', 'i'),                                                              # kind, start/index, end/destination
     ('normalized_datasets', 'i'),
+    ('ephemeris_slots', 'i'), ('ephemeris_ptr', 'i'), ('ephemeris_sources', 'i'),
+    ('ephemeris_weights', 'f'), ('ephemeris_bounds', 'f'),
 ] + _SYSTEMATICS_FIELDS
 _FIDX = {name: k for k, (name, _) in enumerate(_FIELDS)}
 NFIELDS = len(_FIELDS)
 _MODEL_STEPS = _FIDX['model_steps']
 _NORMALIZED_DATASETS = _FIDX['normalized_datasets']
+_EPHEMERIS_SLOTS = _FIDX['ephemeris_slots']
+_EPHEMERIS_PTR = _FIDX['ephemeris_ptr']
+_EPHEMERIS_SOURCES = _FIDX['ephemeris_sources']
+_EPHEMERIS_WEIGHTS = _FIDX['ephemeris_weights']
+_EPHEMERIS_BOUNDS = _FIDX['ephemeris_bounds']
 _TREND_MODELS = _FIDX['trend_models']
 _TREND_POINTS = _FIDX['trend_points']
 _TREND_TERMS = _FIDX['trend_terms']
@@ -244,11 +251,30 @@ def _priors_sum(pv, I, F):
 
 
 @njit(cache=True, error_model='numpy', nogil=True)
+def _parameter_values(theta, I, F, pv):
+    _compute_slots(theta, _iv(I, 0), _iv(I, 1), _iv(I, 2), _fv(I, F, 3), pv)
+    outputs = _iv(I, _EPHEMERIS_SLOTS)
+    ptr = _iv(I, _EPHEMERIS_PTR)
+    sources = _iv(I, _EPHEMERIS_SOURCES)
+    weights = _fv(I, F, _EPHEMERIS_WEIGHTS)
+    for k in range(outputs.size // 2):
+        origin = pv[sources[ptr[k]]]
+        period = 0.0
+        epoch_offset = 0.0
+        # The reference fits the centered event times to retain BJD precision.
+        for j in range(ptr[k], ptr[k + 1]):
+            offset = pv[sources[j]] - origin
+            period += weights[2 * j] * offset
+            epoch_offset += weights[2 * j + 1] * offset
+        pv[outputs[2 * k]] = period
+        pv[outputs[2 * k + 1]] = origin + epoch_offset
+
+
+@njit(cache=True, error_model='numpy', nogil=True)
 def _logprior_kernel(theta, I, F):
     """ModelContainer.log_priors(theta) (no bounds check, as in the reference)."""
-    slot_op = _iv(I, 0)
-    pv = np.empty(slot_op.size)
-    _compute_slots(theta, slot_op, _iv(I, 1), _iv(I, 2), _fv(I, F, 3), pv)
+    pv = np.empty(_iv(I, 0).size)
+    _parameter_values(theta, I, F, pv)
     lp = _priors_sum(pv, I, F)
     if np.isnan(lp):
         return -np.inf
@@ -271,6 +297,16 @@ def _inside_bounds(theta, bounds):
 
 @njit(cache=True, error_model='numpy', nogil=True)
 def _planet_constraints(pv, I, F):
+    ephemerides = _iv(I, _EPHEMERIS_SLOTS)
+    limits = _fv(I, F, _EPHEMERIS_BOUNDS)
+    for j in range(0, ephemerides.size, 2):
+        period, epoch = pv[ephemerides[j]], pv[ephemerides[j + 1]]
+        if period <= 0.0 or not (np.isfinite(period) and np.isfinite(epoch)):
+            return False
+        if not (limits[2 * j] < period < limits[2 * j + 1]
+                and limits[2 * j + 2] < epoch < limits[2 * j + 3]):
+            return False
+
     n_ordered = _iv(I, 14)[0]
 
     # ---- planet constraints (ModelContainer.check_bounds) ----
@@ -316,13 +352,11 @@ def _planet_constraints(pv, I, F):
 
 @njit(cache=True, error_model='numpy', nogil=True)
 def _transit_parameters(thetas, bounds, I, F):
-    slot_op = _iv(I, 0)
-    slot_i0, slot_i1, slot_fix = _iv(I, 1), _iv(I, 2), _fv(I, F, 3)
-    values = np.empty((len(thetas), slot_op.size))
+    values = np.empty((len(thetas), _iv(I, 0).size))
     accepted = np.zeros(len(thetas), dtype=np.bool_)
     for i in range(len(thetas)):
         if _inside_bounds(thetas[i], bounds):
-            _compute_slots(thetas[i], slot_op, slot_i0, slot_i1, slot_fix, values[i])
+            _parameter_values(thetas[i], I, F, values[i])
             accepted[i] = _planet_constraints(values[i], I, F)
     return values, accepted
 
@@ -334,9 +368,8 @@ def _logprob_kernel(theta, bounds, I, F, gp_out, transit_flux):
     if not _inside_bounds(theta, bounds):
         return ninf, ninf
 
-    slot_op = _iv(I, 0)
-    pv = np.empty(slot_op.size)
-    _compute_slots(theta, slot_op, _iv(I, 1), _iv(I, 2), _fv(I, F, 3), pv)
+    pv = np.empty(_iv(I, 0).size)
+    _parameter_values(theta, I, F, pv)
     if not _planet_constraints(pv, I, F):
         return ninf, ninf
     misc = _iv(I, 14)
@@ -600,6 +633,15 @@ class _Slots:
             self.fix.append(key[3])
         return self.key2slot[key]
 
+    def reserve(self):
+        """Reserve a slot filled after the direct parameter transformations."""
+        index = len(self.op)
+        self.op.append(OP_FIX)
+        self.i0.append(-1)
+        self.i1.append(-1)
+        self.fix.append(0.0)
+        return index
+
     def constant(self, value):
         """A slot holding a constant that is not a parameter of the fit (e.g. a default)."""
         key = (OP_FIX, -1, -1, float(value))
@@ -682,12 +724,18 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
     for by the drivers that evaluate whole batches (emcee, PyDE)."""
     from pyorbit.common.abstract_common import AbstractCommon
     from pyorbit.common.dataset import Dataset
+    from pyorbit.common.limb_darkening import LimbDarkening_2Pam
     from pyorbit.models.abstract_model import AbstractModel
     from pyorbit.models.keplerian_modelling import RVkeplerian
     from pyorbit.models.pytransit_transit import PyTransit_Transit
+    from pyorbit.models.pytransit_transit_ttv import PyTransit_Transit_TTV
+    from pyorbit.models.pytransit_transit_ttv_ancillary import PyTransit_Transit_TTV_Ancillary
+    from pyorbit.models.pytransit_transit_ttv_subset import PyTransit_Transit_TTV_Subset
+    from pyorbit.models.pytransit_transit_ttv_tclist import PyTransit_Transit_TTV_TClist
 
-    if getattr(mc, 'linear_ephemeris_planets', ()):
-        raise Unsupported('linear ephemeris from sampled transit times')
+    grouped_ttv = (PyTransit_Transit_TTV_Ancillary, PyTransit_Transit_TTV_Subset,
+                   PyTransit_Transit_TTV_TClist)
+    pytransit_models = (PyTransit_Transit, PyTransit_Transit_TTV) + grouped_ttv
     if mc.bounds is None or mc.ndim == 0:
         raise Unsupported('model container not set up')
     import pyorbit.common.gpu_backend as gpu_backend
@@ -706,17 +754,43 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
     pk = _Packer()
     pr_slot, pr_kind, pr_group, pr_par = [], [], [], []
     group = [0]
+    ephemeris_by_name = {}
+    ephemeris_slots, ephemeris_ptr, ephemeris_sources = [], [0], []
+    ephemeris_weights, ephemeris_bounds = [], []
+    for name in getattr(mc, 'linear_ephemeris_planets', ()):
+        ephemeris = mc.common_models[name].linear_ephemeris
+        derived = {pam: slots.reserve() for pam in ('P', 'Tc')}
+        ephemeris_by_name[name] = derived
+        ephemeris_slots.extend(derived.values())
+        ephemeris_sources.extend(slots.get(*source) for source in ephemeris.sources)
+        ephemeris_ptr.append(len(ephemeris_sources))
+        ephemeris_weights.extend(ephemeris.coefficients.T.ravel())
+        for pam in derived:
+            ephemeris_bounds.extend(ephemeris.bounds.get(pam, (-np.inf, np.inf)))
 
-    def add_common_priors(model):
-        """AbstractCommon.return_priors"""
-        if not (_is_plain(model, 'convert', AbstractCommon) and _is_plain(model, 'return_priors', AbstractCommon)):
+    def common_parameters(name, model):
+        indices = dict(ephemeris_by_name.get(name, {}))
+        for pam, index in model.parameter_index.items():
+            indices[pam] = slots.get(model.transformation[pam], model.fixed, index)
+        return indices
+
+    def add_common_priors(model, name=None):
+        """AbstractCommon.return_priors and the additional sampled Kipping priors."""
+        kipping_prior_method = isinstance(model, LimbDarkening_2Pam) and _is_plain(
+            model, 'return_priors', LimbDarkening_2Pam)
+        if not _is_plain(model, 'convert', AbstractCommon) or not (
+                _is_plain(model, 'return_priors', AbstractCommon) or kipping_prior_method):
             raise Unsupported('custom convert/return_priors in ' + type(model).__name__)
         if getattr(model, 'multivariate_priors', False):
             raise Unsupported('multivariate priors')
-        for pam in model.parameter_index:
-            s = slots.get(model.transformation[pam], model.fixed, model.parameter_index[pam])
+        indices = common_parameters(name, model)
+        if kipping_prior_method:
+            for pam in ('ld_q1', 'ld_q2'):
+                if pam in model.sampler_parameters and pam not in indices:
+                    indices[pam] = slots.get(model.transformation[pam], model.fixed, model.sampler_parameters[pam])
+        for pam, slot in indices.items():
             code, par = _prior_entry(model.prior_kind[pam], model.bounds[pam], model.prior_pams[pam])
-            pr_slot.append(s)
+            pr_slot.append(slot)
             pr_kind.append(code)
             pr_group.append(group[0])
             pr_par.extend(par)
@@ -752,6 +826,8 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
             cm = mc.common_models[cref]
             if pam in cm.parameter_index:
                 return slots.get(cm.transformation[pam], cm.fixed, cm.parameter_index[pam])
+            if pam in ephemeris_by_name.get(cref, {}):
+                return ephemeris_by_name[cref][pam]
         return None
 
     def check_generic_model(model, model_name):
@@ -772,9 +848,10 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
     for name, model in mc.common_models.items():
         if model.model_class != 'planet':
             continue
-        if 'P' not in model.parameter_index:
+        period_slot = common_slot((name,), 'P')
+        if period_slot is None:
             raise Unsupported('planet without period')
-        pl_P.append(slots.get(model.transformation['P'], model.fixed, model.parameter_index['P']))
+        pl_P.append(period_slot)
         if name in mc.ordered_planets:
             o = mc.ordered_planets[name]
             if not (isinstance(o, (int, np.integer)) and 0 <= int(o) < len(mc.ordered_planets)):
@@ -799,7 +876,7 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
 
     # ---------------- common priors ----------------
     for name, model in mc.common_models.items():
-        add_common_priors(model)
+        add_common_priors(model, name)
 
     # ---------------- GP model (at most one, spleaf_multidimensional_esp) ----------------
     gp_name = None
@@ -911,12 +988,16 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
                 continue
             if getattr(model, 'jitter_model', False):
                 raise Unsupported('jitter model ' + model_name)
-            if type(model) is PyTransit_Transit:
+            if type(model) in pytransit_models:
                 if not model.use_roadrunner or model.limb_darkening_model != 'quadratic':
                     raise Unsupported('PyTransit without quadratic RoadRunner')
-                if (model.ldvars != {'ld_c1': 0, 'ld_c2': 1} or model.list_pams_dataset
-                        or not model.unitary_model or model.normalization_model):
+                if model.ldvars != {'ld_c1': 0, 'ld_c2': 1} or not model.unitary_model or model.normalization_model:
                     raise Unsupported('custom PyTransit model ' + model_name)
+
+                has_normalization = True
+                multi_epoch = type(model) in grouped_ttv
+                if multi_epoch and not model.number_of_transits[dname]:
+                    continue
                 from pyorbit.fast import _import_with_cache
                 try:
                     roadrunner = _import_with_cache('pyorbit.fast.roadrunner')
@@ -925,14 +1006,13 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
 
                 parameter_slots = {}
                 for ref in model.common_ref:
-                    common = mc.common_models[ref]
-                    for pam, index in common.parameter_index.items():
-                        parameter_slots[pam] = slots.get(common.transformation[pam], common.fixed, index)
-                roadrunner_transits.append(roadrunner.RoadRunnerTransit(
-                    model, dataset, transit_offset, parameter_slots))
+                    parameter_slots.update(common_parameters(ref, mc.common_models[ref]))
+                for pam in model.list_pams_dataset:
+                    parameter_slots[pam] = model_slot(pam)
+                transit_class = roadrunner.RoadRunnerTTV if multi_epoch else roadrunner.RoadRunnerTransit
+                roadrunner_transits.append(transit_class(model, dataset, transit_offset, parameter_slots))
                 model_steps.append((STEP_TRANSIT, d, transit_offset))
                 transit_offset += n
-                has_normalization = True
                 continue
             if model.unitary_model or model.normalization_model:
                 raise Unsupported('unitary/normalization model ' + model_name)
@@ -1165,6 +1245,11 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
     pk.set('pl_order', pl_order)
     pk.set('pl_b', pl_b)
     pk.set('pl_R', pl_R)
+    pk.set('ephemeris_slots', ephemeris_slots)
+    pk.set('ephemeris_ptr', ephemeris_ptr)
+    pk.set('ephemeris_sources', ephemeris_sources)
+    pk.set('ephemeris_weights', ephemeris_weights)
+    pk.set('ephemeris_bounds', ephemeris_bounds)
 
     I, F = pk.pack()
     plan = FastPlan(I, F, mc.ndim, gp_model is not None, roadrunner_transits)

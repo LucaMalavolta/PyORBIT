@@ -137,9 +137,13 @@ The compiled path covers: the parameter transformations and priors these models 
 transformation or prior kind falls back to Python), hard bounds and planet constraints (eccentricity
 range, period ordering and overlap), offsets, jitters, additive Keplerian RV models, and the S+LEAF
 multidimensional ESP GP with the hyper-parameter conditions PyORBIT 12 enforces.
-The CPU path also supports `pytransit_transit` with quadratic limb darkening and the RoadRunner
-backend when PyTransit provides the compiled RoadRunner kernels. It uses the configured passband
-coefficients and exposure settings, with parallelism across walkers for batched sampling.
+The CPU path supports `pytransit_transit` and the `pytransit_transit_ttv`, `pytransit_transit_ttv_subset`,
+`pytransit_transit_ttv_ancillary` and `pytransit_transit_ttv_tclist` variants with quadratic limb
+darkening and the RoadRunner backend. This includes Standard and Kipping priors, individual or
+shared transit times, and joint fits with Keplerian RVs. With `use_linear_ephemeris: true`, the
+compiled model derives each planet's period and reference conjunction from its sampled mid-times.
+The transit kernels use the configured exposure settings and parallelize across walkers or time
+samples during batched evaluation.
 
 Compiled deterministic models include common, local and subset polynomial trends and normalization
 factors, shared polynomial trends, polynomial and exponential detrending, and CHEOPS detrending.
