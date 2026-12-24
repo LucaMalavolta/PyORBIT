@@ -54,6 +54,18 @@ def _prepare_planet_scaled_semimajor_axis(main_object, mc, **kwargs):
         main_object.list_pams_common.update(['a_Rs'])
         main_object.compute_scaled_semimajor_axis = False
 
+    elif mc.common_models[main_object.planet_ref].use_transit_duration:
+        """ T_41 is the total transit duration (in days). Only the transit models can convert it
+            to a_Rs, and they need a planet radius shared by all the data """
+        if not getattr(main_object, 'accepts_transit_duration', False) \
+            or getattr(main_object, 'dynamical_model', False):
+            print("UNRECOVERABLE ERROR model {0:s} :".format(main_object.model_name))
+            print('    use_transit_duration is not supported by this model')
+            quit()
+        main_object.list_pams_common.update(['T_41'])
+        main_object.compute_scaled_semimajor_axis = False
+        main_object.compute_scaled_semimajor_axis_from_duration = True
+
     else:
         if 'mass' in multivariate_pams and 'radius' in multivariate_pams:
             main_object.list_pams_common.update(['mass'])

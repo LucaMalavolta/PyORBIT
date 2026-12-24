@@ -597,6 +597,18 @@ def convert_rho_to_ars(P, rho):
                     * rho * constants.rho_Sun / (3. * np.pi), 1./3.)
 
 
+def convert_t41_to_ars(T_41, b, k, P):
+    """
+    Scaled semi-major axis of a circular orbit from its total transit duration T_41 (same units as P).
+    Exact inverse of Winn (2010), eq. 14 (arXiv:1001.2010), with sin(i)**2 = 1 - (b / a_Rs)**2.
+    If b >= 1 + k there is no transit: a_Rs = b, which gives a flat light curve.
+    T_41 is capped at P / 2, the longest transit of a circular orbit.
+    """
+    half_chord_squared = np.maximum((1. + k)**2 - b**2, 0.)
+    sin_phase = np.sin(np.pi * np.minimum(T_41 / P, 0.5))
+    return np.sqrt(half_chord_squared / sin_phase**2 + b**2)
+
+
 def convert_ars_to_a(a_Rs, Rs):
     return a_Rs * Rs * constants.RsunAU
 

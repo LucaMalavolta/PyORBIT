@@ -53,6 +53,7 @@ photometric models. Orbital and geometric quantities are:
 | `M_Me` | $M_{\rm p}$ | Planet mass | Earth masses |
 | `R_Rs` | $R_{\rm p}/R_\star$ | Planet-to-star radius ratio | unitless |
 | `a_Rs` | $a/R_\star$ | Scaled semimajor axis | unitless |
+| `T_41` | $T_{41}$ | Total transit duration, first to fourth contact | days |
 | `b` | $b$ | Transit impact parameter | unitless |
 | `i` | $i$ | Orbital inclination to the plane of the sky | degrees |
 | `Omega` | $\Omega$ | Longitude of the ascending node | degrees |
@@ -93,6 +94,20 @@ The default value is highlighted in boldface.
 * accepted values: `True` | **`False`**
 * if `True`, samples `a_Rs` instead of using the stellar density from the
   `star_parameters` object to determine the scaled semimajor axis.
+
+**use_transit_duration**
+* accepted values: `True` | **`False`**
+* if `True`, samples the total transit duration `T_41` instead of using the
+  stellar density. The scaled semimajor axis follows from `T_41`, `b`, `R_Rs`
+  and `P` through the exact inverse of
+  [Winn 2010](https://arxiv.org/abs/1001.2010), eq. 14.
+* useful when the period is unknown or ambiguous, as for planets with one or two
+  observed transits.
+* requires a circular orbit and the impact parameter. It works with the transit
+  and Rossiter-McLaughlin models that use a single `R_Rs`, and it cannot be
+  combined with a sampled planet mass, `a_Rs` or `a_AU`, or with astrometric or
+  dynamical models.
+* keep the upper boundary of `T_41` below half the orbital period.
 
 **use_time_inferior_conjunction**
 * accepted values: `True` | **`False`**

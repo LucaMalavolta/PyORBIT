@@ -372,6 +372,14 @@ def get_planet_parameters(mc, theta, verbose=False, posterior_percentiles=None):
                     parameter_values[par] = parameter_values[par] * \
                         np.ones(n_samplings)
 
+            if 'a_Rs' not in parameter_values and getattr(common_model, 'use_transit_duration', False) \
+                and all(par in parameter_values for par in ('T_41', 'b', 'R_Rs')):
+                derived_parameters['a_Rs'] = True
+                parameter_values['a_Rs'] = convert_t41_to_ars(parameter_values['T_41'],
+                                                        parameter_values['b'],
+                                                        parameter_values['R_Rs'],
+                                                        parameter_values['P'])
+
             if 'a_Rs' not in parameter_values.keys() and 'density' in stellar_parameters.keys():
                 derived_parameters['a_Rs'] = True
                 parameter_values['a_Rs'] = convert_rho_to_ars(parameter_values['P'],
@@ -505,11 +513,13 @@ def get_planet_parameters(mc, theta, verbose=False, posterior_percentiles=None):
                 transit_speed_correction = np.sqrt(1. - e**2) / (1. + e * np.sin(omega))
                 duration_scale = parameter_values['P'] / np.pi * transit_speed_correction
 
-                parameter_values['T_41'] = duration_scale \
-                    * np.arcsin(1./parameter_values['a_Rs'] *
-                                np.sqrt((1. + k)**2 - parameter_values['b']**2)
-                                / np.sin(parameter_values['i']*constants.deg2rad))
-                derived_parameters['T_41'] = True
+                # With use_transit_duration T_41 is a sampled parameter, and it is kept as it is.
+                if 'T_41' not in parameter_values:
+                    parameter_values['T_41'] = duration_scale \
+                        * np.arcsin(1./parameter_values['a_Rs'] *
+                                    np.sqrt((1. + k)**2 - parameter_values['b']**2)
+                                    / np.sin(parameter_values['i']*constants.deg2rad))
+                    derived_parameters['T_41'] = True
 
                 parameter_values['T_32'] = duration_scale \
                     * np.arcsin(1./parameter_values['a_Rs'] *
