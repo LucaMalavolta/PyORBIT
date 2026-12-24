@@ -11,6 +11,7 @@ boundaries_setup(), initialize_logchi2()) and translates everything that the gen
   * datasets                    offsets / jitters (masks), additive Keplerian RV models,
                                 quadratic PyTransit RoadRunner transits, deterministic systematics,
                                 Gaussian log-likelihood (model_logchi2)
+  * independent Celerite2 Gaussian processes
   * S+LEAF multidimensional ESP GP (spleaf_multidimensional_esp), with the conditions on its
                                 hyper-parameters that PyORBIT 12 enforces in lnlk_compute
   * tinygp multidimensional quasi-periodic GP (tinygp_multidimensional_quasiperiodic), on
@@ -46,6 +47,8 @@ from pyorbit.fast.kepler import kepler_rv_deltabjd_add as _kep_add
 from pyorbit.fast.kepler import kepler_meanlong_from_deltatc as _kep_tc2ml
 from pyorbit.fast.spleaf_esp import esp_multiseries_loglike as _esp_loglike
 from pyorbit.fast.systematics import Systematics, apply_systematics, _FIELDS as _SYSTEMATICS_FIELDS
+from pyorbit.fast.celerite import (MODELS as _CELERITE_MODELS, components as _celerite_components,
+                                  loglike as _celerite_loglike, SHO_DECAY)
 _HAVE_SPLEAF = True
 
 
@@ -77,7 +80,7 @@ _TRANSFORM_OPS = {
 PR_NONE, PR_CONST, PR_GAUSS, PR_HALFGAUSS, PR_NEGHALFGAUSS, PR_JEFFREYS, PR_MODJEFFREYS, \
     PR_RAYLEIGH, PR_WHITENOISE, PR_BETA = range(10)
 
-LIK_NONE, LIK_CHI2, LIK_GP = 0, 1, 2
+LIK_NONE, LIK_CHI2, LIK_GP, LIK_CELERITE = range(4)
 SYS_JITTER, SYS_OFFSET = 0, 1
 STEP_KEPLERIAN, STEP_SYSTEMATICS, STEP_TRANSIT = range(3)
 
@@ -100,6 +103,7 @@ _FIELDS = [
     ('normalized_datasets', 'i'),
     ('ephemeris_slots', 'i'), ('ephemeris_ptr', 'i'), ('ephemeris_sources', 'i'),
     ('ephemeris_weights', 'f'), ('ephemeris_bounds', 'f'),
+    ('celerite_ranges', 'i'), ('celerite_terms', 'i'), ('celerite_checks', 'i'),
 ] + _SYSTEMATICS_FIELDS
 _FIDX = {name: k for k, (name, _) in enumerate(_FIELDS)}
 NFIELDS = len(_FIELDS)
@@ -110,6 +114,9 @@ _EPHEMERIS_PTR = _FIDX['ephemeris_ptr']
 _EPHEMERIS_SOURCES = _FIDX['ephemeris_sources']
 _EPHEMERIS_WEIGHTS = _FIDX['ephemeris_weights']
 _EPHEMERIS_BOUNDS = _FIDX['ephemeris_bounds']
+_CELERITE_RANGES = _FIDX['celerite_ranges']
+_CELERITE_TERMS = _FIDX['celerite_terms']
+_CELERITE_CHECKS = _FIDX['celerite_checks']
 _TREND_MODELS = _FIDX['trend_models']
 _TREND_POINTS = _FIDX['trend_points']
 _TREND_TERMS = _FIDX['trend_terms']
@@ -361,6 +368,14 @@ def _transit_parameters(thetas, bounds, I, F):
     return values, accepted
 
 
+@njit(cache=True, nogil=True, inline='always')
+def _gp_conditions_pass(scale, decay, oamp, flags, decay_factor):
+    return ((not flags[0] or decay**2 > (3. / 2. / np.pi) * oamp**2 * scale**2)
+            and (not flags[1] or decay > 2. * scale)
+            and (not flags[2] or decay > 0.5 * scale)
+            and (not flags[3] or decay > decay_factor * scale))
+
+
 @njit(cache=True, error_model='numpy', nogil=True)
 def _logprob_kernel(theta, bounds, I, F, gp_out, transit_flux):
     # gp_out is used only when tinygp evaluates its term outside this kernel.
@@ -457,6 +472,9 @@ def _logprob_kernel(theta, bounds, I, F, gp_out, transit_flux):
     if gp_active:
         gp_res = np.zeros(_fv(I, F, 31).size)
 
+    celerite_ranges = _iv(I, _CELERITE_RANGES).reshape(-1, 2)
+    celerite_terms = _iv(I, _CELERITE_TERMS).reshape(-1, 6)
+    celerite_checks = _iv(I, _CELERITE_CHECKS).reshape(-1, 6)
     log2pi = np.log(2 * np.pi)
     for d in range(ds_start.size):
         lk = ds_lik[d]
@@ -464,7 +482,22 @@ def _logprob_kernel(theta, bounds, I, F, gp_out, transit_flux):
             continue
         s0 = ds_start[d]
         n = ds_n[d]
-        if lk == 1:
+        if lk == LIK_CELERITE:
+            start, end = celerite_ranges[d]
+            terms = celerite_terms[start:end]
+            if terms[0, 0] == SHO_DECAY:
+                flags = celerite_checks[d]
+                scale, decay = pv[terms[0, 2]], pv[terms[0, 3]]
+                if not _gp_conditions_pass(scale, decay, pv[flags[4]], flags, pv[flags[5]]):
+                    log_likelihood += ninf
+                    continue
+            obs = slice(s0, s0 + n)
+            gp_ll = _celerite_loglike(x0[obs], yv[obs], model[obs], e2[obs], jitter[obs], pv, terms)
+            if not np.isfinite(gp_ll):
+                # Signal to FastPlan that this proposal needs the reference factorization.
+                return log_priors, np.nan
+            log_likelihood += gp_ll
+        elif lk == LIK_CHI2:
             buf = np.empty(n)
             for i in range(n):
                 env = 1.0 / (e2[s0 + i] + jitter[s0 + i] ** 2.0)
@@ -489,16 +522,7 @@ def _logprob_kernel(theta, bounds, I, F, gp_out, transit_flux):
         Prot = pv[hyp[0]]
         Pdec = pv[hyp[1]]
         Oamp = pv[hyp[2]]
-        ok = True
-        if misc[6] and not (Pdec ** 2 > (3. / 2. / np.pi) * Oamp ** 2 * Prot ** 2):
-            ok = False
-        if misc[7] and not (Pdec > 2. * Prot):
-            ok = False
-        if misc[8] and not (Pdec > 0.5 * Prot):
-            ok = False
-        if misc[9] and not (Pdec > _fv(I, F, 15)[0] * Prot):
-            ok = False
-        if ok:
+        if _gp_conditions_pass(Prot, Pdec, Oamp, misc[6:], _fv(I, F, 15)[0]):
             n_gp = gp_res.size
             gp_out[0] = Prot
             gp_out[1] = Pdec
@@ -536,16 +560,7 @@ def _logprob_kernel(theta, bounds, I, F, gp_out, transit_flux):
         Oamp = pv[hyp[2]]
         # conditions on the hyper-parameters (check_hyperparameter_values): PyORBIT 12
         # returns -inf from lnlk_compute when one of the requested conditions fails
-        ok = True
-        if misc[6] and not (Pdec ** 2 > (3. / 2. / np.pi) * Oamp ** 2 * Prot ** 2):
-            ok = False
-        if misc[7] and not (Pdec > 2. * Prot):
-            ok = False
-        if misc[8] and not (Pdec > 0.5 * Prot):
-            ok = False
-        if misc[9] and not (Pdec > _fv(I, F, 15)[0] * Prot):
-            ok = False
-        if ok:
+        if _gp_conditions_pass(Prot, Pdec, Oamp, misc[6:], _fv(I, F, 15)[0]):
             log_likelihood += _esp_loglike(_fv(I, F, 31), _iv(I, 32), _fv(I, F, 33), _iv(I, 34),
                                            Prot, Pdec, Oamp, alpha, beta, jsig, gp_res, misc[2])
         else:
@@ -701,6 +716,24 @@ _NO_GP_OUT = np.empty(0)
 # of a batch in one JAX call (pyorbit.fast.tinygp_batch): (module, class)
 _TINYGP_MODEL = ('pyorbit.models.tinygp_multidimensional_quasiperiodic_activity',
                  'TinyGP_Multidimensional_QuasiPeriodicActivity')
+
+
+def _gp_conditions(gp):
+    """Resolve the standard hyperparameter checks enabled on a GP."""
+    from pyorbit.models.abstract_gaussian_processes import AbstractGaussianProcesses as AGP
+
+    flags = np.zeros(4, dtype=np.int64)
+    for k, (attr, ref) in enumerate((('hyper_condition', AGP._hypercond_01),
+                                     ('rotdec_condition', AGP._hypercond_02),
+                                     ('halfrotdec_condition', AGP._hypercond_03),
+                                     ('rotdec_factor_condition', AGP._hypercond_04))):
+        fn = getattr(gp, attr)
+        method = getattr(fn, '__func__', fn)
+        if method is ref:
+            flags[k] = 1
+        elif method is not AGP._hypercond_00:
+            raise Unsupported('unknown GP condition in ' + attr)
+    return flags, float(gp.decay_rotation_factor) if flags[3] else 0.0
 
 
 def batched_gp_model(mc):
@@ -878,17 +911,23 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
     for name, model in mc.common_models.items():
         add_common_priors(model, name)
 
-    # ---------------- GP model (at most one, spleaf_multidimensional_esp) ----------------
+    # Independent Celerite2 terms can coexist with one delayed multiseries GP.
     gp_name = None
     gp_model = None
-    for dname, dataset in mc.dataset_dict.items():
-        for model_name in dataset.models:
-            m = mc.models.get(model_name, None)
-            if m is not None and getattr(m, 'internal_likelihood', False):
-                if gp_name is None:
-                    gp_name, gp_model = model_name, m
-                elif gp_name != model_name:
-                    raise Unsupported('more than one internal-likelihood model')
+    for dataset in mc.dataset_dict.values():
+        if 'none' in dataset.models or 'None' in dataset.models:
+            continue
+        gp_names = [name for name in dataset.models if getattr(mc.models[name], 'internal_likelihood', False)]
+        if len(gp_names) > 1:
+            raise Unsupported('more than one GP for dataset ' + dataset.name_ref)
+        for model_name in gp_names:
+            m = mc.models[model_name]
+            if type(m) in _CELERITE_MODELS:
+                continue
+            if gp_name is None:
+                gp_name, gp_model = model_name, m
+            elif gp_name != model_name:
+                raise Unsupported('more than one delayed GP model')
 
     gp_kind = None
     if gp_model is not None:
@@ -928,6 +967,9 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
     gp_datasets = {}
     offset = 0
     ds_names = list(mc.dataset_dict.keys())
+    celerite_terms = []
+    celerite_ranges = np.zeros((len(ds_names), 2), dtype=np.int64)
+    celerite_checks = np.zeros((len(ds_names), 6), dtype=np.int64)
     for d, (dname, dataset) in enumerate(mc.dataset_dict.items()):
         if type(dataset) is not Dataset:
             raise Unsupported('dataset class ' + type(dataset).__name__)
@@ -968,6 +1010,30 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
             check_generic_model(model, model_name)
             if getattr(model, 'residuals_analysis', False):
                 raise Unsupported('residuals_analysis model ' + model_name)
+            if type(model) in _CELERITE_MODELS:
+                x = dataset.x0
+                if n == 0 or not np.all(np.isfinite(x)) or np.any(x[1:] < x[:-1]):
+                    raise Unsupported('invalid Celerite2 time axis in ' + dname)
+
+                parameters = {}
+                for ref in model.common_ref:
+                    parameters.update(common_parameters(ref, mc.common_models[ref]))
+                for pam, index in model.parameter_index.get(dname, {}).items():
+                    parameters[pam] = slots.get(model.transformation[dname][pam], model.fixed, index)
+                terms = _celerite_components(model, parameters, slots.constant)
+                if not terms:
+                    raise Unsupported('empty Celerite2 kernel in ' + model_name)
+
+                start = len(celerite_terms)
+                celerite_terms.extend(terms)
+                celerite_ranges[d] = (start, len(celerite_terms))
+                if terms[0][0] == SHO_DECAY:
+                    flags, factor = _gp_conditions(model)
+                    celerite_checks[d, :4] = flags
+                    celerite_checks[d, 4] = parameters['Oamp'] if flags[0] else slots.constant(0.0)
+                    celerite_checks[d, 5] = slots.constant(factor)
+                lik = LIK_CELERITE
+                continue
             if getattr(model, 'internal_likelihood', False):
                 lik = LIK_GP
                 continue
@@ -1074,31 +1140,14 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
     pk.set('model_steps', model_steps)
     pk.set('normalized_datasets', normalized_datasets)
     systematics.pack(pk)
+    pk.set('celerite_ranges', celerite_ranges)
+    pk.set('celerite_terms', celerite_terms)
+    pk.set('celerite_checks', celerite_checks)
 
     misc = np.zeros(10, dtype=np.int64)
     misc_f = np.zeros(1)
     misc[0] = len(mc.ordered_planets)
     gp_pos = -np.ones(ntot, dtype=np.int64)
-
-    def gp_conditions(gp):
-        """Conditions on the hyper-parameters: PyORBIT 12 enforces in lnlk_compute those
-        requested in the YAML file (each attribute is the condition or the always-true one)."""
-        from pyorbit.models.abstract_gaussian_processes import AbstractGaussianProcesses as AGP
-
-        def is_cond(fn, ref):
-            return getattr(fn, '__func__', fn) is getattr(ref, '__func__', ref)
-
-        for k, (attr, ref) in enumerate((('hyper_condition', AGP._hypercond_01),
-                                         ('rotdec_condition', AGP._hypercond_02),
-                                         ('halfrotdec_condition', AGP._hypercond_03),
-                                         ('rotdec_factor_condition', AGP._hypercond_04))):
-            fn = getattr(gp, attr)
-            if is_cond(fn, ref):
-                misc[6 + k] = 1
-            elif not is_cond(fn, AGP._hypercond_00):
-                raise Unsupported('unknown GP condition in ' + attr)
-        if misc[9]:
-            misc_f[0] = float(gp.decay_rotation_factor)
 
     if gp_kind == 'tinygp':
         # the points of the GP are the data sets one after the other, in the order in which
@@ -1153,7 +1202,7 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
         misc[1] = 1
         misc[3] = nser
         misc[5] = 1          # the GP term is evaluated outside the compiled kernel
-        gp_conditions(gp)
+        misc[6:10], misc_f[0] = _gp_conditions(gp)
 
     if gp_kind == 'spleaf':
         gp = gp_model
@@ -1226,7 +1275,7 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
         misc[3] = nser
         misc[4] = jit_src.size
 
-        gp_conditions(gp)
+        misc[6:10], misc_f[0] = _gp_conditions(gp)
 
     pk.set('gp_pos', gp_pos)
     pk.set('misc', misc)
@@ -1252,7 +1301,8 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
     pk.set('ephemeris_bounds', ephemeris_bounds)
 
     I, F = pk.pack()
-    plan = FastPlan(I, F, mc.ndim, gp_model is not None, roadrunner_transits)
+    plan = FastPlan(I, F, mc.ndim, gp_model is not None or bool(celerite_terms), roadrunner_transits,
+                    has_celerite=bool(celerite_terms))
     gp_text = ', S+LEAF GP' if gp_kind == 'spleaf' else ''
     if gp_kind == 'tinygp':
         from pyorbit.fast.tinygp_batch import TinygpBatch
@@ -1267,6 +1317,8 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
         idx = tuple(int(i) for i in (slots.i0[s], slots.i1[s]) if i >= 0)
         if idx and idx not in plan.ecc_theta:
             plan.ecc_theta.append(idx)
+    if celerite_terms:
+        gp_text += ', Celerite2 GP'
     transit_text = ', PyTransit RoadRunner' if roadrunner_transits else ''
     plan.description ='PyORBIT-fast: compiled likelihood enabled ({0} parameters, {1} data points{2}{3})'.format(
         mc.ndim, ntot, gp_text, transit_text)
@@ -1279,12 +1331,13 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
 
 class FastPlan(object):
 
-    def __init__(self, I, F, ndim, has_gp, roadrunner_transits=()):
+    def __init__(self, I, F, ndim, has_gp, roadrunner_transits=(), has_celerite=False):
         import hashlib
         self.I = I
         self.F = F
         self.ndim = ndim
         self.has_gp = has_gp
+        self.has_celerite = has_celerite
         h = hashlib.sha1(I.tobytes())
         h.update(F.tobytes())
         h.update(str(ndim).encode())
@@ -1309,7 +1362,10 @@ class FastPlan(object):
         if self.gp_ext is not None or self.roadrunner_transits:
             lp, ll = self.logprob_batch(mc, th.reshape(1, -1), parallel=False)
             return float(lp[0]), float(ll[0])
-        return _logprob_kernel(th, mc.bounds, self.I, self.F, _NO_GP_OUT, _NO_GP_OUT)
+        lp, ll = _logprob_kernel(th, mc.bounds, self.I, self.F, _NO_GP_OUT, _NO_GP_OUT)
+        if self.has_celerite and np.isnan(ll):
+            return mc._log_priors_likelihood_python(th)
+        return lp, ll
 
     def _transit_flux(self, thetas, bounds, parallel):
         if not self.roadrunner_transits:
@@ -1343,6 +1399,9 @@ class FastPlan(object):
             if rows.size:
                 ll[rows] += self.gp_ext(gp_out[rows])
                 ll[rows[np.isnan(ll[rows])]] = -np.inf
+        if self.has_celerite:
+            for row in np.flatnonzero(np.isnan(ll)):
+                lp[row], ll[row] = mc._log_priors_likelihood_python(thetas[row])
         return lp, ll
 
     def log_priors_batch(self, mc, thetas):

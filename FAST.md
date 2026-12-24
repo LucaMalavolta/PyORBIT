@@ -153,6 +153,14 @@ supported.
 These models use the same additive, unitary and multiplicative composition as the reference
 likelihood, including when a supported GP evaluates the residuals.
 
+The compiled CPU likelihood supports independent Celerite2 GPs with
+`celerite2_sho`, `celerite2_matern32`, `celerite2_granulation_rotation`,
+`celerite2_granulation_oscillation_rotation` and `celerite2_rotation`.
+Different datasets can use different GP models or share hyperparameters. Each GP
+uses the residuals of its dataset and adds the pointwise jitter in quadrature.
+Proposals susceptible to numerical cancellation use the reference Celerite2
+factorization for that evaluation.
+
 The tinygp multidimensional quasi-periodic GP is covered through the batched JAX call. Anything else
 (GPU runs without the batch, dynamical models, other transits, parent models, external datasets,
 correlated residuals, other GP models, mass-parametrised RV models, ...) raises `Unsupported` and
@@ -332,7 +340,7 @@ The results stage takes the same time in both codes.
 
 ## Things to improve
 
-1. **Cover more models in the compiled path:** other photometry and transit models, celerite2 and other GP kernels,
+1. **Cover more models in the compiled path:** other photometry, transit and GP models,
    mass-parametrised RV models, parent and multi-planet models, dynamical models. Each would need its
    kernel plus the start-up validation.
 2. **Nautilus bound building:** with the likelihood compiled, 77–82 % of a default Nautilus run is spent
