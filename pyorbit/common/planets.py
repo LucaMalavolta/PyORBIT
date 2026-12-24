@@ -248,6 +248,8 @@ class CommonPlanets(AbstractCommon):
 
     """ Class attribute, so that it is defined for planets saved by previous versions as well """
     use_transit_duration = False
+    use_linear_ephemeris = False
+    linear_ephemeris = None
 
     def __init__(self, *args, **kwargs):
         super(CommonPlanets, self).__init__(*args, **kwargs)
@@ -341,7 +343,9 @@ class CommonPlanets(AbstractCommon):
                 quit()
             self.compute_scaled_semimajor_axis = False
 
-        self.use_time_inferior_conjunction = kwargs.get('use_time_inferior_conjunction', self.use_time_inferior_conjunction)
+        self.use_linear_ephemeris = kwargs.get('use_linear_ephemeris', False)
+        self.use_time_inferior_conjunction = self.use_linear_ephemeris or kwargs.get(
+            'use_time_inferior_conjunction', self.use_time_inferior_conjunction)
         if self.use_time_inferior_conjunction:
             self.compute_time_inferior_conjunction = False
             self.compute_mean_longitude = True
@@ -441,6 +445,11 @@ class CommonPlanets(AbstractCommon):
 
 
         print()
+
+    def define_parameter_properties(self, ndim, output_lists, parameters_list):
+        if self.use_linear_ephemeris:
+            parameters_list = OrderedSet(parameters_list) - {'P', 'Tc'}
+        return super().define_parameter_properties(ndim, output_lists, parameters_list)
 
     def define_derived_parameters(self):
 

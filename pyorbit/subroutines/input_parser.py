@@ -444,6 +444,8 @@ def pars_input(config_in, mc, input_datasets=None, reload_emcee=False, reload_af
         mc.dataset_dict[dataset_name].define_dataset_base(
             data_input, mc.reference_time, False, shutdown_jitter)
         mc.dataset_dict[dataset_name].check_internal_consistency()
+        if 'id_transit' in dataset_conf:
+            mc.dataset_dict[dataset_name].id_transit = dataset_conf['id_transit']
 
         if 'boundaries' in dataset_conf:
             bound_conf = dataset_conf['boundaries']

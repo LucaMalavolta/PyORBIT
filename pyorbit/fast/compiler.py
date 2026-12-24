@@ -686,6 +686,8 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
     from pyorbit.models.keplerian_modelling import RVkeplerian
     from pyorbit.models.pytransit_transit import PyTransit_Transit
 
+    if getattr(mc, 'linear_ephemeris_planets', ()):
+        raise Unsupported('linear ephemeris from sampled transit times')
     if mc.bounds is None or mc.ndim == 0:
         raise Unsupported('model container not set up')
     import pyorbit.common.gpu_backend as gpu_backend
