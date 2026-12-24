@@ -139,6 +139,13 @@ multidimensional ESP GP with the hyper-parameter conditions PyORBIT 12 enforces.
 The CPU path also supports `pytransit_transit` with quadratic limb darkening and the RoadRunner
 backend when PyTransit provides the compiled RoadRunner kernels. It uses the configured passband
 coefficients and exposure settings, with parallelism across walkers for batched sampling.
+
+Compiled deterministic models include common, local and subset polynomial trends and normalization
+factors, shared polynomial trends, polynomial and exponential detrending, and CHEOPS detrending.
+Common and local dilution factors and the common offset and jitter models are also supported.
+These models use the same additive, unitary and multiplicative composition as the reference
+likelihood, including when a supported GP evaluates the residuals.
+
 The tinygp multidimensional quasi-periodic GP is covered through the batched JAX call. Anything else
 (GPU runs without the batch, dynamical models, other transits, parent models, external datasets,
 correlated residuals, other GP models, mass-parametrised RV models, ...) raises `Unsupported` and

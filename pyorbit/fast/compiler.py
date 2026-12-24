@@ -9,7 +9,8 @@ boundaries_setup(), initialize_logchi2()) and translates everything that the gen
   * priors                      (kind, slot, parameters) in the exact accumulation order
   * check_bounds                hard bounds + planet constraints (e range, period overlap, ordering)
   * datasets                    offsets / jitters (masks), additive Keplerian RV models,
-                                quadratic PyTransit RoadRunner transits, Gaussian log-likelihood (model_logchi2)
+                                quadratic PyTransit RoadRunner transits, deterministic systematics,
+                                Gaussian log-likelihood (model_logchi2)
   * S+LEAF multidimensional ESP GP (spleaf_multidimensional_esp), with the conditions on its
                                 hyper-parameters that PyORBIT 12 enforces in lnlk_compute
   * tinygp multidimensional quasi-periodic GP (tinygp_multidimensional_quasiperiodic), on
@@ -44,6 +45,7 @@ class Unsupported(Exception):
 from pyorbit.fast.kepler import kepler_rv_deltabjd_add as _kep_add
 from pyorbit.fast.kepler import kepler_meanlong_from_deltatc as _kep_tc2ml
 from pyorbit.fast.spleaf_esp import esp_multiseries_loglike as _esp_loglike
+from pyorbit.fast.systematics import Systematics, apply_systematics, _FIELDS as _SYSTEMATICS_FIELDS
 _HAVE_SPLEAF = True
 
 
@@ -77,6 +79,7 @@ PR_NONE, PR_CONST, PR_GAUSS, PR_HALFGAUSS, PR_NEGHALFGAUSS, PR_JEFFREYS, PR_MODJ
 
 LIK_NONE, LIK_CHI2, LIK_GP = 0, 1, 2
 SYS_JITTER, SYS_OFFSET = 0, 1
+STEP_KEPLERIAN, STEP_SYSTEMATICS, STEP_TRANSIT = range(3)
 
 # packed-field indices: (name, dtype)
 _FIELDS = [
@@ -93,9 +96,19 @@ _FIELDS = [
     ('gp_pos', 'i'),                                                                   # merged position of each global data point (-1 if not in GP)
     ('gp_alpha_slot', 'i'), ('gp_beta_slot', 'i'), ('gp_jit_src', 'i'),
     ('gp_hyp_slot', 'i'),                                                              # Prot, Pdec, Oamp slots
-]
+    ('model_steps', 'i'),                                                              # kind, start/index, end/destination
+    ('normalized_datasets', 'i'),
+] + _SYSTEMATICS_FIELDS
 _FIDX = {name: k for k, (name, _) in enumerate(_FIELDS)}
 NFIELDS = len(_FIELDS)
+_MODEL_STEPS = _FIDX['model_steps']
+_NORMALIZED_DATASETS = _FIDX['normalized_datasets']
+_TREND_MODELS = _FIDX['trend_models']
+_TREND_POINTS = _FIDX['trend_points']
+_TREND_TERMS = _FIDX['trend_terms']
+_TREND_COEFFICIENTS = _FIDX['trend_coefficients']
+_TREND_COORDINATES = _FIDX['trend_coordinates']
+_TREND_SCALES = _FIDX['trend_scales']
 # the kernel addresses fields by position; guard against accidental reordering
 assert [_FIDX[n] for n in ('slot_op', 'pr_slot', 'pl_P', 'misc', 'misc_f', 'ds_start', 'x0', 'sys_ds', 'kep_ds',
                            'gp_t', 'gp_pos', 'gp_alpha_slot', 'gp_hyp_slot')] == [0, 4, 8, 14, 15, 16, 19, 22, 27, 31, 35, 36, 39]
@@ -360,7 +373,31 @@ def _logprob_kernel(theta, bounds, I, F, gp_out, transit_flux):
     kep_slots = _iv(I, 28)
     kep_tc = _iv(I, 29)
     kep_tref = _fv(I, F, 30)
-    for k in range(kep_ds.size):
+    normalized_datasets = _iv(I, _NORMALIZED_DATASETS)
+    n_flux = ntot if normalized_datasets.size else 0
+    unitary = np.zeros(n_flux)
+    normalization = np.ones(n_flux)
+
+    # Apply each configured contribution in dataset model order, including
+    # additive RVs, unitary transit/detrending terms and multiplicative factors.
+    steps = _iv(I, _MODEL_STEPS).reshape(-1, 3)
+    trend_models = _iv(I, _TREND_MODELS).reshape(-1, 8)
+    trend_points = _iv(I, _TREND_POINTS)
+    trend_terms = _iv(I, _TREND_TERMS).reshape(-1, 6)
+    trend_coefficients = _iv(I, _TREND_COEFFICIENTS)
+    trend_coordinates = _fv(I, F, _TREND_COORDINATES)
+    trend_scales = _fv(I, F, _TREND_SCALES)
+    for kind, k, end in steps:
+        if kind == STEP_SYSTEMATICS:
+            apply_systematics(pv, model, unitary, normalization, jitter, k, end,
+                              trend_models, trend_points, trend_terms, trend_coefficients,
+                              trend_coordinates, trend_scales)
+            continue
+        if kind == STEP_TRANSIT:
+            s0 = ds_start[k]
+            n = ds_n[k]
+            unitary[s0:s0 + n] += transit_flux[end:end + n]
+            continue
         d = kep_ds[k]
         s0 = ds_start[d]
         n = ds_n[d]
@@ -375,8 +412,10 @@ def _logprob_kernel(theta, bounds, I, F, gp_out, transit_flux):
             ml = pv[kep_slots[6 * k + 4]]
         _kep_add(x0[s0:s0 + n], K, P, ml, ecc, om, Om, model[s0:s0 + n])
 
-    if transit_flux.size:
-        model += transit_flux
+    for d in normalized_datasets:
+        s0 = ds_start[d]
+        for j in range(s0, s0 + ds_n[d]):
+            model[j] += (1.0 + unitary[j]) * normalization[j]
 
     log_likelihood = 0.0
     gp_active = misc[1]
@@ -800,9 +839,13 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
     # ---------------- datasets ----------------
     ds_start, ds_n, ds_lik = [], [], []
     x0s, ys, e2s = [], [], []
+    model_steps = []
+    normalized_datasets = []
+    systematics = Systematics(slots.constant)
     sys_ds, sys_kind, sys_slot, sys_ptr, sys_idx = [], [], [], [0], []
     kep_ds, kep_slots, kep_tc, kep_tref = [], [], [], []
     roadrunner_transits = []
+    transit_offset = 0
     gp_datasets = {}
     offset = 0
     ds_names = list(mc.dataset_dict.keys())
@@ -839,6 +882,7 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
             continue
 
         lik = LIK_CHI2
+        has_normalization = False
         for model_name in dataset.models:
             model = mc.models[model_name]
             add_model_priors(model, dname)
@@ -848,10 +892,23 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
             if getattr(model, 'internal_likelihood', False):
                 lik = LIK_GP
                 continue
-            if getattr(model, 'jitter_model', False):
-                raise Unsupported('jitter model ' + model_name)
             if getattr(dataset, 'dynamical', False) and getattr(model, 'dynamical_model', False):
                 raise Unsupported('dynamical model')
+
+            def model_slot(pam):
+                dataset_index = model.parameter_index.get(dname, {})
+                if pam in model.list_pams_dataset and pam in dataset_index:
+                    return slots.get(model.transformation[dname][pam], model.fixed, dataset_index[pam])
+                return common_slot(model.common_ref, pam)
+
+            first_model = len(systematics.models)
+            if systematics.add(model, dataset, offset, model_slot):
+                model_steps.append((STEP_SYSTEMATICS, first_model, len(systematics.models)))
+                if not getattr(model, 'jitter_model', False) and (model.unitary_model or model.normalization_model):
+                    has_normalization = True
+                continue
+            if getattr(model, 'jitter_model', False):
+                raise Unsupported('jitter model ' + model_name)
             if type(model) is PyTransit_Transit:
                 if not model.use_roadrunner or model.limb_darkening_model != 'quadratic':
                     raise Unsupported('PyTransit without quadratic RoadRunner')
@@ -870,7 +927,10 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
                     for pam, index in common.parameter_index.items():
                         parameter_slots[pam] = slots.get(common.transformation[pam], common.fixed, index)
                 roadrunner_transits.append(roadrunner.RoadRunnerTransit(
-                    model, dataset, offset, parameter_slots))
+                    model, dataset, transit_offset, parameter_slots))
+                model_steps.append((STEP_TRANSIT, d, transit_offset))
+                transit_offset += n
+                has_normalization = True
                 continue
             if model.unitary_model or model.normalization_model:
                 raise Unsupported('unitary/normalization model ' + model_name)
@@ -902,9 +962,12 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
             if s is None:
                 s = slots.constant(getattr(model, 'default_Omega', 0.0))
             sl.append(s)
+            model_steps.append((STEP_KEPLERIAN, len(kep_ds), 0))
             kep_ds.append(d)
             kep_slots.extend(sl)
             kep_tref.append(float(dataset.reference_time))
+        if has_normalization:
+            normalized_datasets.append(d)
         if lik == LIK_GP:
             gp_datasets[dname] = d
         ds_lik.append(lik)
@@ -926,6 +989,9 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
     pk.set('kep_slots', kep_slots)
     pk.set('kep_tc', kep_tc)
     pk.set('kep_tref', kep_tref)
+    pk.set('model_steps', model_steps)
+    pk.set('normalized_datasets', normalized_datasets)
+    systematics.pack(pk)
 
     misc = np.zeros(10, dtype=np.int64)
     misc_f = np.zeros(1)
@@ -1136,9 +1202,6 @@ class FastPlan(object):
         h.update(F.tobytes())
         h.update(str(ndim).encode())
         self.roadrunner_transits = tuple(roadrunner_transits)
-        # One unit baseline per photometric dataset, even with multiple planets.
-        self.transit_targets = tuple(dict.fromkeys(
-            (transit.target.start, transit.target.stop) for transit in self.roadrunner_transits))
         for transit in self.roadrunner_transits:
             transit.update_fingerprint(h)
         self.fingerprint = h.hexdigest()
@@ -1164,15 +1227,13 @@ class FastPlan(object):
     def _transit_flux(self, thetas, bounds, parallel):
         if not self.roadrunner_transits:
             return np.empty((len(thetas), 0))
-        flux = np.zeros((len(thetas), _fv(self.I, self.F, 19).size))
+        flux = np.zeros((len(thetas), self.roadrunner_transits[-1].target.stop))
         values, accepted = _transit_parameters(thetas, bounds, self.I, self.F)
         rows = np.flatnonzero(accepted)
         values = values[rows]
         if rows.size:
             for transit in self.roadrunner_transits:
                 transit.add(flux, values, rows, parallel)
-        for start, stop in self.transit_targets:
-            flux[:, start:stop] += 1.0
         return flux
 
     def logprob_batch(self, mc, thetas, parallel=True):
@@ -1215,8 +1276,10 @@ class FastPlan(object):
         row = np.empty((1, self.gp_out_size))
         lp = np.empty(1)
         ll = np.empty(1)
-        _logprob_serial_kernel(np.ascontiguousarray(th, dtype=np.float64).reshape(1, -1),
-                               np.ascontiguousarray(mc.bounds, dtype=np.float64), self.I, self.F, lp, ll, row)
+        thetas = np.ascontiguousarray(th, dtype=np.float64).reshape(1, -1)
+        bounds = np.ascontiguousarray(mc.bounds, dtype=np.float64)
+        transit_flux = self._transit_flux(thetas, bounds, parallel=False)
+        _logprob_serial_kernel(thetas, bounds, self.I, self.F, lp, ll, row, transit_flux)
         if gp is None or not np.isfinite(ll[0]):
             return
         pv = gp.internal_parameter_values
