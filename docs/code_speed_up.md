@@ -2,7 +2,7 @@
 
 # Code speed-up
 
-Version `12.1` does provided a substantial speed up in computational time for transit modelling (including TTV measurement), Gaussian process regression using `S+LEAF`, and a better handling of the MCMC/NS samplers. 
+Version `12.1` provides a substantial speedup in computational time for transit modelling (including TTV measurement), Gaussian process regression using `S+LEAF`, and better handling of the MCMC/NS samplers. 
 
 :::{admonition} *Thank you*!
 :class: tip
@@ -10,8 +10,13 @@ Version `12.1` does provided a substantial speed up in computational time for tr
 Thank you [Jinglin Zhao&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-5290-2952), for the improvements described in this page!
 :::
 
+The following models will benefit from the compiled likelihood:
+- radial velocity modelling of exoplanetary signals.
+- transit modelling, through `pytransit` only.
+- most common photometric normalisation and flattening methods
+- Gaussian process regression through `S+LEAF` and `celerite2` 
 
-
+The terminal output will describe whether the compiled likelihood can be generated; otherwise, it will specify which model is blocking it. 
 
 ## In short
 
@@ -30,7 +35,7 @@ parameters:
 
 ### What it adds
 
-- **`pyorbit/fast/`**: one numba kernel for the log-prior and log-likelihood of RV Keplerian models with offsets, jitters and the S+LEAF multidimensional GP. It is built at start-up and checked against the Python code on random points; unsupported models, or any mismatch, keep the Python code.
+- **`pyorbit/fast/`**: one Numba kernel for the log-prior and log-likelihood of RV Keplerian models with offsets, jitters and the S+LEAF multidimensional GP. It is built at start-up and checked against the Python code on random points; unsupported models, or any mismatch, keep the Python code.
 - **emcee and PyDE**: all walkers of a step in one threaded call; the autocorrelation report on worker processes.
 - **dynesty**: compiled likelihood in the workers, `checkpoint_every`, `queue_mult`, `pin_workers`, restart of either run, sampler options (`slices`, `walks`, ...) passed on.
 - **Nautilus**: compiled likelihood in batches, atomic checkpoints, clean stop on signals, `seed`, `nautilus_options`, optional `fast_bounds` / `fast_trainer` / `speculate`.
@@ -85,7 +90,7 @@ Happy to split this into smaller pull requests (bug fixes, compiled likelihood, 
 
 ## PyORBIT fast paths: changes, options, checks and open work
 
-**Short version.** This branch adds to PyORBIT 12.0.7 a compiled likelihood, batched evaluation of the
+**Short version. **** This branch adds to PyORBIT 12.0.7 a compiled likelihood, batched evaluation of the
 walkers, faster and restartable dynesty and Nautilus drivers, a batched tinygp path for GPUs, and
 fixes for bugs found on the way. Configuration files run unchanged, and results agree with unmodified
 PyORBIT within sampling noise, 4.7–6× faster on CPU fits. Below: where it comes from, how to use it,
