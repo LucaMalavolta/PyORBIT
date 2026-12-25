@@ -11,7 +11,7 @@ boundaries_setup(), initialize_logchi2()) and translates everything that the gen
   * datasets                    offsets / jitters (masks), additive Keplerian RV models,
                                 quadratic PyTransit RoadRunner transits, deterministic systematics,
                                 Gaussian log-likelihood (model_logchi2)
-  * independent Celerite2 Gaussian processes
+  * independent Celerite2 and S+LEAF ESP / SHO Gaussian processes
   * S+LEAF multidimensional ESP GP (spleaf_multidimensional_esp), with the conditions on its
                                 hyper-parameters that PyORBIT 12 enforces in lnlk_compute
   * tinygp multidimensional quasi-periodic GP (tinygp_multidimensional_quasiperiodic), on
@@ -45,11 +45,16 @@ class Unsupported(Exception):
 # --------------------------------------------------------------------------------------
 from pyorbit.fast.kepler import kepler_rv_deltabjd_add as _kep_add
 from pyorbit.fast.kepler import kepler_meanlong_from_deltatc as _kep_tc2ml
-from pyorbit.fast.spleaf_esp import esp_multiseries_loglike as _esp_loglike
+from pyorbit.fast.spleaf_esp import (esp_multiseries_loglike as _esp_loglike,
+                                   esp_single_loglike as _esp_single_loglike, sho_loglike as _sho_loglike)
+from pyorbit.models.spleaf_esp_activity import SPLEAF_ESP
+from pyorbit.models.spleaf_sho import SPLEAF_SHO
 from pyorbit.fast.systematics import Systematics, apply_systematics, _FIELDS as _SYSTEMATICS_FIELDS
 from pyorbit.fast.celerite import (MODELS as _CELERITE_MODELS, components as _celerite_components,
                                   loglike as _celerite_loglike, SHO_DECAY)
 _HAVE_SPLEAF = True
+_SPLEAF_SINGLE_MODELS = (SPLEAF_ESP, SPLEAF_SHO)
+_INDEPENDENT_GP_MODELS = _CELERITE_MODELS + _SPLEAF_SINGLE_MODELS
 
 
 # --------------------------------------------------------------------------------------
@@ -80,7 +85,7 @@ _TRANSFORM_OPS = {
 PR_NONE, PR_CONST, PR_GAUSS, PR_HALFGAUSS, PR_NEGHALFGAUSS, PR_JEFFREYS, PR_MODJEFFREYS, \
     PR_RAYLEIGH, PR_WHITENOISE, PR_BETA = range(10)
 
-LIK_NONE, LIK_CHI2, LIK_GP, LIK_CELERITE = range(4)
+LIK_NONE, LIK_CHI2, LIK_GP, LIK_CELERITE, LIK_SPLEAF_ESP, LIK_SPLEAF_SHO = range(6)
 SYS_JITTER, SYS_OFFSET = 0, 1
 STEP_KEPLERIAN, STEP_SYSTEMATICS, STEP_TRANSIT = range(3)
 
@@ -103,7 +108,8 @@ _FIELDS = [
     ('normalized_datasets', 'i'),
     ('ephemeris_slots', 'i'), ('ephemeris_ptr', 'i'), ('ephemeris_sources', 'i'),
     ('ephemeris_weights', 'f'), ('ephemeris_bounds', 'f'),
-    ('celerite_ranges', 'i'), ('celerite_terms', 'i'), ('celerite_checks', 'i'),
+    ('celerite_ranges', 'i'), ('celerite_terms', 'i'), ('independent_gp_checks', 'i'),
+    ('spleaf_single_terms', 'i'), ('spleaf_single_order', 'i'), ('spleaf_single_jitter', 'i'),
 ] + _SYSTEMATICS_FIELDS
 _FIDX = {name: k for k, (name, _) in enumerate(_FIELDS)}
 NFIELDS = len(_FIELDS)
@@ -116,7 +122,10 @@ _EPHEMERIS_WEIGHTS = _FIDX['ephemeris_weights']
 _EPHEMERIS_BOUNDS = _FIDX['ephemeris_bounds']
 _CELERITE_RANGES = _FIDX['celerite_ranges']
 _CELERITE_TERMS = _FIDX['celerite_terms']
-_CELERITE_CHECKS = _FIDX['celerite_checks']
+_INDEPENDENT_GP_CHECKS = _FIDX['independent_gp_checks']
+_SPLEAF_SINGLE_TERMS = _FIDX['spleaf_single_terms']
+_SPLEAF_SINGLE_ORDER = _FIDX['spleaf_single_order']
+_SPLEAF_SINGLE_JITTER = _FIDX['spleaf_single_jitter']
 _TREND_MODELS = _FIDX['trend_models']
 _TREND_POINTS = _FIDX['trend_points']
 _TREND_TERMS = _FIDX['trend_terms']
@@ -474,7 +483,10 @@ def _logprob_kernel(theta, bounds, I, F, gp_out, transit_flux):
 
     celerite_ranges = _iv(I, _CELERITE_RANGES).reshape(-1, 2)
     celerite_terms = _iv(I, _CELERITE_TERMS).reshape(-1, 6)
-    celerite_checks = _iv(I, _CELERITE_CHECKS).reshape(-1, 6)
+    independent_gp_checks = _iv(I, _INDEPENDENT_GP_CHECKS).reshape(-1, 6)
+    spleaf_single = _iv(I, _SPLEAF_SINGLE_TERMS).reshape(-1, 5)
+    spleaf_order = _iv(I, _SPLEAF_SINGLE_ORDER)
+    spleaf_jitter = _iv(I, _SPLEAF_SINGLE_JITTER)
     log2pi = np.log(2 * np.pi)
     for d in range(ds_start.size):
         lk = ds_lik[d]
@@ -486,7 +498,7 @@ def _logprob_kernel(theta, bounds, I, F, gp_out, transit_flux):
             start, end = celerite_ranges[d]
             terms = celerite_terms[start:end]
             if terms[0, 0] == SHO_DECAY:
-                flags = celerite_checks[d]
+                flags = independent_gp_checks[d]
                 scale, decay = pv[terms[0, 2]], pv[terms[0, 3]]
                 if not _gp_conditions_pass(scale, decay, pv[flags[4]], flags, pv[flags[5]]):
                     log_likelihood += ninf
@@ -495,6 +507,31 @@ def _logprob_kernel(theta, bounds, I, F, gp_out, transit_flux):
             gp_ll = _celerite_loglike(x0[obs], yv[obs], model[obs], e2[obs], jitter[obs], pv, terms)
             if not np.isfinite(gp_ll):
                 # Signal to FastPlan that this proposal needs the reference factorization.
+                return log_priors, np.nan
+            log_likelihood += gp_ll
+        elif lk == LIK_SPLEAF_ESP or lk == LIK_SPLEAF_SHO:
+            start, amp_slot, period_slot, decay_slot, harmonics = spleaf_single[d]
+            flags = independent_gp_checks[d]
+            scale, decay = pv[period_slot], pv[decay_slot]
+            if not _gp_conditions_pass(scale, decay, pv[flags[4]], flags, pv[flags[5]]):
+                log_likelihood += ninf
+                continue
+            order = spleaf_order[start:start + n]
+            residuals = np.empty(n)
+            jitter2 = np.zeros(n)
+            for i in range(n):
+                j = order[i]
+                residuals[i] = yv[j] - model[j]
+                source = spleaf_jitter[start + i]
+                if source >= 0:
+                    jitter2[i] = jitter[source] ** 2
+
+            if lk == LIK_SPLEAF_ESP:
+                gp_ll = _esp_single_loglike(
+                    x0[order], e2[order], jitter2, scale, decay, pv[flags[4]], pv[amp_slot], residuals, harmonics)
+            else:
+                gp_ll = _sho_loglike(x0[order], e2[order], jitter2, scale, decay, pv[amp_slot], residuals)
+            if not np.isfinite(gp_ll):
                 return log_priors, np.nan
             log_likelihood += gp_ll
         elif lk == LIK_CHI2:
@@ -911,7 +948,7 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
     for name, model in mc.common_models.items():
         add_common_priors(model, name)
 
-    # Independent Celerite2 terms can coexist with one delayed multiseries GP.
+    # Independent GPs can coexist with one delayed multiseries GP.
     gp_name = None
     gp_model = None
     for dataset in mc.dataset_dict.values():
@@ -922,7 +959,7 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
             raise Unsupported('more than one GP for dataset ' + dataset.name_ref)
         for model_name in gp_names:
             m = mc.models[model_name]
-            if type(m) in _CELERITE_MODELS:
+            if type(m) in _INDEPENDENT_GP_MODELS:
                 continue
             if gp_name is None:
                 gp_name, gp_model = model_name, m
@@ -969,7 +1006,10 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
     ds_names = list(mc.dataset_dict.keys())
     celerite_terms = []
     celerite_ranges = np.zeros((len(ds_names), 2), dtype=np.int64)
-    celerite_checks = np.zeros((len(ds_names), 6), dtype=np.int64)
+    independent_gp_checks = np.zeros((len(ds_names), 6), dtype=np.int64)
+    spleaf_single_terms = np.zeros((len(ds_names), 5), dtype=np.int64)
+    spleaf_single_order = []
+    spleaf_single_jitter = []
     for d, (dname, dataset) in enumerate(mc.dataset_dict.items()):
         if type(dataset) is not Dataset:
             raise Unsupported('dataset class ' + type(dataset).__name__)
@@ -1010,29 +1050,63 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
             check_generic_model(model, model_name)
             if getattr(model, 'residuals_analysis', False):
                 raise Unsupported('residuals_analysis model ' + model_name)
-            if type(model) in _CELERITE_MODELS:
-                x = dataset.x0
-                if n == 0 or not np.all(np.isfinite(x)) or np.any(x[1:] < x[:-1]):
-                    raise Unsupported('invalid Celerite2 time axis in ' + dname)
-
+            model_type = type(model)
+            if model_type in _INDEPENDENT_GP_MODELS:
                 parameters = {}
                 for ref in model.common_ref:
                     parameters.update(common_parameters(ref, mc.common_models[ref]))
                 for pam, index in model.parameter_index.get(dname, {}).items():
                     parameters[pam] = slots.get(model.transformation[dname][pam], model.fixed, index)
-                terms = _celerite_components(model, parameters, slots.constant)
-                if not terms:
-                    raise Unsupported('empty Celerite2 kernel in ' + model_name)
 
-                start = len(celerite_terms)
-                celerite_terms.extend(terms)
-                celerite_ranges[d] = (start, len(celerite_terms))
-                if terms[0][0] == SHO_DECAY:
-                    flags, factor = _gp_conditions(model)
-                    celerite_checks[d, :4] = flags
-                    celerite_checks[d, 4] = parameters['Oamp'] if flags[0] else slots.constant(0.0)
-                    celerite_checks[d, 5] = slots.constant(factor)
-                lik = LIK_CELERITE
+                zero = slots.constant(0.0)
+                if model_type in _CELERITE_MODELS:
+                    x = dataset.x0
+                    if n == 0 or not np.all(np.isfinite(x)) or np.any(x[1:] < x[:-1]):
+                        raise Unsupported('invalid Celerite2 time axis in ' + dname)
+                    terms = _celerite_components(model, parameters, slots.constant)
+                    if not terms:
+                        raise Unsupported('empty Celerite2 kernel in ' + model_name)
+
+                    start = len(celerite_terms)
+                    celerite_terms.extend(terms)
+                    celerite_ranges[d] = (start, len(celerite_terms))
+                    if terms[0][0] == SHO_DECAY:
+                        flags, factor = _gp_conditions(model)
+                        oamp = parameters['Oamp'] if flags[0] else zero
+                        independent_gp_checks[d] = (*flags, oamp, slots.constant(factor))
+                    lik = LIK_CELERITE
+                    continue
+
+                order = model._sorting_mask[dname]
+                times = dataset.x0[order]
+                if n == 0 or not np.all(np.isfinite(times)) or np.any(times[1:] < times[:-1]):
+                    raise Unsupported('invalid S+LEAF time axis in ' + dname)
+
+                # Independent S+LEAF uses the first jitter value of each
+                # native InstrumentJitter mask, including in an unsorted input.
+                jitter_sources = np.full(n, -1, dtype=np.int64)
+                for sorted_mask, mask in zip(model._sorted_jitter_mask[dname], model._unsort_jitter_mask[dname]):
+                    source = np.flatnonzero(mask)
+                    if source.size == 0 or np.any(jitter_sources[sorted_mask] >= 0):
+                        raise Unsupported('invalid S+LEAF jitter masks in ' + dname)
+                    jitter_sources[sorted_mask] = offset + source[0]
+
+                start = len(spleaf_single_order)
+                spleaf_single_order.extend(offset + order)
+                spleaf_single_jitter.extend(jitter_sources)
+                flags, factor = _gp_conditions(model)
+                if model_type is SPLEAF_ESP:
+                    model.update_parameter_values(parameters)
+                    amp, period, decay, harmonics = 'Hamp', 'Prot', 'Pdec', model.n_harmonics
+                    oamp = parameters['Oamp']
+                    lik = LIK_SPLEAF_ESP
+                else:
+                    model.update_parameter_values(parameters, replace_rotation='sho_scale', replace_decay='sho_decay')
+                    amp, period, decay, harmonics = 'sho_sigma', 'sho_scale', 'sho_decay', 0
+                    oamp = parameters['Oamp'] if flags[0] else zero
+                    lik = LIK_SPLEAF_SHO
+                spleaf_single_terms[d] = (start, parameters[amp], parameters[period], parameters[decay], harmonics)
+                independent_gp_checks[d] = (*flags, oamp, slots.constant(factor))
                 continue
             if getattr(model, 'internal_likelihood', False):
                 lik = LIK_GP
@@ -1142,7 +1216,10 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
     systematics.pack(pk)
     pk.set('celerite_ranges', celerite_ranges)
     pk.set('celerite_terms', celerite_terms)
-    pk.set('celerite_checks', celerite_checks)
+    pk.set('independent_gp_checks', independent_gp_checks)
+    pk.set('spleaf_single_terms', spleaf_single_terms)
+    pk.set('spleaf_single_order', spleaf_single_order)
+    pk.set('spleaf_single_jitter', spleaf_single_jitter)
 
     misc = np.zeros(10, dtype=np.int64)
     misc_f = np.zeros(1)
@@ -1301,8 +1378,9 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
     pk.set('ephemeris_bounds', ephemeris_bounds)
 
     I, F = pk.pack()
-    plan = FastPlan(I, F, mc.ndim, gp_model is not None or bool(celerite_terms), roadrunner_transits,
-                    has_celerite=bool(celerite_terms))
+    has_gp = gp_model is not None or bool(celerite_terms) or bool(spleaf_single_order)
+    plan = FastPlan(I, F, mc.ndim, has_gp, roadrunner_transits,
+                    has_independent_gp=bool(celerite_terms or spleaf_single_order))
     gp_text = ', S+LEAF GP' if gp_kind == 'spleaf' else ''
     if gp_kind == 'tinygp':
         from pyorbit.fast.tinygp_batch import TinygpBatch
@@ -1319,6 +1397,8 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
             plan.ecc_theta.append(idx)
     if celerite_terms:
         gp_text += ', Celerite2 GP'
+    if spleaf_single_order:
+        gp_text += ', independent S+LEAF GP'
     transit_text = ', PyTransit RoadRunner' if roadrunner_transits else ''
     plan.description ='PyORBIT-fast: compiled likelihood enabled ({0} parameters, {1} data points{2}{3})'.format(
         mc.ndim, ntot, gp_text, transit_text)
@@ -1331,13 +1411,13 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
 
 class FastPlan(object):
 
-    def __init__(self, I, F, ndim, has_gp, roadrunner_transits=(), has_celerite=False):
+    def __init__(self, I, F, ndim, has_gp, roadrunner_transits=(), has_independent_gp=False):
         import hashlib
         self.I = I
         self.F = F
         self.ndim = ndim
         self.has_gp = has_gp
-        self.has_celerite = has_celerite
+        self.has_independent_gp = has_independent_gp
         h = hashlib.sha1(I.tobytes())
         h.update(F.tobytes())
         h.update(str(ndim).encode())
@@ -1363,7 +1443,7 @@ class FastPlan(object):
             lp, ll = self.logprob_batch(mc, th.reshape(1, -1), parallel=False)
             return float(lp[0]), float(ll[0])
         lp, ll = _logprob_kernel(th, mc.bounds, self.I, self.F, _NO_GP_OUT, _NO_GP_OUT)
-        if self.has_celerite and np.isnan(ll):
+        if self.has_independent_gp and np.isnan(ll):
             return mc._log_priors_likelihood_python(th)
         return lp, ll
 
@@ -1399,7 +1479,7 @@ class FastPlan(object):
             if rows.size:
                 ll[rows] += self.gp_ext(gp_out[rows])
                 ll[rows[np.isnan(ll[rows])]] = -np.inf
-        if self.has_celerite:
+        if self.has_independent_gp:
             for row in np.flatnonzero(np.isnan(ll)):
                 lp[row], ll[row] = mc._log_priors_likelihood_python(thetas[row])
         return lp, ll

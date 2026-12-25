@@ -81,6 +81,10 @@ _SPLIT = 134217729.0
 # LLVM uses 256-bit vectors on Skylake-X/Cascade Lake by default)
 _PAD = 4
 
+# At large variance contrasts, roundoff in the ESP covariance can dominate
+# the white-noise diagonal, especially in densely sampled photometry.
+_MAX_ESP_VARIANCE_RATIO = 65536.0
+
 _NJ = dict(cache=True, error_model='numpy', nogil=True)
 
 
@@ -246,8 +250,8 @@ def ive_int(nmax, x):
 # Kernel coefficients (ESKernel._getcoefs, _ESP_PKernel._calccoefs)
 # ----------------------------------------------------------------------------------
 @njit(**_NJ)
-def esp_kernel_coefficients(Prot, Pdec, Oamp, nharm):
-    """Scalar coefficients of ESPKernel(sig=1, P=Prot, rho=Pdec, eta=Oamp, nharm).
+def esp_kernel_coefficients(Prot, Pdec, Oamp, nharm, sig=1.0):
+    """Scalar coefficients of ESPKernel(sig, P=Prot, rho=Pdec, eta=Oamp, nharm).
 
     Returns (la, nu_es, a0_es, a_es, b_es, ap, nuk, AK) with
       la, nu_es           decay rate / frequency of the ES kernel
@@ -256,10 +260,10 @@ def esp_kernel_coefficients(Prot, Pdec, Oamp, nharm):
       nuk[0..nharm]       k * (2 pi / P)  (nuk[0] = 0)
       AK                  kernel variance k(0) exactly as spleaf accumulates it
     """
-    # ESKernel(sig=1., rho=Pdec)
+    # ESKernel(sig, rho=Pdec)
     la = _ES_COEF_LA / Pdec
     nu_es = _ES_MU * la
-    var = 1.0 * 1.0
+    var = sig * sig
     a0_es = _ES_COEF_A0 * var
     a_es = _ES_COEF_A * var
     b_es = _ES_COEF_B * var
@@ -671,6 +675,101 @@ def esp_multiseries_loglike(t, series_id, err2, jit_term_of_point, Prot, Pdec, O
     _esp_fill_rows(t, series_id, err2, jit_term_of_point, Prot, Pdec, Oamp,
                    alpha, beta, jit_sig, nharm, A, U, V, E)
     return semisep_loglike_scalarphi(A, U, V, E, res, r)
+
+
+@njit(**_NJ)
+def esp_single_loglike(t, err2, jitter2, Prot, Pdec, Oamp, sig, res, nharm):
+    """S+LEAF ESPKernel for one series, without derivative terms."""
+    n = len(t)
+    la, nu_es, a0_es, a_es, b_es, ap, nuk, variance = esp_kernel_coefficients(Prot, Pdec, Oamp, nharm, sig)
+    r2 = 2 * nharm + 1
+    r = 3 * r2
+    rp = ((r + _PAD - 1) // _PAD) * _PAD
+    a = np.empty(n)
+    for i in range(n):
+        if not (variance <= _MAX_ESP_VARIANCE_RATIO * (err2[i] + jitter2[i])):
+            return np.nan
+        a[i] = (err2[i] + variance) + jitter2[i]
+
+    u = np.zeros((n, rp))
+    v = np.zeros((n, rp))
+    phi = np.empty(n)
+    ch = np.empty(nharm + 1)
+    sh = np.empty(nharm + 1)
+    pu = np.empty(r2)
+    pv = np.empty(r2)
+    pu[0] = ap[0]
+    pv[0] = 1.0
+    phi[0] = 1.0
+
+    for i in range(n):
+        if i:
+            phi[i] = math.exp(-la * (t[i] - t[i - 1]))
+        c = math.cos(nu_es * t[i])
+        s = math.sin(nu_es * t[i])
+        es_u1 = a_es * c + b_es * s
+        es_u2 = a_es * s - b_es * c
+        _harmonics(t[i], nuk, nharm, ch, sh)
+        for k in range(1, nharm + 1):
+            j = 2 * k - 1
+            pu[j] = ap[k] * ch[k]
+            pu[j + 1] = ap[k] * sh[k]
+            pv[j], pv[j + 1] = ch[k], sh[k]
+        for j in range(r2):
+            u[i, j] = a0_es * pu[j]
+            u[i, r2 + j] = es_u1 * pu[j]
+            u[i, 2 * r2 + j] = es_u2 * pu[j]
+            v[i, j] = pv[j]
+            v[i, r2 + j] = c * pv[j]
+            v[i, 2 * r2 + j] = s * pv[j]
+
+    return semisep_loglike_scalarphi(a, u, v, phi, res, r)
+
+
+@njit(**_NJ)
+def sho_loglike(t, err2, jitter2, period, damping_time, sig, res):
+    """S+LEAF SHOKernel, including its overdamped branch at Q = 0.5."""
+    n = len(t)
+    quality = (_TWO_PI / period) * damping_time / 2.0
+    variance = sig**2
+    decay = math.pi / (period * quality)
+    a = np.empty(n)
+    u = np.empty((n, 2))
+    v = np.empty((n, 2))
+    phi = np.empty((n - 1, 2))
+
+    # Match the regularization in S+LEAF's USHOKernel and OSHOKernel.
+    if quality > 0.5:
+        q = math.sqrt(np.maximum(4.0 * quality**2 - 1.0, 1e-5))
+        b = variance / q
+        frequency = decay * q
+        for i in range(n):
+            angle = frequency * t[i]
+            c, s = math.cos(angle), math.sin(angle)
+            a[i] = (err2[i] + variance) + jitter2[i]
+            u[i, 0] = variance * c + b * s
+            u[i, 1] = variance * s - b * c
+            v[i, 0], v[i, 1] = c, s
+            if i:
+                factor = math.exp(-decay * (t[i] - t[i - 1]))
+                phi[i - 1, 0] = factor
+                phi[i - 1, 1] = factor
+    else:
+        q = math.sqrt(np.maximum(1.0 - 4.0 * quality**2, 1e-5))
+        a1 = variance * (1.0 + 1.0 / q) / 2.0
+        a2 = variance * (1.0 - 1.0 / q) / 2.0
+        decay1 = decay * (1.0 - q)
+        decay2 = decay * (1.0 + q)
+        for i in range(n):
+            a[i] = ((err2[i] + a1) + a2) + jitter2[i]
+            u[i, 0], u[i, 1] = a1, a2
+            v[i, 0], v[i, 1] = 1.0, 1.0
+            if i:
+                dt = t[i] - t[i - 1]
+                phi[i - 1, 0] = math.exp(-decay1 * dt)
+                phi[i - 1, 1] = math.exp(-decay2 * dt)
+
+    return semisep_loglike(a, u, v, phi, res)
 
 
 # ----------------------------------------------------------------------------------

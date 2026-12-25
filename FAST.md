@@ -161,6 +161,14 @@ uses the residuals of its dataset and adds the pointwise jitter in quadrature.
 Proposals susceptible to numerical cancellation use the reference Celerite2
 factorization for that evaluation.
 
+The CPU path supports S+LEAF `spleaf_esp` and `spleaf_sho` for independent
+datasets, as well as the correlated-series model `spleaf_multidimensional_esp`.
+Independent ESP and SHO can share hyperparameters across datasets. They use
+S+LEAF's time ordering and instrument jitter groups. The SHO kernel follows
+S+LEAF's regularization through critical damping. The reference likelihood
+handles individual proposals where the ESP variance overwhelms the white-noise
+diagonal and numerical cancellation can affect the result.
+
 The tinygp multidimensional quasi-periodic GP is covered through the batched JAX call. Anything else
 (GPU runs without the batch, dynamical models, other transits, parent models, external datasets,
 correlated residuals, other GP models, mass-parametrised RV models, ...) raises `Unsupported` and
