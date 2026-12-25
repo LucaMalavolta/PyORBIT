@@ -115,6 +115,14 @@ The default value is highlighted in boldface.
   `mean_long`; a `parametrization` label ending in `_Tcent` or `_Tc` also
   selects `Tc`.
 
+**use_linear_ephemeris**
+* accepted values: `True` | **`False`**
+* derives `P` and `Tc` for this planet from the sampled mid-transit times
+  at every likelihood evaluation. The Keplerian RV model uses that same
+  ephemeris in a joint fit.
+* requires a TTV light-curve model and at least two distinct transit IDs.
+  See [TTV setup and the joint two-planet example](../photometry/transit_models_for_ttv_measurements.md#linear-ephemeris-from-the-sampled-transit-times).
+
 **use_mass**
 * accepted values: `True` | **`False`**
 * if `True`, samples the planet mass `M_Me` instead of radial-velocity

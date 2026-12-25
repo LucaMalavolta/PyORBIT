@@ -2,7 +2,7 @@
 
 # Code speed-up
 
-Version `12.1` does provided a substantial speed up in computational time
+Version `12.1` does provided a substantial speed up in computational time for transit modelling (including TTV measurement), Gaussian process regression using `S+LEAF`, and a better handling of the MCMC/NS samplers. 
 
 :::{admonition} *Thank you*!
 :class: tip
@@ -11,9 +11,22 @@ Thank you [Jinglin Zhao&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https:/
 :::
 
 
+
+
 ## In short
 
 Same models, same configuration files, same results, several times faster: full emcee and dynesty fits of RV + S+LEAF GP models run 4.7–6.0× faster on 8 CPU cores, Nautilus up to 5.8×, and an emcee fit with the tinygp multidimensional GP on a V100 GPU 55–60×. `README.md` is not touched; everything is described in `FAST.md` (options, why each change is faster, checks, benchmarks, limitations).
+
+:::{tip}
+`PyORBIT` uses the compiled likelihood by default when the model supports it.
+To use the reference likelihood for a fit, add this setting to its YAML configuration.
+
+```yaml
+parameters:
+  fast_likelihood: false
+```
+
+:::
 
 ### What it adds
 

@@ -2,6 +2,7 @@ from pyorbit.subroutines.common import *
 from packaging.version import parse as parse_version
 import pyorbit
 import time
+from pyorbit.common.linear_ephemeris import LinearEphemeris
 
 __all__ = ["ModelContainer"]
 
@@ -182,6 +183,20 @@ class ModelContainer(object):
                     model_name
                 ].define_parameter_properties(self.ndim, output_lists, dataset.name_ref)
 
+        self.linear_ephemeris_planets = tuple(
+            name for name, planet in self.common_models.items()
+            if getattr(planet, "use_linear_ephemeris", False)
+        )
+        for name in self.linear_ephemeris_planets:
+            planet = self.common_models[name]
+            planet.linear_ephemeris = LinearEphemeris(self, name)
+            for parameter in ("P", "Tc"):
+                # The default timing prior already comes from the fitted transit
+                # centers. Only use additional priors explicitly set by the user.
+                planet.bounds.setdefault(parameter, planet.default_bounds[parameter])
+                planet.prior_kind.setdefault(parameter, "None")
+                planet.prior_pams.setdefault(parameter, [])
+
         self.bounds = np.asarray(output_lists["bounds"])
         self.spaces = output_lists["spaces"]
         self.priors = output_lists["priors"]
@@ -220,7 +235,7 @@ class ModelContainer(object):
                     self.starting_point, dataset_name
                 )
 
-    def check_bounds(self, theta):
+    def check_bounds(self, theta, ephemeris_values=None):
 
         for ii in range(0, self.ndim):
             if not (self.bounds[ii, 0] < theta[ii] < self.bounds[ii, 1]):
@@ -232,9 +247,19 @@ class ModelContainer(object):
         for model_name, model in self.common_models.items():
             if model.model_class == "planet":
                 """ Step 1: retrieve the planet period"""
-                period = model.transformation["P"](
-                    theta, model.fixed, model.parameter_index["P"]
-                )
+                if getattr(model, "linear_ephemeris", None) is not None:
+                    values = (ephemeris_values[model_name] if ephemeris_values is not None
+                              else model.linear_ephemeris.evaluate(theta))
+                    period = values["P"]
+                    if not np.isfinite(period) or period <= 0.0 or not np.isfinite(values["Tc"]):
+                        return False
+                    for parameter, (lower, upper) in model.linear_ephemeris.bounds.items():
+                        if not lower < values[parameter] < upper:
+                            return False
+                else:
+                    period = model.transformation["P"](
+                        theta, model.fixed, model.parameter_index["P"]
+                    )
 
                 """ Step 2: save the all planet periods into a list"""
                 period_storage.extend([period])
@@ -408,7 +433,13 @@ class ModelContainer(object):
         Constant term added either by dataset.model_logchi2() or gp.log_likelihood()
         """
 
-        if not self.check_bounds(theta):
+        ephemeris_values = {
+            name: self.common_models[name].convert(theta)
+            for name in getattr(self, "linear_ephemeris_planets", ())
+        }
+        in_bounds = (self.check_bounds(theta, ephemeris_values) if ephemeris_values
+                     else self.check_bounds(theta))
+        if not in_bounds:
             if return_priors is False:
                 return -np.inf
             else:
@@ -459,8 +490,11 @@ class ModelContainer(object):
                     if regression_gps.intersection(dataset.models)
                 )
         else:
-            for model in self.common_models.values():
-                log_priors += model.return_priors(theta)
+            for name, model in self.common_models.items():
+                if name in ephemeris_values:
+                    log_priors += model.return_priors(theta, ephemeris_values[name])
+                else:
+                    log_priors += model.return_priors(theta)
 
         delayed_lnlk_computation = {}
         residuals_analysis = {}
@@ -496,9 +530,10 @@ class ModelContainer(object):
                 parameter_values = {}
 
                 for common_ref in self.models[model_name].common_ref:
-                    parameter_values.update(
-                        self.common_models[common_ref].convert(theta)
-                    )
+                    values = ephemeris_values.get(common_ref)
+                    if values is None:
+                        values = self.common_models[common_ref].convert(theta)
+                    parameter_values.update(values)
 
                 # TODO: here, possible check for models requiring a secondary star
                 if getattr(self.models[model_name], "requires_secondary_star", False):
@@ -509,7 +544,9 @@ class ModelContainer(object):
 
                 for planet_name in getattr(self.models[model_name], "multiple_planets", None) or ():
                     parameter_values.update(
-                        self.common_models[planet_name].convert_with_name(theta, planet_name)
+                        self.common_models[planet_name].convert_with_name(
+                            theta, planet_name, ephemeris_values.get(planet_name)
+                        )
                     )
 
                 parameter_values.update(
@@ -526,7 +563,7 @@ class ModelContainer(object):
                     planet_ref = self.models[model_name].planet_ref
                     parameter_values.update(
                         self.common_models[planet_ref].convert_with_name(
-                            theta, planet_ref
+                            theta, planet_ref, ephemeris_values.get(planet_ref)
                         )
                     )
                     self.models[model_name].update_parameter_values(
@@ -681,9 +718,10 @@ class ModelContainer(object):
             if logchi2_gp_model:
                 parameter_values = {}
                 for common_ref in self.models[logchi2_gp_model].common_ref:
-                    parameter_values.update(
-                        self.common_models[common_ref].convert(theta)
-                    )
+                    values = ephemeris_values.get(common_ref)
+                    if values is None:
+                        values = self.common_models[common_ref].convert(theta)
+                    parameter_values.update(values)
 
                 parameter_values.update(
                     self.models[logchi2_gp_model].convert(theta, dataset_name)
@@ -804,6 +842,8 @@ class ModelContainer(object):
         while falling back to the exact per-theta path. Purely static (no
         theta involved).
         """
+        if getattr(self, "linear_ephemeris_planets", ()):
+            return False, "linear ephemeris from sampled transit times"
         if self.dynamical_model is not None:
             return False, "dynamical_model (N-body)"
         for dataset_name, dataset in self.dataset_dict.items():
@@ -1108,6 +1148,7 @@ class ModelContainer(object):
     def _count_dataset_ndata_ndim(self, dataset_names):
         ndata = 0
         theta_flag = np.zeros(self.ndim, dtype=bool)
+        ephemerides = {}
 
         for dataset_name in dataset_names:
             dataset = self.dataset_dict[dataset_name]
@@ -1124,10 +1165,28 @@ class ModelContainer(object):
                     common_refs.add(model.binary_ref)
 
                 for common_ref in common_refs:
-                    self.common_models[common_ref].check_theta_flag(theta_flag)
+                    common_model = self.common_models[common_ref]
+                    ephemeris = getattr(common_model, "linear_ephemeris", None)
+                    if ephemeris is None:
+                        common_model.check_theta_flag(theta_flag)
+                    else:
+                        ephemerides[common_ref] = ephemeris
+                        transit_names = getattr(model, "Tc_names", {}).get(dataset_name, ())
+                        for parameter, index in common_model.sampler_parameters.items():
+                            if index not in ephemeris.sample_coefficients or parameter in transit_names:
+                                theta_flag[index] = True
                 model.check_theta_flag(dataset_name, theta_flag)
 
-        return ndata, np.count_nonzero(theta_flag), theta_flag
+        ndim = np.count_nonzero(theta_flag)
+        for ephemeris in ephemerides.values():
+            # The timings outside the selected datasets enter through at most
+            # two independent combinations (P and Tc), not one per transit.
+            additional = {i: weights for i, weights in ephemeris.sample_coefficients.items()
+                          if not theta_flag[i]}
+            if additional:
+                ndim += np.linalg.matrix_rank(list(additional.values()))
+                theta_flag[list(additional)] = True
+        return ndata, ndim, theta_flag
 
     def rv_log_likelihood(self, theta):
         """Evaluate the RV log-likelihood at the supplied model parameters.

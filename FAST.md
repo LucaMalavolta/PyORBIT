@@ -127,7 +127,8 @@ fixes in the next section. None of these keys exists in PyORBIT 12.0.7.
 
 | Where | Key | Meaning |
 |---|---|---|
-| env | `PYORBIT_FAST=0` | do not build the compiled plan: PyORBIT 12's Python code everywhere |
+| env | `PYORBIT_FAST=0` | disable PyORBIT-fast for the process, regardless of the YAML setting |
+| `parameters:` | `fast_likelihood: False` | use the reference likelihood for this fit. The default is `True`, which uses the compiled likelihood when available |
 | `parameters:` | `fast_vectorize: False` (env `PYORBIT_FAST_VECTORIZE=0`) | emcee and PyDE keep PyORBIT 12's pool of processes instead of one threaded call for all walkers |
 | `parameters:` | `fast_tinygp_batch: True` (env `PYORBIT_FAST_TINYGP=1`) | batched tinygp GP term on CPU (automatic with `gpu: true`; on CPU it is not faster) |
 | env | `PYORBIT_ACF_WORKERS=N` | worker processes for the autocorrelation report (the emcee driver sets it from `cpu_threads`) |
@@ -136,15 +137,37 @@ The compiled path covers: the parameter transformations and priors these models 
 transformation or prior kind falls back to Python), hard bounds and planet constraints (eccentricity
 range, period ordering and overlap), offsets, jitters, additive Keplerian RV models, and the S+LEAF
 multidimensional ESP GP with the hyper-parameter conditions PyORBIT 12 enforces.
-The CPU path also supports `pytransit_transit` with quadratic limb darkening and the RoadRunner
-backend when PyTransit provides the compiled RoadRunner kernels. It uses the configured passband
-coefficients and exposure settings, with parallelism across walkers for batched sampling.
+The CPU path supports `pytransit_transit` and the `pytransit_transit_ttv`, `pytransit_transit_ttv_subset`,
+`pytransit_transit_ttv_ancillary` and `pytransit_transit_ttv_tclist` variants with quadratic limb
+darkening and the RoadRunner backend. This includes Standard and Kipping priors, individual or
+shared transit times, and joint fits with Keplerian RVs. With `use_linear_ephemeris: true`, the
+compiled model derives each planet's period and reference conjunction from its sampled mid-times.
+The transit kernels use the configured exposure settings and parallelize across walkers or time
+samples during batched evaluation.
 
 Compiled deterministic models include common, local and subset polynomial trends and normalization
-factors, shared polynomial trends, polynomial and exponential detrending, and CHEOPS detrending.
-Common and local dilution factors and the common offset and jitter models are also supported.
+factors, shared polynomial trends, polynomial and exponential detrending, and CHEOPS systematics
+(`cheops_detrending` and `cheops_factormodel`).
+`dilution_factor`, `local_dilution_factor`, and the common offset and jitter models are also
+supported.
 These models use the same additive, unitary and multiplicative composition as the reference
 likelihood, including when a supported GP evaluates the residuals.
+
+The compiled CPU likelihood supports independent Celerite2 GPs with
+`celerite2_sho`, `celerite2_matern32`, `celerite2_granulation_rotation`,
+`celerite2_granulation_oscillation_rotation` and `celerite2_rotation`.
+Different datasets can use different GP models or share hyperparameters. Each GP
+uses the residuals of its dataset and adds the pointwise jitter in quadrature.
+Proposals susceptible to numerical cancellation use the reference Celerite2
+factorization for that evaluation.
+
+The CPU path supports S+LEAF `spleaf_esp` and `spleaf_sho` for independent
+datasets, as well as the correlated-series model `spleaf_multidimensional_esp`.
+Independent ESP and SHO can share hyperparameters across datasets. They use
+S+LEAF's time ordering and instrument jitter groups. The SHO kernel follows
+S+LEAF's regularization through critical damping. The reference likelihood
+handles individual proposals where the ESP variance overwhelms the white-noise
+diagonal and numerical cancellation can affect the result.
 
 The tinygp multidimensional quasi-periodic GP is covered through the batched JAX call. Anything else
 (GPU runs without the batch, dynamical models, other transits, parent models, external datasets,
@@ -325,7 +348,7 @@ The results stage takes the same time in both codes.
 
 ## Things to improve
 
-1. **Cover more models in the compiled path:** other photometry and transit models, celerite2 and other GP kernels,
+1. **Cover more models in the compiled path:** other photometry, transit and GP models,
    mass-parametrised RV models, parent and multi-planet models, dynamical models. Each would need its
    kernel plus the start-up validation.
 2. **Nautilus bound building:** with the likelihood compiled, 77–82 % of a default Nautilus run is spent

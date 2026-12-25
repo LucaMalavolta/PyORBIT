@@ -3,7 +3,7 @@ pyorbit.fast -- compiled (numba) fast path for PyORBIT log-probability evaluatio
 
 Public API (used by the model containers and the sampler drivers):
 
-    enabled()                         -> bool   (env PYORBIT_FAST != '0')
+    enabled(mc=None)                  -> bool   (environment and optional model setting)
     setup(mc, verbose=True)           -> bool   build + validate a compiled plan, stored in mc._fast_plan
     logprob(mc, theta)                -> (log_priors, log_likelihood)  for one theta
     logprob_batch(mc, thetas, include_priors=True)
@@ -37,8 +37,8 @@ def env_flag(name, default):
     return default
 
 
-def enabled():
-    return env_flag('PYORBIT_FAST', True)
+def enabled(mc=None):
+    return getattr(mc, 'fast_likelihood', True) and env_flag('PYORBIT_FAST', True)
 
 
 _compiler = None
@@ -144,7 +144,7 @@ _PLANS = {}
 
 def attach_known_plan(mc, fingerprint):
     plan = _PLANS.get(fingerprint, None)
-    if plan is not None and enabled():
+    if plan is not None and enabled(mc):
         mc._fast_plan = plan
         mc._fast_tried = True
         return True
@@ -153,9 +153,11 @@ def attach_known_plan(mc, fingerprint):
 
 def setup(mc, verbose=True, validate=True, batched_gp=False):
     """Build (once) the compiled plan for this model container. Returns True if available."""
-    if not enabled():
+    if not enabled(mc):
         mc._fast_plan = None
         mc._fast_tried = True
+        if verbose and not getattr(mc, 'fast_likelihood', True):
+            print('PyORBIT-fast: compiled likelihood disabled by parameters.fast_likelihood')
         return False
     if getattr(mc, '_fast_tried', False):
         return getattr(mc, '_fast_plan', None) is not None
@@ -190,7 +192,7 @@ def setup(mc, verbose=True, validate=True, batched_gp=False):
 def batched_gp_candidate(mc):
     """True when the GP model of this container is the tinygp one whose likelihood term
     can be evaluated for a whole batch in one JAX call (setup(..., batched_gp=True))."""
-    if not enabled():
+    if not enabled(mc):
         return False
     try:
         return _import_compiler().batched_gp_model(mc) is not None

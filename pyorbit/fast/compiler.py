@@ -11,6 +11,7 @@ boundaries_setup(), initialize_logchi2()) and translates everything that the gen
   * datasets                    offsets / jitters (masks), additive Keplerian RV models,
                                 quadratic PyTransit RoadRunner transits, deterministic systematics,
                                 Gaussian log-likelihood (model_logchi2)
+  * independent Celerite2 and S+LEAF ESP / SHO Gaussian processes
   * S+LEAF multidimensional ESP GP (spleaf_multidimensional_esp), with the conditions on its
                                 hyper-parameters that PyORBIT 12 enforces in lnlk_compute
   * tinygp multidimensional quasi-periodic GP (tinygp_multidimensional_quasiperiodic), on
@@ -44,9 +45,16 @@ class Unsupported(Exception):
 # --------------------------------------------------------------------------------------
 from pyorbit.fast.kepler import kepler_rv_deltabjd_add as _kep_add
 from pyorbit.fast.kepler import kepler_meanlong_from_deltatc as _kep_tc2ml
-from pyorbit.fast.spleaf_esp import esp_multiseries_loglike as _esp_loglike
+from pyorbit.fast.spleaf_esp import (esp_multiseries_loglike as _esp_loglike,
+                                   esp_single_loglike as _esp_single_loglike, sho_loglike as _sho_loglike)
+from pyorbit.models.spleaf_esp_activity import SPLEAF_ESP
+from pyorbit.models.spleaf_sho import SPLEAF_SHO
 from pyorbit.fast.systematics import Systematics, apply_systematics, _FIELDS as _SYSTEMATICS_FIELDS
+from pyorbit.fast.celerite import (MODELS as _CELERITE_MODELS, components as _celerite_components,
+                                  loglike as _celerite_loglike, SHO_DECAY)
 _HAVE_SPLEAF = True
+_SPLEAF_SINGLE_MODELS = (SPLEAF_ESP, SPLEAF_SHO)
+_INDEPENDENT_GP_MODELS = _CELERITE_MODELS + _SPLEAF_SINGLE_MODELS
 
 
 # --------------------------------------------------------------------------------------
@@ -77,7 +85,7 @@ _TRANSFORM_OPS = {
 PR_NONE, PR_CONST, PR_GAUSS, PR_HALFGAUSS, PR_NEGHALFGAUSS, PR_JEFFREYS, PR_MODJEFFREYS, \
     PR_RAYLEIGH, PR_WHITENOISE, PR_BETA = range(10)
 
-LIK_NONE, LIK_CHI2, LIK_GP = 0, 1, 2
+LIK_NONE, LIK_CHI2, LIK_GP, LIK_CELERITE, LIK_SPLEAF_ESP, LIK_SPLEAF_SHO = range(6)
 SYS_JITTER, SYS_OFFSET = 0, 1
 STEP_KEPLERIAN, STEP_SYSTEMATICS, STEP_TRANSIT = range(3)
 
@@ -98,11 +106,26 @@ _FIELDS = [
     ('gp_hyp_slot', 'i'),                                                              # Prot, Pdec, Oamp slots
     ('model_steps', 'i'),                                                              # kind, start/index, end/destination
     ('normalized_datasets', 'i'),
+    ('ephemeris_slots', 'i'), ('ephemeris_ptr', 'i'), ('ephemeris_sources', 'i'),
+    ('ephemeris_weights', 'f'), ('ephemeris_bounds', 'f'),
+    ('celerite_ranges', 'i'), ('celerite_terms', 'i'), ('independent_gp_checks', 'i'),
+    ('spleaf_single_terms', 'i'), ('spleaf_single_order', 'i'), ('spleaf_single_jitter', 'i'),
 ] + _SYSTEMATICS_FIELDS
 _FIDX = {name: k for k, (name, _) in enumerate(_FIELDS)}
 NFIELDS = len(_FIELDS)
 _MODEL_STEPS = _FIDX['model_steps']
 _NORMALIZED_DATASETS = _FIDX['normalized_datasets']
+_EPHEMERIS_SLOTS = _FIDX['ephemeris_slots']
+_EPHEMERIS_PTR = _FIDX['ephemeris_ptr']
+_EPHEMERIS_SOURCES = _FIDX['ephemeris_sources']
+_EPHEMERIS_WEIGHTS = _FIDX['ephemeris_weights']
+_EPHEMERIS_BOUNDS = _FIDX['ephemeris_bounds']
+_CELERITE_RANGES = _FIDX['celerite_ranges']
+_CELERITE_TERMS = _FIDX['celerite_terms']
+_INDEPENDENT_GP_CHECKS = _FIDX['independent_gp_checks']
+_SPLEAF_SINGLE_TERMS = _FIDX['spleaf_single_terms']
+_SPLEAF_SINGLE_ORDER = _FIDX['spleaf_single_order']
+_SPLEAF_SINGLE_JITTER = _FIDX['spleaf_single_jitter']
 _TREND_MODELS = _FIDX['trend_models']
 _TREND_POINTS = _FIDX['trend_points']
 _TREND_TERMS = _FIDX['trend_terms']
@@ -244,11 +267,30 @@ def _priors_sum(pv, I, F):
 
 
 @njit(cache=True, error_model='numpy', nogil=True)
+def _parameter_values(theta, I, F, pv):
+    _compute_slots(theta, _iv(I, 0), _iv(I, 1), _iv(I, 2), _fv(I, F, 3), pv)
+    outputs = _iv(I, _EPHEMERIS_SLOTS)
+    ptr = _iv(I, _EPHEMERIS_PTR)
+    sources = _iv(I, _EPHEMERIS_SOURCES)
+    weights = _fv(I, F, _EPHEMERIS_WEIGHTS)
+    for k in range(outputs.size // 2):
+        origin = pv[sources[ptr[k]]]
+        period = 0.0
+        epoch_offset = 0.0
+        # The reference fits the centered event times to retain BJD precision.
+        for j in range(ptr[k], ptr[k + 1]):
+            offset = pv[sources[j]] - origin
+            period += weights[2 * j] * offset
+            epoch_offset += weights[2 * j + 1] * offset
+        pv[outputs[2 * k]] = period
+        pv[outputs[2 * k + 1]] = origin + epoch_offset
+
+
+@njit(cache=True, error_model='numpy', nogil=True)
 def _logprior_kernel(theta, I, F):
     """ModelContainer.log_priors(theta) (no bounds check, as in the reference)."""
-    slot_op = _iv(I, 0)
-    pv = np.empty(slot_op.size)
-    _compute_slots(theta, slot_op, _iv(I, 1), _iv(I, 2), _fv(I, F, 3), pv)
+    pv = np.empty(_iv(I, 0).size)
+    _parameter_values(theta, I, F, pv)
     lp = _priors_sum(pv, I, F)
     if np.isnan(lp):
         return -np.inf
@@ -271,6 +313,16 @@ def _inside_bounds(theta, bounds):
 
 @njit(cache=True, error_model='numpy', nogil=True)
 def _planet_constraints(pv, I, F):
+    ephemerides = _iv(I, _EPHEMERIS_SLOTS)
+    limits = _fv(I, F, _EPHEMERIS_BOUNDS)
+    for j in range(0, ephemerides.size, 2):
+        period, epoch = pv[ephemerides[j]], pv[ephemerides[j + 1]]
+        if period <= 0.0 or not (np.isfinite(period) and np.isfinite(epoch)):
+            return False
+        if not (limits[2 * j] < period < limits[2 * j + 1]
+                and limits[2 * j + 2] < epoch < limits[2 * j + 3]):
+            return False
+
     n_ordered = _iv(I, 14)[0]
 
     # ---- planet constraints (ModelContainer.check_bounds) ----
@@ -316,15 +368,21 @@ def _planet_constraints(pv, I, F):
 
 @njit(cache=True, error_model='numpy', nogil=True)
 def _transit_parameters(thetas, bounds, I, F):
-    slot_op = _iv(I, 0)
-    slot_i0, slot_i1, slot_fix = _iv(I, 1), _iv(I, 2), _fv(I, F, 3)
-    values = np.empty((len(thetas), slot_op.size))
+    values = np.empty((len(thetas), _iv(I, 0).size))
     accepted = np.zeros(len(thetas), dtype=np.bool_)
     for i in range(len(thetas)):
         if _inside_bounds(thetas[i], bounds):
-            _compute_slots(thetas[i], slot_op, slot_i0, slot_i1, slot_fix, values[i])
+            _parameter_values(thetas[i], I, F, values[i])
             accepted[i] = _planet_constraints(values[i], I, F)
     return values, accepted
+
+
+@njit(cache=True, nogil=True, inline='always')
+def _gp_conditions_pass(scale, decay, oamp, flags, decay_factor):
+    return ((not flags[0] or decay**2 > (3. / 2. / np.pi) * oamp**2 * scale**2)
+            and (not flags[1] or decay > 2. * scale)
+            and (not flags[2] or decay > 0.5 * scale)
+            and (not flags[3] or decay > decay_factor * scale))
 
 
 @njit(cache=True, error_model='numpy', nogil=True)
@@ -334,9 +392,8 @@ def _logprob_kernel(theta, bounds, I, F, gp_out, transit_flux):
     if not _inside_bounds(theta, bounds):
         return ninf, ninf
 
-    slot_op = _iv(I, 0)
-    pv = np.empty(slot_op.size)
-    _compute_slots(theta, slot_op, _iv(I, 1), _iv(I, 2), _fv(I, F, 3), pv)
+    pv = np.empty(_iv(I, 0).size)
+    _parameter_values(theta, I, F, pv)
     if not _planet_constraints(pv, I, F):
         return ninf, ninf
     misc = _iv(I, 14)
@@ -424,6 +481,12 @@ def _logprob_kernel(theta, bounds, I, F, gp_out, transit_flux):
     if gp_active:
         gp_res = np.zeros(_fv(I, F, 31).size)
 
+    celerite_ranges = _iv(I, _CELERITE_RANGES).reshape(-1, 2)
+    celerite_terms = _iv(I, _CELERITE_TERMS).reshape(-1, 6)
+    independent_gp_checks = _iv(I, _INDEPENDENT_GP_CHECKS).reshape(-1, 6)
+    spleaf_single = _iv(I, _SPLEAF_SINGLE_TERMS).reshape(-1, 5)
+    spleaf_order = _iv(I, _SPLEAF_SINGLE_ORDER)
+    spleaf_jitter = _iv(I, _SPLEAF_SINGLE_JITTER)
     log2pi = np.log(2 * np.pi)
     for d in range(ds_start.size):
         lk = ds_lik[d]
@@ -431,7 +494,47 @@ def _logprob_kernel(theta, bounds, I, F, gp_out, transit_flux):
             continue
         s0 = ds_start[d]
         n = ds_n[d]
-        if lk == 1:
+        if lk == LIK_CELERITE:
+            start, end = celerite_ranges[d]
+            terms = celerite_terms[start:end]
+            if terms[0, 0] == SHO_DECAY:
+                flags = independent_gp_checks[d]
+                scale, decay = pv[terms[0, 2]], pv[terms[0, 3]]
+                if not _gp_conditions_pass(scale, decay, pv[flags[4]], flags, pv[flags[5]]):
+                    log_likelihood += ninf
+                    continue
+            obs = slice(s0, s0 + n)
+            gp_ll = _celerite_loglike(x0[obs], yv[obs], model[obs], e2[obs], jitter[obs], pv, terms)
+            if not np.isfinite(gp_ll):
+                # Signal to FastPlan that this proposal needs the reference factorization.
+                return log_priors, np.nan
+            log_likelihood += gp_ll
+        elif lk == LIK_SPLEAF_ESP or lk == LIK_SPLEAF_SHO:
+            start, amp_slot, period_slot, decay_slot, harmonics = spleaf_single[d]
+            flags = independent_gp_checks[d]
+            scale, decay = pv[period_slot], pv[decay_slot]
+            if not _gp_conditions_pass(scale, decay, pv[flags[4]], flags, pv[flags[5]]):
+                log_likelihood += ninf
+                continue
+            order = spleaf_order[start:start + n]
+            residuals = np.empty(n)
+            jitter2 = np.zeros(n)
+            for i in range(n):
+                j = order[i]
+                residuals[i] = yv[j] - model[j]
+                source = spleaf_jitter[start + i]
+                if source >= 0:
+                    jitter2[i] = jitter[source] ** 2
+
+            if lk == LIK_SPLEAF_ESP:
+                gp_ll = _esp_single_loglike(
+                    x0[order], e2[order], jitter2, scale, decay, pv[flags[4]], pv[amp_slot], residuals, harmonics)
+            else:
+                gp_ll = _sho_loglike(x0[order], e2[order], jitter2, scale, decay, pv[amp_slot], residuals)
+            if not np.isfinite(gp_ll):
+                return log_priors, np.nan
+            log_likelihood += gp_ll
+        elif lk == LIK_CHI2:
             buf = np.empty(n)
             for i in range(n):
                 env = 1.0 / (e2[s0 + i] + jitter[s0 + i] ** 2.0)
@@ -456,16 +559,7 @@ def _logprob_kernel(theta, bounds, I, F, gp_out, transit_flux):
         Prot = pv[hyp[0]]
         Pdec = pv[hyp[1]]
         Oamp = pv[hyp[2]]
-        ok = True
-        if misc[6] and not (Pdec ** 2 > (3. / 2. / np.pi) * Oamp ** 2 * Prot ** 2):
-            ok = False
-        if misc[7] and not (Pdec > 2. * Prot):
-            ok = False
-        if misc[8] and not (Pdec > 0.5 * Prot):
-            ok = False
-        if misc[9] and not (Pdec > _fv(I, F, 15)[0] * Prot):
-            ok = False
-        if ok:
+        if _gp_conditions_pass(Prot, Pdec, Oamp, misc[6:], _fv(I, F, 15)[0]):
             n_gp = gp_res.size
             gp_out[0] = Prot
             gp_out[1] = Pdec
@@ -503,16 +597,7 @@ def _logprob_kernel(theta, bounds, I, F, gp_out, transit_flux):
         Oamp = pv[hyp[2]]
         # conditions on the hyper-parameters (check_hyperparameter_values): PyORBIT 12
         # returns -inf from lnlk_compute when one of the requested conditions fails
-        ok = True
-        if misc[6] and not (Pdec ** 2 > (3. / 2. / np.pi) * Oamp ** 2 * Prot ** 2):
-            ok = False
-        if misc[7] and not (Pdec > 2. * Prot):
-            ok = False
-        if misc[8] and not (Pdec > 0.5 * Prot):
-            ok = False
-        if misc[9] and not (Pdec > _fv(I, F, 15)[0] * Prot):
-            ok = False
-        if ok:
+        if _gp_conditions_pass(Prot, Pdec, Oamp, misc[6:], _fv(I, F, 15)[0]):
             log_likelihood += _esp_loglike(_fv(I, F, 31), _iv(I, 32), _fv(I, F, 33), _iv(I, 34),
                                            Prot, Pdec, Oamp, alpha, beta, jsig, gp_res, misc[2])
         else:
@@ -600,6 +685,15 @@ class _Slots:
             self.fix.append(key[3])
         return self.key2slot[key]
 
+    def reserve(self):
+        """Reserve a slot filled after the direct parameter transformations."""
+        index = len(self.op)
+        self.op.append(OP_FIX)
+        self.i0.append(-1)
+        self.i1.append(-1)
+        self.fix.append(0.0)
+        return index
+
     def constant(self, value):
         """A slot holding a constant that is not a parameter of the fit (e.g. a default)."""
         key = (OP_FIX, -1, -1, float(value))
@@ -661,6 +755,24 @@ _TINYGP_MODEL = ('pyorbit.models.tinygp_multidimensional_quasiperiodic_activity'
                  'TinyGP_Multidimensional_QuasiPeriodicActivity')
 
 
+def _gp_conditions(gp):
+    """Resolve the standard hyperparameter checks enabled on a GP."""
+    from pyorbit.models.abstract_gaussian_processes import AbstractGaussianProcesses as AGP
+
+    flags = np.zeros(4, dtype=np.int64)
+    for k, (attr, ref) in enumerate((('hyper_condition', AGP._hypercond_01),
+                                     ('rotdec_condition', AGP._hypercond_02),
+                                     ('halfrotdec_condition', AGP._hypercond_03),
+                                     ('rotdec_factor_condition', AGP._hypercond_04))):
+        fn = getattr(gp, attr)
+        method = getattr(fn, '__func__', fn)
+        if method is ref:
+            flags[k] = 1
+        elif method is not AGP._hypercond_00:
+            raise Unsupported('unknown GP condition in ' + attr)
+    return flags, float(gp.decay_rotation_factor) if flags[3] else 0.0
+
+
 def batched_gp_model(mc):
     """The GP model of this container when it is the tinygp model above, else None."""
     try:
@@ -682,10 +794,18 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
     for by the drivers that evaluate whole batches (emcee, PyDE)."""
     from pyorbit.common.abstract_common import AbstractCommon
     from pyorbit.common.dataset import Dataset
+    from pyorbit.common.limb_darkening import LimbDarkening_2Pam
     from pyorbit.models.abstract_model import AbstractModel
     from pyorbit.models.keplerian_modelling import RVkeplerian
     from pyorbit.models.pytransit_transit import PyTransit_Transit
+    from pyorbit.models.pytransit_transit_ttv import PyTransit_Transit_TTV
+    from pyorbit.models.pytransit_transit_ttv_ancillary import PyTransit_Transit_TTV_Ancillary
+    from pyorbit.models.pytransit_transit_ttv_subset import PyTransit_Transit_TTV_Subset
+    from pyorbit.models.pytransit_transit_ttv_tclist import PyTransit_Transit_TTV_TClist
 
+    grouped_ttv = (PyTransit_Transit_TTV_Ancillary, PyTransit_Transit_TTV_Subset,
+                   PyTransit_Transit_TTV_TClist)
+    pytransit_models = (PyTransit_Transit, PyTransit_Transit_TTV) + grouped_ttv
     if mc.bounds is None or mc.ndim == 0:
         raise Unsupported('model container not set up')
     import pyorbit.common.gpu_backend as gpu_backend
@@ -704,17 +824,43 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
     pk = _Packer()
     pr_slot, pr_kind, pr_group, pr_par = [], [], [], []
     group = [0]
+    ephemeris_by_name = {}
+    ephemeris_slots, ephemeris_ptr, ephemeris_sources = [], [0], []
+    ephemeris_weights, ephemeris_bounds = [], []
+    for name in getattr(mc, 'linear_ephemeris_planets', ()):
+        ephemeris = mc.common_models[name].linear_ephemeris
+        derived = {pam: slots.reserve() for pam in ('P', 'Tc')}
+        ephemeris_by_name[name] = derived
+        ephemeris_slots.extend(derived.values())
+        ephemeris_sources.extend(slots.get(*source) for source in ephemeris.sources)
+        ephemeris_ptr.append(len(ephemeris_sources))
+        ephemeris_weights.extend(ephemeris.coefficients.T.ravel())
+        for pam in derived:
+            ephemeris_bounds.extend(ephemeris.bounds.get(pam, (-np.inf, np.inf)))
 
-    def add_common_priors(model):
-        """AbstractCommon.return_priors"""
-        if not (_is_plain(model, 'convert', AbstractCommon) and _is_plain(model, 'return_priors', AbstractCommon)):
+    def common_parameters(name, model):
+        indices = dict(ephemeris_by_name.get(name, {}))
+        for pam, index in model.parameter_index.items():
+            indices[pam] = slots.get(model.transformation[pam], model.fixed, index)
+        return indices
+
+    def add_common_priors(model, name=None):
+        """AbstractCommon.return_priors and the additional sampled Kipping priors."""
+        kipping_prior_method = isinstance(model, LimbDarkening_2Pam) and _is_plain(
+            model, 'return_priors', LimbDarkening_2Pam)
+        if not _is_plain(model, 'convert', AbstractCommon) or not (
+                _is_plain(model, 'return_priors', AbstractCommon) or kipping_prior_method):
             raise Unsupported('custom convert/return_priors in ' + type(model).__name__)
         if getattr(model, 'multivariate_priors', False):
             raise Unsupported('multivariate priors')
-        for pam in model.parameter_index:
-            s = slots.get(model.transformation[pam], model.fixed, model.parameter_index[pam])
+        indices = common_parameters(name, model)
+        if kipping_prior_method:
+            for pam in ('ld_q1', 'ld_q2'):
+                if pam in model.sampler_parameters and pam not in indices:
+                    indices[pam] = slots.get(model.transformation[pam], model.fixed, model.sampler_parameters[pam])
+        for pam, slot in indices.items():
             code, par = _prior_entry(model.prior_kind[pam], model.bounds[pam], model.prior_pams[pam])
-            pr_slot.append(s)
+            pr_slot.append(slot)
             pr_kind.append(code)
             pr_group.append(group[0])
             pr_par.extend(par)
@@ -750,6 +896,8 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
             cm = mc.common_models[cref]
             if pam in cm.parameter_index:
                 return slots.get(cm.transformation[pam], cm.fixed, cm.parameter_index[pam])
+            if pam in ephemeris_by_name.get(cref, {}):
+                return ephemeris_by_name[cref][pam]
         return None
 
     def check_generic_model(model, model_name):
@@ -770,9 +918,10 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
     for name, model in mc.common_models.items():
         if model.model_class != 'planet':
             continue
-        if 'P' not in model.parameter_index:
+        period_slot = common_slot((name,), 'P')
+        if period_slot is None:
             raise Unsupported('planet without period')
-        pl_P.append(slots.get(model.transformation['P'], model.fixed, model.parameter_index['P']))
+        pl_P.append(period_slot)
         if name in mc.ordered_planets:
             o = mc.ordered_planets[name]
             if not (isinstance(o, (int, np.integer)) and 0 <= int(o) < len(mc.ordered_planets)):
@@ -797,19 +946,25 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
 
     # ---------------- common priors ----------------
     for name, model in mc.common_models.items():
-        add_common_priors(model)
+        add_common_priors(model, name)
 
-    # ---------------- GP model (at most one, spleaf_multidimensional_esp) ----------------
+    # Independent GPs can coexist with one delayed multiseries GP.
     gp_name = None
     gp_model = None
-    for dname, dataset in mc.dataset_dict.items():
-        for model_name in dataset.models:
-            m = mc.models.get(model_name, None)
-            if m is not None and getattr(m, 'internal_likelihood', False):
-                if gp_name is None:
-                    gp_name, gp_model = model_name, m
-                elif gp_name != model_name:
-                    raise Unsupported('more than one internal-likelihood model')
+    for dataset in mc.dataset_dict.values():
+        if 'none' in dataset.models or 'None' in dataset.models:
+            continue
+        gp_names = [name for name in dataset.models if getattr(mc.models[name], 'internal_likelihood', False)]
+        if len(gp_names) > 1:
+            raise Unsupported('more than one GP for dataset ' + dataset.name_ref)
+        for model_name in gp_names:
+            m = mc.models[model_name]
+            if type(m) in _INDEPENDENT_GP_MODELS:
+                continue
+            if gp_name is None:
+                gp_name, gp_model = model_name, m
+            elif gp_name != model_name:
+                raise Unsupported('more than one delayed GP model')
 
     gp_kind = None
     if gp_model is not None:
@@ -849,6 +1004,12 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
     gp_datasets = {}
     offset = 0
     ds_names = list(mc.dataset_dict.keys())
+    celerite_terms = []
+    celerite_ranges = np.zeros((len(ds_names), 2), dtype=np.int64)
+    independent_gp_checks = np.zeros((len(ds_names), 6), dtype=np.int64)
+    spleaf_single_terms = np.zeros((len(ds_names), 5), dtype=np.int64)
+    spleaf_single_order = []
+    spleaf_single_jitter = []
     for d, (dname, dataset) in enumerate(mc.dataset_dict.items()):
         if type(dataset) is not Dataset:
             raise Unsupported('dataset class ' + type(dataset).__name__)
@@ -889,6 +1050,64 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
             check_generic_model(model, model_name)
             if getattr(model, 'residuals_analysis', False):
                 raise Unsupported('residuals_analysis model ' + model_name)
+            model_type = type(model)
+            if model_type in _INDEPENDENT_GP_MODELS:
+                parameters = {}
+                for ref in model.common_ref:
+                    parameters.update(common_parameters(ref, mc.common_models[ref]))
+                for pam, index in model.parameter_index.get(dname, {}).items():
+                    parameters[pam] = slots.get(model.transformation[dname][pam], model.fixed, index)
+
+                zero = slots.constant(0.0)
+                if model_type in _CELERITE_MODELS:
+                    x = dataset.x0
+                    if n == 0 or not np.all(np.isfinite(x)) or np.any(x[1:] < x[:-1]):
+                        raise Unsupported('invalid Celerite2 time axis in ' + dname)
+                    terms = _celerite_components(model, parameters, slots.constant)
+                    if not terms:
+                        raise Unsupported('empty Celerite2 kernel in ' + model_name)
+
+                    start = len(celerite_terms)
+                    celerite_terms.extend(terms)
+                    celerite_ranges[d] = (start, len(celerite_terms))
+                    if terms[0][0] == SHO_DECAY:
+                        flags, factor = _gp_conditions(model)
+                        oamp = parameters['Oamp'] if flags[0] else zero
+                        independent_gp_checks[d] = (*flags, oamp, slots.constant(factor))
+                    lik = LIK_CELERITE
+                    continue
+
+                order = model._sorting_mask[dname]
+                times = dataset.x0[order]
+                if n == 0 or not np.all(np.isfinite(times)) or np.any(times[1:] < times[:-1]):
+                    raise Unsupported('invalid S+LEAF time axis in ' + dname)
+
+                # Independent S+LEAF uses the first jitter value of each
+                # native InstrumentJitter mask, including in an unsorted input.
+                jitter_sources = np.full(n, -1, dtype=np.int64)
+                for sorted_mask, mask in zip(model._sorted_jitter_mask[dname], model._unsort_jitter_mask[dname]):
+                    source = np.flatnonzero(mask)
+                    if source.size == 0 or np.any(jitter_sources[sorted_mask] >= 0):
+                        raise Unsupported('invalid S+LEAF jitter masks in ' + dname)
+                    jitter_sources[sorted_mask] = offset + source[0]
+
+                start = len(spleaf_single_order)
+                spleaf_single_order.extend(offset + order)
+                spleaf_single_jitter.extend(jitter_sources)
+                flags, factor = _gp_conditions(model)
+                if model_type is SPLEAF_ESP:
+                    model.update_parameter_values(parameters)
+                    amp, period, decay, harmonics = 'Hamp', 'Prot', 'Pdec', model.n_harmonics
+                    oamp = parameters['Oamp']
+                    lik = LIK_SPLEAF_ESP
+                else:
+                    model.update_parameter_values(parameters, replace_rotation='sho_scale', replace_decay='sho_decay')
+                    amp, period, decay, harmonics = 'sho_sigma', 'sho_scale', 'sho_decay', 0
+                    oamp = parameters['Oamp'] if flags[0] else zero
+                    lik = LIK_SPLEAF_SHO
+                spleaf_single_terms[d] = (start, parameters[amp], parameters[period], parameters[decay], harmonics)
+                independent_gp_checks[d] = (*flags, oamp, slots.constant(factor))
+                continue
             if getattr(model, 'internal_likelihood', False):
                 lik = LIK_GP
                 continue
@@ -909,12 +1128,16 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
                 continue
             if getattr(model, 'jitter_model', False):
                 raise Unsupported('jitter model ' + model_name)
-            if type(model) is PyTransit_Transit:
+            if type(model) in pytransit_models:
                 if not model.use_roadrunner or model.limb_darkening_model != 'quadratic':
                     raise Unsupported('PyTransit without quadratic RoadRunner')
-                if (model.ldvars != {'ld_c1': 0, 'ld_c2': 1} or model.list_pams_dataset
-                        or not model.unitary_model or model.normalization_model):
+                if model.ldvars != {'ld_c1': 0, 'ld_c2': 1} or not model.unitary_model or model.normalization_model:
                     raise Unsupported('custom PyTransit model ' + model_name)
+
+                has_normalization = True
+                multi_epoch = type(model) in grouped_ttv
+                if multi_epoch and not model.number_of_transits[dname]:
+                    continue
                 from pyorbit.fast import _import_with_cache
                 try:
                     roadrunner = _import_with_cache('pyorbit.fast.roadrunner')
@@ -923,14 +1146,13 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
 
                 parameter_slots = {}
                 for ref in model.common_ref:
-                    common = mc.common_models[ref]
-                    for pam, index in common.parameter_index.items():
-                        parameter_slots[pam] = slots.get(common.transformation[pam], common.fixed, index)
-                roadrunner_transits.append(roadrunner.RoadRunnerTransit(
-                    model, dataset, transit_offset, parameter_slots))
+                    parameter_slots.update(common_parameters(ref, mc.common_models[ref]))
+                for pam in model.list_pams_dataset:
+                    parameter_slots[pam] = model_slot(pam)
+                transit_class = roadrunner.RoadRunnerTTV if multi_epoch else roadrunner.RoadRunnerTransit
+                roadrunner_transits.append(transit_class(model, dataset, transit_offset, parameter_slots))
                 model_steps.append((STEP_TRANSIT, d, transit_offset))
                 transit_offset += n
-                has_normalization = True
                 continue
             if model.unitary_model or model.normalization_model:
                 raise Unsupported('unitary/normalization model ' + model_name)
@@ -992,31 +1214,17 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
     pk.set('model_steps', model_steps)
     pk.set('normalized_datasets', normalized_datasets)
     systematics.pack(pk)
+    pk.set('celerite_ranges', celerite_ranges)
+    pk.set('celerite_terms', celerite_terms)
+    pk.set('independent_gp_checks', independent_gp_checks)
+    pk.set('spleaf_single_terms', spleaf_single_terms)
+    pk.set('spleaf_single_order', spleaf_single_order)
+    pk.set('spleaf_single_jitter', spleaf_single_jitter)
 
     misc = np.zeros(10, dtype=np.int64)
     misc_f = np.zeros(1)
     misc[0] = len(mc.ordered_planets)
     gp_pos = -np.ones(ntot, dtype=np.int64)
-
-    def gp_conditions(gp):
-        """Conditions on the hyper-parameters: PyORBIT 12 enforces in lnlk_compute those
-        requested in the YAML file (each attribute is the condition or the always-true one)."""
-        from pyorbit.models.abstract_gaussian_processes import AbstractGaussianProcesses as AGP
-
-        def is_cond(fn, ref):
-            return getattr(fn, '__func__', fn) is getattr(ref, '__func__', ref)
-
-        for k, (attr, ref) in enumerate((('hyper_condition', AGP._hypercond_01),
-                                         ('rotdec_condition', AGP._hypercond_02),
-                                         ('halfrotdec_condition', AGP._hypercond_03),
-                                         ('rotdec_factor_condition', AGP._hypercond_04))):
-            fn = getattr(gp, attr)
-            if is_cond(fn, ref):
-                misc[6 + k] = 1
-            elif not is_cond(fn, AGP._hypercond_00):
-                raise Unsupported('unknown GP condition in ' + attr)
-        if misc[9]:
-            misc_f[0] = float(gp.decay_rotation_factor)
 
     if gp_kind == 'tinygp':
         # the points of the GP are the data sets one after the other, in the order in which
@@ -1071,7 +1279,7 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
         misc[1] = 1
         misc[3] = nser
         misc[5] = 1          # the GP term is evaluated outside the compiled kernel
-        gp_conditions(gp)
+        misc[6:10], misc_f[0] = _gp_conditions(gp)
 
     if gp_kind == 'spleaf':
         gp = gp_model
@@ -1144,7 +1352,7 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
         misc[3] = nser
         misc[4] = jit_src.size
 
-        gp_conditions(gp)
+        misc[6:10], misc_f[0] = _gp_conditions(gp)
 
     pk.set('gp_pos', gp_pos)
     pk.set('misc', misc)
@@ -1163,9 +1371,16 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
     pk.set('pl_order', pl_order)
     pk.set('pl_b', pl_b)
     pk.set('pl_R', pl_R)
+    pk.set('ephemeris_slots', ephemeris_slots)
+    pk.set('ephemeris_ptr', ephemeris_ptr)
+    pk.set('ephemeris_sources', ephemeris_sources)
+    pk.set('ephemeris_weights', ephemeris_weights)
+    pk.set('ephemeris_bounds', ephemeris_bounds)
 
     I, F = pk.pack()
-    plan = FastPlan(I, F, mc.ndim, gp_model is not None, roadrunner_transits)
+    has_gp = gp_model is not None or bool(celerite_terms) or bool(spleaf_single_order)
+    plan = FastPlan(I, F, mc.ndim, has_gp, roadrunner_transits,
+                    has_independent_gp=bool(celerite_terms or spleaf_single_order))
     gp_text = ', S+LEAF GP' if gp_kind == 'spleaf' else ''
     if gp_kind == 'tinygp':
         from pyorbit.fast.tinygp_batch import TinygpBatch
@@ -1180,6 +1395,10 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
         idx = tuple(int(i) for i in (slots.i0[s], slots.i1[s]) if i >= 0)
         if idx and idx not in plan.ecc_theta:
             plan.ecc_theta.append(idx)
+    if celerite_terms:
+        gp_text += ', Celerite2 GP'
+    if spleaf_single_order:
+        gp_text += ', independent S+LEAF GP'
     transit_text = ', PyTransit RoadRunner' if roadrunner_transits else ''
     plan.description ='PyORBIT-fast: compiled likelihood enabled ({0} parameters, {1} data points{2}{3})'.format(
         mc.ndim, ntot, gp_text, transit_text)
@@ -1192,12 +1411,13 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
 
 class FastPlan(object):
 
-    def __init__(self, I, F, ndim, has_gp, roadrunner_transits=()):
+    def __init__(self, I, F, ndim, has_gp, roadrunner_transits=(), has_independent_gp=False):
         import hashlib
         self.I = I
         self.F = F
         self.ndim = ndim
         self.has_gp = has_gp
+        self.has_independent_gp = has_independent_gp
         h = hashlib.sha1(I.tobytes())
         h.update(F.tobytes())
         h.update(str(ndim).encode())
@@ -1222,7 +1442,10 @@ class FastPlan(object):
         if self.gp_ext is not None or self.roadrunner_transits:
             lp, ll = self.logprob_batch(mc, th.reshape(1, -1), parallel=False)
             return float(lp[0]), float(ll[0])
-        return _logprob_kernel(th, mc.bounds, self.I, self.F, _NO_GP_OUT, _NO_GP_OUT)
+        lp, ll = _logprob_kernel(th, mc.bounds, self.I, self.F, _NO_GP_OUT, _NO_GP_OUT)
+        if self.has_independent_gp and np.isnan(ll):
+            return mc._log_priors_likelihood_python(th)
+        return lp, ll
 
     def _transit_flux(self, thetas, bounds, parallel):
         if not self.roadrunner_transits:
@@ -1256,6 +1479,9 @@ class FastPlan(object):
             if rows.size:
                 ll[rows] += self.gp_ext(gp_out[rows])
                 ll[rows[np.isnan(ll[rows])]] = -np.inf
+        if self.has_independent_gp:
+            for row in np.flatnonzero(np.isnan(ll)):
+                lp[row], ll[row] = mc._log_priors_likelihood_python(thetas[row])
         return lp, ll
 
     def log_priors_batch(self, mc, thetas):

@@ -10,6 +10,8 @@ except (ModuleNotFoundError,ImportError):
 
 class Batman_Transit_TTV(AbstractModel, AbstractTransit):
 
+    individual_transit_ttv = True
+
     def __init__(self, *args, **kwargs):
         # this calls all constructors up to AbstractModel
         super().__init__(*args, **kwargs)

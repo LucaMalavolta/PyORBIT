@@ -13,6 +13,8 @@ except (ModuleNotFoundError,ImportError):
 
 class PyTransit_Transit_TTV(AbstractModel, AbstractTransit):
 
+    individual_transit_ttv = True
+
     def __init__(self, *args, **kwargs):
 
         super().__init__(*args, **kwargs)

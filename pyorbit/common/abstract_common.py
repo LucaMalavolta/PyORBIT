@@ -190,12 +190,19 @@ class AbstractCommon(object):
 
     def convert(self, theta):
         parameter_values = {}
+        ephemeris = getattr(self, 'linear_ephemeris', None)
+        if ephemeris is not None:
+            parameter_values.update(ephemeris.evaluate(theta))
         for pam in self.parameter_index:
             parameter_values[pam] = self.transformation[pam](
                 theta, self.fixed, self.parameter_index[pam])
         return parameter_values
 
-    def convert_with_name(self, theta, name):
+    def convert_with_name(self, theta, name, parameter_values=None):
+        if parameter_values is None and getattr(self, 'linear_ephemeris', None) is not None:
+            parameter_values = self.convert(theta)
+        if parameter_values is not None:
+            return {name + '__' + pam: value for pam, value in parameter_values.items()}
         parameter_values = {}
         for pam in self.parameter_index:
             parameter_values[name + '__' + pam] = self.transformation[pam](
@@ -238,7 +245,7 @@ class AbstractCommon(object):
                            ] = start_converted
 
 
-    def return_priors(self, theta):
+    def return_priors(self, theta, parameter_value=None):
         """Compute the prior probability for a given set of input parameters
 
         return_priors is defined in the common models because, differently
@@ -254,7 +261,8 @@ class AbstractCommon(object):
 
         prior_out = 0.00
 
-        parameter_value = self.convert(theta)
+        if parameter_value is None:
+            parameter_value = self.convert(theta)
 
         """ Preserving backcompatibility with version 8
         #TODO: to be simplified in the next version

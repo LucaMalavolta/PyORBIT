@@ -38,6 +38,58 @@ mid-times are fitted as independent `Tc` parameters.
 
 
 
+### Linear ephemeris from the sampled transit times
+
+Set `use_linear_ephemeris: True` on each planet that should use this option.
+It works with all four TTV model families below. At each joint light-curve and
+RV likelihood evaluation, PyORBIT fits `Tc + N * P` to that planet's sampled
+mid-transit times. The transit model uses the derived period for the transit
+shape and the individual mid-times for the transit centers. The Keplerian RV
+component for that planet uses both derived values.
+
+Use orbital cycle numbers as the transit IDs, preserving gaps for missing
+transits. The reference `Tc` is the ephemeris at cycle zero. PyORBIT needs at
+least two distinct observed IDs per enabled planet. Each ID has equal weight
+in the straight-line fit. If there are multiple independently fitted times
+for an ID, PyORBIT averages them first. A shared fitted time is counted once.
+
+For `_subset`, `_ancillary` and `_tclist`, the existing transit IDs supply
+the cycle numbers. For one file per transit, put `id_transit` under the input
+dataset:
+
+```yaml
+inputs:
+  LCdata_transit00:
+    file: individual_transits/lc_transit00.dat
+    kind: photometry
+    models: lc_model
+    id_transit: 0
+
+common:
+  planets:
+    b:
+      orbit: keplerian
+      use_linear_ephemeris: True
+```
+
+If one input contains individual-transit models for multiple planets, use an
+ID mapping such as `id_transit: {b: 0, c: 3}`. The example above shows one
+of the required transit datasets. Add the RV dataset and refer to the same
+planet name in the `radial_velocities` model.
+
+With the flag enabled, remove any `fixed.P` and `fixed.Tc` from the planet
+definition. Optional `boundaries.P` and `boundaries.Tc` constrain the derived
+values. Check that the `Tc` limits refer to cycle zero in the same time system
+as the data. The existing per-transit timing boundaries and priors still
+apply. `pyorbit_results` exports the derived `P` and `Tc` from the stored
+samples. The flag defaults to `False`, and the one-file-per-transit models
+only require `id_transit` when it is enabled.
+
+The [joint two-planet photometry and RV example](https://github.com/LucaMalavolta/PyORBIT_examples/tree/main/ttv_measurement#joint-photometry-and-radial-velocities-with-two-planets)
+includes the YAML for both planets, tracked synthetic observations, and
+commands to run the fit and inspect the derived ephemerides with
+`pyorbit_results`.
+
 ### Model families
 
 | Workflow | Batman model | PyTransit model | Transit-time parameters |
