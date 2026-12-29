@@ -5,6 +5,7 @@ from pyorbit.subroutines.common import *
 from pyorbit.models.abstract_model import AbstractModel
 
 import pyorbit.subroutines.kepler_exo as kepler_exo
+from pyorbit.subroutines.transformations import _prepare_planet_parametrization
 
 from scipy.stats import norm
 
@@ -793,6 +794,7 @@ class TransitTimeKeplerian(AbstractModel):
             self.list_pams_common.update(["mean_long"])
             self.list_pams_common.update(["e"])
             self.list_pams_common.update(["omega"])
+            _prepare_planet_parametrization(self, mc, **kwargs)
             # mean longitude = argument of pericenter + mean anomaly at reference_time
 
         try:
