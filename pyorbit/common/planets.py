@@ -247,6 +247,7 @@ class CommonPlanets(AbstractCommon):
     recenter_pams = {'mean_long', 'omega', 'Omega'}
 
     """ Class attribute, so that it is defined for planets saved by previous versions as well """
+    eccentricity_vector = ('e_coso', 'e_sino', 'sre_coso', 'sre_sino')
     use_transit_duration = False
     use_linear_ephemeris = False
     linear_ephemeris = None
@@ -523,6 +524,25 @@ class CommonPlanets(AbstractCommon):
 
         return
 
+
+    def return_priors(self, theta, parameter_value=None):
+        """ define_derived_parameters replaces the eccentricity vector with e and omega in
+        self.parameter_index, so the inherited method evaluates only the priors on e and omega.
+        The priors on the sampled e_coso, e_sino, sre_coso and sre_sino are added here. """
+
+        if parameter_value is None:
+            parameter_value = self.convert(theta)
+
+        prior_out = super().return_priors(theta, parameter_value)
+
+        for pam in self.eccentricity_vector:
+            if pam in self.sampler_parameters and pam not in self.parameter_index:
+                value = self.transformation[pam](
+                    theta, self.fixed, self.sampler_parameters[pam])
+                prior_out += giveback_priors(
+                    self.prior_kind[pam], self.bounds[pam], self.prior_pams[pam], value)
+
+        return prior_out
 
     def define_starting_point_from_derived(self, starting_point, var_sampler):
         r"""
