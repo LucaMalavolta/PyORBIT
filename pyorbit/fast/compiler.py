@@ -858,6 +858,8 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
         if getattr(model, 'multivariate_priors', False):
             raise Unsupported('multivariate priors')
         indices = common_parameters(name, model)
+        if planet_prior_method and model.has_periodic_omega_prior():
+            raise Unsupported('prior on the derived argument of pericenter')
         if kipping_prior_method or planet_prior_method:
             for pam in ('ld_q1', 'ld_q2') if kipping_prior_method else model.eccentricity_vector:
                 if pam in model.sampler_parameters and pam not in indices:

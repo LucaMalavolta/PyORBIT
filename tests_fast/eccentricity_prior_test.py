@@ -1,5 +1,6 @@
-"""Priors on the eccentricity vector in MCMC fits. The priors on the sampled sre_coso, sre_sino,
-e_coso and e_sino must enter the log-prior, and the compiled log-prior must give the same values.
+"""Priors on the eccentricity vector and on the argument of pericenter in MCMC fits. The priors on the sampled
+sre_coso, sre_sino, e_coso and e_sino must enter the log-prior, and a prior on the derived omega must not depend
+on the choice between 270 and -90 degrees. The compiled log-prior must give the same values or not be used.
 
     python eccentricity_prior_test.py
 """
@@ -61,6 +62,19 @@ for parametrization, names in (('Eastman2013', ('sre_coso', 'sre_sino')), ('Ford
     report(parametrization, np.isclose(difference, 4.), 'log-prior(0) - log-prior(2 sigma) = {0:.3f}, expected 4'.format(difference))
     if mc.fast_setup(verbose=False):
         theta = log_prior(mc, **{name: 0.1 for name in names})[1]
+        report('    compiled', np.isclose(mc.fast_log_priors_batch(theta[None, :])[0], mc.log_priors(theta)))
+
+for center in (270., -90., 45., 200.):
+    mc = fit({'priors': {'omega': ['Gaussian', center, 10.]}})
+    angle = np.radians(center + 10.)
+    difference = log_prior(mc, sre_coso=0.3 * np.cos(angle - np.radians(10.)), sre_sino=0.3 * np.sin(angle - np.radians(10.)))[0] \
+        - log_prior(mc, sre_coso=0.3 * np.cos(angle), sre_sino=0.3 * np.sin(angle))[0]
+    top = log_prior(mc, sre_coso=0.3 * np.cos(np.radians(center)), sre_sino=0.3 * np.sin(np.radians(center)))[0]
+    far = log_prior(mc, sre_coso=0.3 * np.cos(np.radians(center + 90.)), sre_sino=0.3 * np.sin(np.radians(center + 90.)))[0]
+    report('omega prior at {0:.0f}'.format(center), np.isclose(difference, 0.5) and np.isclose(top - far, 40.5),
+           'log-prior(center) - log-prior(1 sigma) = {0:.3f}, expected 0.5'.format(difference))
+    if mc.fast_setup(verbose=False):
+        theta = log_prior(mc, sre_coso=0.3 * np.cos(np.radians(center)), sre_sino=0.3 * np.sin(np.radians(center)))[1]
         report('    compiled', np.isclose(mc.fast_log_priors_batch(theta[None, :])[0], mc.log_priors(theta)))
 
 print('FAIL' if failed else 'PASS')

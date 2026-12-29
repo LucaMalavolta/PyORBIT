@@ -528,10 +528,17 @@ class CommonPlanets(AbstractCommon):
     def return_priors(self, theta, parameter_value=None):
         """ define_derived_parameters replaces the eccentricity vector with e and omega in
         self.parameter_index, so the inherited method evaluates only the priors on e and omega.
-        The priors on the sampled e_coso, e_sino, sre_coso and sre_sino are added here. """
+        The priors on the sampled e_coso, e_sino, sre_coso and sre_sino are added here.
+        The derived omega is between -180 and 180 degrees: a prior centred outside this range
+        is evaluated at the equivalent angle closest to its centre. """
 
         if parameter_value is None:
             parameter_value = self.convert(theta)
+
+        if self.has_periodic_omega_prior():
+            parameter_value = dict(parameter_value)
+            center = self.prior_pams['omega'][0]
+            parameter_value['omega'] = center + (parameter_value['omega'] - center + 180.) % 360. - 180.
 
         prior_out = super().return_priors(theta, parameter_value)
 
@@ -543,6 +550,10 @@ class CommonPlanets(AbstractCommon):
                     self.prior_kind[pam], self.bounds[pam], self.prior_pams[pam], value)
 
         return prior_out
+
+    def has_periodic_omega_prior(self):
+        return 'omega' in self.parameter_index and 'omega' not in self.sampler_parameters \
+            and 'omega' not in self.fix_list and self.prior_kind['omega'] in ('Gaussian', 'Normal')
 
     def define_starting_point_from_derived(self, starting_point, var_sampler):
         r"""
