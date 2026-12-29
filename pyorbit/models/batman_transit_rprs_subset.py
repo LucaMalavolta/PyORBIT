@@ -92,7 +92,7 @@ class Batman_Transit_RpRs_Subset(AbstractModel, AbstractTransit):
 
             self.transfer_parameter_properties(mc, dataset, par_original, par_subset, dataset_pam=True)
 
-            sub_dataset = dataset.x[(dataset.submodel_id == i_sub)]
+            sub_dataset = dataset.x0[(dataset.submodel_id == i_sub)]
 
             if kwargs[dataset.name_ref].get('boundaries', False):
                 par_update = kwargs[dataset.name_ref]['boundaries'].get(par_subset, [0.00001, 0.5])
