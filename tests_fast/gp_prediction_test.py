@@ -1,5 +1,6 @@
 """The uncertainty of the GP prediction written by pyorbit_results (compute_gp_variance) must be the standard
-deviation given by the covariance matrix, whatever the package of the kernel.
+deviation given by the covariance matrix, whatever the package of the kernel, and tinygp_sho must agree with
+celerite2_sho.
 
     python gp_prediction_test.py
 """
@@ -71,6 +72,13 @@ for name, tolerance in (('gp_quasiperiodic', 1e-6), ('gp_quasiperiodic_alternati
                         ('spleaf_esp', 0.1)):
     ratio = predict(name)[1] / expected
     report(name, np.max(np.abs(ratio - 1.)) < tolerance, 'std / expected between {0:.4f} and {1:.4f}'.format(ratio.min(), ratio.max()))
+
+rng = np.random.default_rng(2)
+reference = predict('celerite2_sho')
+rng = np.random.default_rng(2)
+result = predict('tinygp_sho')
+error = max(np.max(np.abs(result[i] - reference[i])) for i in range(2))
+report('tinygp_sho against celerite2_sho', error < 1e-6, 'largest difference {0:.1e}'.format(error))
 
 print('FAIL' if failed else 'PASS')
 sys.exit(int(failed))

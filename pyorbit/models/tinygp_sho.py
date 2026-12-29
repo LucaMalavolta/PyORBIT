@@ -147,8 +147,8 @@ class TinyGaussianProcess_SHO(AbstractModel, AbstractGaussianProcesses):
             x0_predict = x0[sorting_predict]
         )
 
-        mu = np.empty_like(sorting_predict)
-        std = np.empty_like(sorting_predict)
+        mu = np.empty(np.size(sorting_predict), dtype=np.double)
+        std = np.empty(np.size(sorting_predict), dtype=np.double)
 
         gp = _build_tinygp_sho(theta_dict)
         _, cond_gp = gp.condition(theta_dict['y'], theta_dict['x0_predict'])
