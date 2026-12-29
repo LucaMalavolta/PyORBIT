@@ -423,8 +423,22 @@ def nested_sampling_prior_prepare(kind, bounds, pams, space):
     if kind == 'Uniform':
         return bounds
 
-    if kind in ['Gaussian', 'Normal', 'HalfGaussian',  'PositiveHalfGaussian', 'NegativeHalfGaussian','BetaDistribution', 'Beta']:
+    if kind in ['Gaussian', 'Normal', 'HalfGaussian',  'PositiveHalfGaussian', 'NegativeHalfGaussian']:
         return pams
+
+    if kind in ['BetaDistribution', 'Beta']:
+        """ giveback_priors defines the distribution between the boundaries (in physical units) """
+        if space in ['Log_Base2', 'Logarithmic']:
+            bounds = np.exp2(bounds)
+        elif space == 'Log_Base10':
+            bounds = np.power(10., bounds)
+        elif space == 'Log_Natural':
+            bounds = np.exp(bounds)
+        elif space == 'Sine_Angle':
+            bounds = np.sort(np.arcsin(bounds) * constants.rad2deg)
+        elif space == 'Cosine_Angle':
+            bounds = np.sort(np.arccos(bounds) * constants.rad2deg)
+        return [pams[0], pams[1], bounds[0], bounds[1]]
 
     """ All the following priors are defined only if the variable is sampled in the Natural space"""
     if space != 'Linear':
@@ -521,7 +535,7 @@ def nested_sampling_prior_compute(val, kind, coeff, space):
             return np.cos(x_new*constants.deg2rad)
 
     if kind in ['BetaDistribution', 'Beta']:
-        x_new = stats.beta.ppf(val, coeff[0], coeff[1])
+        x_new = coeff[2] + (coeff[3] - coeff[2]) * stats.beta.ppf(val, coeff[0], coeff[1])
 
         if space == 'Linear':
             return x_new

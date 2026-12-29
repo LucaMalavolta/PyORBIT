@@ -44,7 +44,8 @@ def dataset(x, y, e, jitter=-1., offset=-1., subset=-1.):
 
 cube = np.array([0.001, 0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.999])
 cases = (('Jeffreys', [0.01, 100.], [0.]), ('Jeffreys', [0.001, 1000.], [0.]), ('ModifiedJeffreys', [0., 999.], [1.]),
-         ('WhiteNoisePrior', [0., 99.], [0.1]), ('TruncatedRayleigh', [0., 1.], [0.2]))
+         ('WhiteNoisePrior', [0., 99.], [0.1]), ('TruncatedRayleigh', [0., 1.], [0.2]), ('Beta', [0., 0.5], [2., 3.]),
+         ('Beta', [0., 1.], [0.867, 3.03]))
 for kind, bounds, pams in cases:
     grid = bounds[0] + (bounds[1] - bounds[0]) * np.linspace(0., 1., 400001)[1:-1]
     if kind == 'Jeffreys':
