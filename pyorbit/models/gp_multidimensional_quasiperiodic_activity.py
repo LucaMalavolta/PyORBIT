@@ -367,7 +367,7 @@ class GP_Multidimensional_QuasiPeriodicActivity(AbstractModel, AbstractGaussianP
             if faster_computation:
                 Kss = self._compute_cov_diag(t_predict)
             else:
-                Kss = np.diag(cov_matrix)
+                Kss = np.diag(cov_matrix) - self._dataset_ej2
             cov_matrix = None
 
             std = np.sqrt(np.array(Kss - KsB_dot_diag).flatten())

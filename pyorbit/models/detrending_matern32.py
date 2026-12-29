@@ -170,7 +170,11 @@ class Detrending_Matern32(AbstractModel):
         env = np.sqrt(dataset.e ** 2.0 + dataset.jitter ** 2.0)
         self.gp[dataset.name_ref].set_parameter_vector(gp_pams)
         self.gp[dataset.name_ref].compute(self.gp_rvector[dataset.name_ref], env)
-        return self.gp[dataset.name_ref].predict(dataset.residuals, gp_rvector, return_cov=return_covariance, return_var=return_variance)
+        prediction = self.gp[dataset.name_ref].predict(dataset.residuals, gp_rvector, return_cov=return_covariance, return_var=return_variance)
+        if return_variance and not return_covariance:
+            # as in all the other GP models, the second output is the standard deviation
+            return prediction[0], np.sqrt(np.maximum(prediction[1], 0.))
+        return prediction
 
     def sample_conditional(self, parameter_values, dataset, x0_input=None):
 
