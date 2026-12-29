@@ -438,6 +438,13 @@ def nested_sampling_prior_prepare(kind, bounds, pams, space):
         print()
         quit()
 
+    """ The inverse cumulative functions of these priors are analytic """
+    if kind in ['Jeffreys', 'TruncatedJeffreys']:
+        return bounds
+
+    if kind in ['ModifiedJeffreys', 'TruncatedModifiedJeffreys', 'WhiteNoisePrior']:
+        return [bounds[0], bounds[1], pams[0]]
+
     x_var = np.linspace(0.000000, 1.000000, num=10001, endpoint=True, dtype=np.double)*(bounds[1]-bounds[0]) + bounds[0]
     area = np.zeros(len(x_var), dtype=np.double)
 
@@ -528,6 +535,12 @@ def nested_sampling_prior_compute(val, kind, coeff, space):
             return np.sin(x_new*constants.deg2rad)
         elif space == 'Cosine_Angle':
             return np.cos(x_new*constants.deg2rad)
+
+    if kind in ['Jeffreys', 'TruncatedJeffreys']:
+        return coeff[0] * (coeff[1] / coeff[0])**val
+
+    if kind in ['ModifiedJeffreys', 'TruncatedModifiedJeffreys', 'WhiteNoisePrior']:
+        return (coeff[2] + coeff[0]) * ((coeff[2] + coeff[1]) / (coeff[2] + coeff[0]))**val - coeff[2]
 
     return splev(val, coeff)
 
