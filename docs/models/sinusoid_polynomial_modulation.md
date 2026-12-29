@@ -12,7 +12,7 @@ envelope,
 ```{math}
 :label: sinusoid_polynomial_modulation_equation
 
-f(t) = A\,\sin\!\left(\frac{t-T_\mathrm{ref}}{P}-\phi\right)
+f(t) = A\,\sin\!\left(\frac{2\pi(t-T_\mathrm{ref})}{P}-\phi\right)
 \sum_{k=s}^{n} c_k
 \left(\frac{t-x_0-x_\mathrm{offset}}{\Delta t}\right)^k .
 ```
@@ -24,8 +24,7 @@ f(t) = A\,\sin\!\left(\frac{t-T_\mathrm{ref}}{P}-\phi\right)
 
 ## Model parameters
 
-The implementation uses `sine_period` directly in the sine argument. The
-polynomial coefficients `poly_cN`, `sine_period`, `sine_phase` and `x_zero`
+The polynomial coefficients `poly_cN`, `sine_period`, `sine_phase` and `x_zero`
 are common; `sine_amp` and the optional `x_offset` are dataset-specific.
 
 The constant coefficient `poly_c0` is fixed to one.

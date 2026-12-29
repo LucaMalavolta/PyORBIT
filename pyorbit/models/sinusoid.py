@@ -21,9 +21,9 @@ class Sinusoid(AbstractModel):
 
     def compute(self, parameter_values, dataset, x0_input=None):
         if x0_input is None:
-            return parameter_values['sine_amp'] * np.sin(dataset.x0/parameter_values['sine_period'] - parameter_values['sine_phase']*deg2rad )
+            return parameter_values['sine_amp'] * np.sin(2. * np.pi * dataset.x0/parameter_values['sine_period'] - parameter_values['sine_phase']*deg2rad )
         else:
-            return parameter_values['sine_amp'] * np.sin(x0_input/parameter_values['sine_period'] - parameter_values['sine_phase']*deg2rad )
+            return parameter_values['sine_amp'] * np.sin(2. * np.pi * x0_input/parameter_values['sine_period'] - parameter_values['sine_phase']*deg2rad )
 
 
 
@@ -44,9 +44,9 @@ class LocalSinusoid(AbstractModel):
 
     def compute(self, parameter_values, dataset, x0_input=None):
         if x0_input is None:
-            return parameter_values['sine_amp'] * np.sin(dataset.x0/parameter_values['sine_period'] - parameter_values['sine_phase']*deg2rad )
+            return parameter_values['sine_amp'] * np.sin(2. * np.pi * dataset.x0/parameter_values['sine_period'] - parameter_values['sine_phase']*deg2rad )
         else:
-            return parameter_values['sine_amp'] * np.sin(x0_input/parameter_values['sine_period'] - parameter_values['sine_phase']*deg2rad )
+            return parameter_values['sine_amp'] * np.sin(2. * np.pi * x0_input/parameter_values['sine_period'] - parameter_values['sine_phase']*deg2rad )
 
 
 class SinusoidCommonPeriod(AbstractModel):
@@ -69,10 +69,10 @@ class SinusoidCommonPeriod(AbstractModel):
 
     def compute(self, parameter_values, dataset, x0_input=None):
         if x0_input is None:
-            return parameter_values['sine_amp'] * np.sin(dataset.x0/parameter_values['sine_period'] - parameter_values['sine_phase']*deg2rad )
+            return parameter_values['sine_amp'] * np.sin(2. * np.pi * dataset.x0/parameter_values['sine_period'] - parameter_values['sine_phase']*deg2rad )
 
         else:
-            return parameter_values['sine_amp'] * np.sin(x0_input/parameter_values['sine_period'] - parameter_values['sine_phase']*deg2rad )
+            return parameter_values['sine_amp'] * np.sin(2. * np.pi * x0_input/parameter_values['sine_period'] - parameter_values['sine_phase']*deg2rad )
 
 
 class SinusoidPolynomialModulation(AbstractModel):
@@ -176,10 +176,10 @@ class SinusoidPolynomialModulation(AbstractModel):
 
         if x0_input is None:
             return parameter_values['sine_amp'] \
-                * np.sin(dataset.x0/parameter_values['sine_period'] - parameter_values['sine_phase']*deg2rad ) \
+                * np.sin(2. * np.pi * dataset.x0/parameter_values['sine_period'] - parameter_values['sine_phase']*deg2rad ) \
                 * polynomial.polyval((dataset.x-parameter_values['x_zero']-x_offset)/self.time_interval, coeff)
 
         else:
             return parameter_values['sine_amp'] \
-                * np.sin(x0_input/parameter_values['sine_period'] - parameter_values['sine_phase']*deg2rad ) \
+                * np.sin(2. * np.pi * x0_input/parameter_values['sine_period'] - parameter_values['sine_phase']*deg2rad ) \
                 * polynomial.polyval((x0_input+dataset.reference_time-parameter_values['x_zero']-x_offset)/self.time_interval, coeff)
