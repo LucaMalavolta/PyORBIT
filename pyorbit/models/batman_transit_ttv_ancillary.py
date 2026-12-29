@@ -68,7 +68,7 @@ class Batman_Transit_TTV_Ancillary(AbstractModel, AbstractTransit):
 
         """ Setting up the limb darkening calculation"""
 
-        self.batman_params.limb_dark = kwargs['limb_darkening_model']
+        self.batman_params.limb_dark = self._limb_darkening_name('batman')
         self.batman_params.u = np.ones(kwargs['limb_darkening_ncoeff'],
                                        dtype=np.double) * 0.1  # limb darkening coefficients
 

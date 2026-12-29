@@ -109,8 +109,7 @@ class PyTransit_Transit_TTV_Subset(AbstractModel, AbstractTransit):
 
         transit_id = np.arange(0, self.number_of_transits[dataset.name_ref], dtype=int)
 
-        if self.limb_darkening_model == 'power2':
-            self.limb_darkening_model == 'power-2'
+        self.limb_darkening_model = self._limb_darkening_name('pytransit')
 
         if self.use_roadrunner:
             self.pytransit_models[dataset.name_ref] = RoadRunnerModel(self.limb_darkening_model)

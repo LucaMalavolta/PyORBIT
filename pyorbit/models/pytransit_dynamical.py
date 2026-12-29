@@ -52,8 +52,7 @@ class PyTransit_Dynamical(AbstractModel, AbstractTransit, AbstractDynamical):
 
     def initialize_model_dataset(self, mc, dataset, **kwargs):
         self._prepare_dataset_options(mc, dataset, **kwargs)
-        if self.limb_darkening_model == 'power2':
-            self.limb_darkening_model == 'power-2'
+        self.limb_darkening_model = self._limb_darkening_name('pytransit')
 
         if self.use_roadrunner:
             self.pytransit_models[dataset.name_ref] = RoadRunnerModel(self.limb_darkening_model)

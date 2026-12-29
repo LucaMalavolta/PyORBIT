@@ -189,9 +189,19 @@ class AbstractTransit(object):
             self.compute_limb_darkening = self._limb_darkening_logarithmic
         elif self.limb_darkening_model == 'exponential':
             self.compute_limb_darkening = self._limb_darkening_exponential
+        elif self.limb_darkening_model == 'power2':
+            self.compute_limb_darkening = self._limb_darkening_power2
+        elif self.limb_darkening_model == 'nonlinear':
+            self.compute_limb_darkening = self._limb_darkening_nonlinear
         else:
             print('ERROR: Selected limb darkening law not implemented')
             quit()
+
+    def _limb_darkening_name(self, backend):
+        """ Name of the limb darkening law in the external transit packages """
+        names = {'batman': {'square-root': 'squareroot'},
+                 'pytransit': {'square-root': 'square_root', 'power2': 'power-2'}}
+        return names[backend].get(self.limb_darkening_model, self.limb_darkening_model)
 
     def _prepare_dataset_options(self, mc, dataset, **kwargs):
 
@@ -354,7 +364,7 @@ class AbstractTransit(object):
             yield x[start:end][in_transit], y[start:end][in_transit]
 
     def _limb_darkening_coefficients(self, parameter_values):
-        ld_par = np.zeros(2)
+        ld_par = np.zeros(max(2, len(self.ldvars)))
         for par, i_par in self.ldvars.items():
             ld_par[i_par] = parameter_values[par]
         return ld_par
@@ -376,6 +386,13 @@ class AbstractTransit(object):
 
     def _limb_darkening_exponential(self, ld_par, mu):
         return  1 - ld_par[0]*(1. - mu) - ld_par[1]/(1. - np.exp(mu))
+
+    def _limb_darkening_power2(self, ld_par, mu):
+        return  1 - ld_par[0]*(1. - mu**ld_par[1])
+
+    def _limb_darkening_nonlinear(self, ld_par, mu):
+        return  1 - ld_par[0]*(1. - mu**0.5) - ld_par[1]*(1. - mu) \
+            - ld_par[2]*(1. - mu**1.5) - ld_par[3]*(1. - mu**2)
 
 
 
