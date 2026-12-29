@@ -173,7 +173,9 @@ class Batman_Transit_Eclipse_PhaseCurve(AbstractModel, AbstractTransit):
         else:
             phase_offset = 0.000
 
-        self.batman_params.t_secondary = self.batman_params.t0 + self.batman_params.per / 2.
+        # The eclipse of an eccentric orbit is not at half a period from the transit
+        self.batman_params.t_secondary = \
+            self.batman_transit[dataset.name_ref].get_t_secondary(self.batman_params)
         amplitude_sin = parameter_values['phase_amp']
 
         """
