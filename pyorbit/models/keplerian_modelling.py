@@ -804,7 +804,6 @@ class TransitTimeKeplerian(AbstractModel):
 
         kx = _active_kepler()
 
-        # TODO check this function, I believe it's a bit crazy.... URGENT
         Omega = parameter_values.get("Omega", self.default_Omega)
 
         if self.use_time_inferior_conjunction:
@@ -824,13 +823,7 @@ class TransitTimeKeplerian(AbstractModel):
                 Omega,
             )
 
-        if x0_input is None:
-            return (
-                np.floor(dataset.x0 / parameter_values["P"]) * parameter_values["P"]
-                + delta_T
-            )
-        else:
-            return (
-                np.floor(x0_input / parameter_values["P"]) * parameter_values["P"]
-                + delta_T
-            )
+        # Each time is compared with the closest predicted transit
+        times = dataset.x if x0_input is None else x0_input + dataset.reference_time
+        epochs = np.round((times - delta_T) / parameter_values["P"])
+        return delta_T + epochs * parameter_values["P"]
