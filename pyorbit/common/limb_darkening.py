@@ -3,7 +3,7 @@ from pyorbit.subroutines.common import \
     get_2var_c1,\
     get_2var_c2,\
     nested_sampling_prior_prepare,\
-    giveback_priors
+    sampled_log_prior
 
 from pyorbit.common.abstract_common import AbstractCommon
 
@@ -147,8 +147,9 @@ class LimbDarkening_2Pam(AbstractCommon):
             if pam in self.sampler_parameters and pam not in self.parameter_index:
                 value = self.transformation[pam](
                     theta, self.fixed, self.sampler_parameters[pam])
-                prior_out += giveback_priors(
-                    self.prior_kind[pam], self.bounds[pam], self.prior_pams[pam], value)
+                prior_out += sampled_log_prior(
+                    self.prior_kind[pam], self.bounds[pam], self.prior_pams[pam],
+                    value, self.transformation[pam])
 
         return prior_out
 

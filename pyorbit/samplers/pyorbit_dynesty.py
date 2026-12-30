@@ -515,9 +515,14 @@ def pyorbit_dynesty(config_in, input_datasets=None, return_output=None, run_nest
         else:
             return
 
+    save_joint_prior_model = mc.prepare_dynesty_joint_priors(
+        resuming=os.path.exists(save_checkpoint) or os.path.exists(save_checkpoint_maxevidence),
+        saved_model=mc if reloaded_dynesty else None,
+    )
     if not reloaded_dynesty:
         """ A dummy file is created to let the cpulimit script to proceed with the next step"""
         nested_sampling_write_dummy_file(mc)
+    if not reloaded_dynesty or save_joint_prior_model:
         nested_sampling_save_to_cpickle(mc)
 
     double_run = pfrac_value > 1.0 or pfrac_value < 0.0

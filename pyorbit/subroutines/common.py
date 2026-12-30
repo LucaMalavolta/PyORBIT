@@ -68,6 +68,36 @@ def get_var_exp_natural(var, fix, i):
     else:
         return np.exp(var[:, i], dtype=np.double)
 
+
+LOG_SAMPLING_SCALES = {
+    get_var_exp: np.log(2.),
+    get_var_exp_base2: np.log(2.),
+    get_var_exp_base10: np.log(10.),
+    get_var_exp_natural: 1.,
+}
+
+
+def sampling_log_jacobian(value, transform):
+    """Log of |dx/dtheta| for a directly transformed physical value."""
+    scale = LOG_SAMPLING_SCALES.get(transform)
+    if scale is not None:
+        return np.log(value) + np.log(scale)
+    if transform is get_var_arcsine:
+        return np.log(constants.rad2deg) - np.log(np.abs(np.cos(value * constants.deg2rad)))
+    if transform is get_var_arccosine:
+        return np.log(constants.rad2deg) - np.log(np.abs(np.sin(value * constants.deg2rad)))
+    return 0.
+
+
+def sampled_log_prior(kind, bounds, pams, value, transform):
+    """Evaluate the prior density in sampler coordinates."""
+    log_prior = giveback_priors(kind, bounds, pams, value)
+    # Uniform is flat in sampler coordinates, as in the nested prior transform.
+    if kind not in ('Uniform', 'None'):
+        log_prior += sampling_log_jacobian(value, transform)
+    return log_prior
+
+
 def get_var_sin(var, fix, i):
     if len(np.shape(var)) == 1:
         return np.sin(var[i] * constants.deg2rad, dtype=np.double)
@@ -100,6 +130,32 @@ def get_var_cosine(var, fix, i):
         return np.cos(var[i] * constants.deg2rad, dtype=np.double)
     else:
         return np.cos(var[:, i]* constants.deg2rad, dtype=np.double)
+
+
+def sine_angle_to_sampler(degrees):
+    # arcsin can recover the original angle only on its principal interval.
+    degrees = np.asarray(degrees)
+    angle = np.where(np.abs(degrees) <= 90., degrees, np.nan)
+    return np.sin(angle * constants.deg2rad)
+
+
+def cosine_angle_to_sampler(degrees):
+    # Mark other branches as invalid instead of folding prior mass into [0, 180].
+    degrees = np.asarray(degrees)
+    angle = np.where((0. <= degrees) & (degrees <= 180.), degrees, np.nan)
+    return np.cos(angle * constants.deg2rad)
+
+
+def angle_bounds_to_sampler(bounds, space):
+    if space == 'Sine_Angle':
+        sampler_bounds = sine_angle_to_sampler(bounds)
+        domain = '[-90, 90]'
+    else:
+        sampler_bounds = cosine_angle_to_sampler(bounds)
+        domain = '[0, 180]'
+    if not np.all(np.isfinite(sampler_bounds)):
+        raise ValueError(f'{space} bounds must be in {domain} degrees')
+    return np.sort(sampler_bounds)
 
 
 def get_var_val(var, fix, i):
@@ -458,15 +514,14 @@ def nested_sampling_prior_prepare(kind, bounds, pams, space):
     if kind in ['ModifiedJeffreys', 'TruncatedModifiedJeffreys', 'WhiteNoisePrior']:
         return [bounds[0], bounds[1], pams[0]]
 
-    x_var = np.linspace(0.000000, 1.000000, num=10001, endpoint=True, dtype=np.double)*(bounds[1]-bounds[0]) + bounds[0]
-    area = np.zeros(len(x_var), dtype=np.double)
-
-    for x_num, x_val in enumerate(x_var):
-        area[x_num:] += np.exp(giveback_priors(kind, bounds, pams, x_val)) * (1. / 10000.) + 0.000000000001
-    area[0] = 0
-    area /= area[-1]
-
-    return splrep(area, x_var)
+    x_var = np.linspace(bounds[0], bounds[1], 10001)
+    with np.errstate(divide='ignore'):
+        density = np.exp([giveback_priors(kind, bounds, pams, x) for x in x_var])
+    # Trapezoidal mass puts each CDF knot at its physical grid point.
+    # Retain a small floor to keep the spline knots strictly increasing.
+    mass = (density[:-1] + density[1:]) / (2 * (x_var.size - 1)) + 1e-12
+    area = np.r_[0., np.cumsum(mass)]
+    return splrep(area / area[-1], x_var)
 
 
 def nested_sampling_prior_compute(val, kind, coeff, space):
@@ -495,9 +550,9 @@ def nested_sampling_prior_compute(val, kind, coeff, space):
         elif space == 'Log_Natural':
             return np.log(x_new)
         elif space == 'Sine_Angle':
-            return np.sin(x_new*constants.deg2rad)
+            return sine_angle_to_sampler(x_new)
         elif space == 'Cosine_Angle':
-            return np.cos(x_new*constants.deg2rad)
+            return cosine_angle_to_sampler(x_new)
 
     if kind in ['HalfGaussian', 'PositiveHalfGaussian']:
 
@@ -512,9 +567,9 @@ def nested_sampling_prior_compute(val, kind, coeff, space):
         elif space == 'Log_Natural':
             return np.log(x_new)
         elif space == 'Sine_Angle':
-            return np.sin(x_new*constants.deg2rad)
+            return sine_angle_to_sampler(x_new)
         elif space == 'Cosine_Angle':
-            return np.cos(x_new*constants.deg2rad)
+            return cosine_angle_to_sampler(x_new)
 
     if kind in ['NegativeHalfGaussian']:
 
@@ -529,9 +584,9 @@ def nested_sampling_prior_compute(val, kind, coeff, space):
         elif space == 'Log_Natural':
             return np.log(x_new)
         elif space == 'Sine_Angle':
-            return np.sin(x_new*constants.deg2rad)
+            return sine_angle_to_sampler(x_new)
         elif space == 'Cosine_Angle':
-            return np.cos(x_new*constants.deg2rad)
+            return cosine_angle_to_sampler(x_new)
 
     if kind in ['BetaDistribution', 'Beta']:
         x_new = coeff[2] + (coeff[3] - coeff[2]) * stats.beta.ppf(val, coeff[0], coeff[1])
@@ -545,9 +600,9 @@ def nested_sampling_prior_compute(val, kind, coeff, space):
         elif space == 'Log_Natural':
             return np.log(x_new)
         elif space == 'Sine_Angle':
-            return np.sin(x_new*constants.deg2rad)
+            return sine_angle_to_sampler(x_new)
         elif space == 'Cosine_Angle':
-            return np.cos(x_new*constants.deg2rad)
+            return cosine_angle_to_sampler(x_new)
 
     if kind in ['Jeffreys', 'TruncatedJeffreys']:
         return coeff[0] * (coeff[1] / coeff[0])**val

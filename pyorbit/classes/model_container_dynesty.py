@@ -1,8 +1,10 @@
-from pyorbit.subroutines.common import np, nested_sampling_prior_compute
-from pyorbit.classes.model_container_abstract import ModelContainer
-import pyorbit.subroutines.constants as constants
-from scipy.special import ndtri as _ndtri
 import weakref
+
+import numpy as np
+from scipy.special import ndtri as _ndtri
+
+from pyorbit.classes.model_container_nested_priors import ModelContainerNestedPriors, _PRIOR_SPACE_FUNCTIONS
+from pyorbit.subroutines.common import nested_sampling_prior_compute
 
 
 def _fast_enabled():
@@ -12,27 +14,6 @@ def _fast_enabled():
     except Exception:
         return False
 
-
-def _space_sine_angle(x):
-    # same expression as nested_sampling_prior_compute (PyORBIT 12: deg2rad)
-    return np.sin(x*constants.deg2rad)
-
-
-def _space_cosine_angle(x):
-    return np.cos(x*constants.deg2rad)
-
-
-# PyORBIT-fast: spaces whose transformation is applied (identically to
-# nested_sampling_prior_compute) after the Gaussian / half-Gaussian quantile
-_PRIOR_SPACE_FUNCTIONS = {
-    'Linear': None,
-    'Log_Base2': np.log2,
-    'Logarithmic': np.log2,
-    'Log_Base10': np.log10,
-    'Log_Natural': np.log,
-    'Sine_Angle': _space_sine_angle,
-    'Cosine_Angle': _space_cosine_angle,
-}
 
 # PyORBIT-fast: prior kinds evaluated with the vectorized quantile functions
 #   0: scipy.stats.norm.ppf(q, loc, scale)                = ndtri(q)*scale + loc
@@ -48,13 +29,14 @@ _PRIOR_KIND_CODES = {
 
 
 class _DynestyPriorTransform(object):
-    """Vectorized, bit-identical replacement of the per-dimension loop
-    nested_sampling_prior_compute(cube[i], priors[i][0], priors[i][2], spaces[i]).
+    """Transform joint Gaussian blocks and vectorize independent priors.
+
+    The independent transform matches the per-dimension reference.
 
     Built lazily from (priors, spaces) and cached outside the model container
     (never pickled, see _get_prior_transform).
 
-    Every dimension is assigned to one of three groups:
+    Independent dimensions are assigned to one of three groups:
       - Uniform:            val*(coeff[1]-coeff[0]) + coeff[0]
       - Gaussian-like:      quantile function evaluated with scipy.special.ndtri
                             (exactly what scipy.stats.norm/halfnorm.ppf do
@@ -66,17 +48,20 @@ class _DynestyPriorTransform(object):
     edge-case handling (+-inf, NaN) is reproduced exactly.
     """
 
-    def __init__(self, priors, spaces):
+    def __init__(self, priors, spaces, joint_plan):
         self.priors_ref = priors
         self.spaces_ref = spaces
         n = len(priors)
         self.n = n
+        self.joint_plan = joint_plan
 
         uni_idx, uni_lo, uni_width = [], [], []
         g_idx, g_code, g_loc, g_scale, g_space = [], [], [], [], []
         other_idx = []
 
         for i in range(n):
+            if i in joint_plan.indices:
+                continue
             kind = priors[i][0]
             coeff = priors[i][2]
             space = spaces[i]
@@ -185,16 +170,12 @@ class _DynestyPriorTransform(object):
             theta[i] = nested_sampling_prior_compute(
                 cube[i], priors[i][0], priors[i][2], spaces[i])
 
+        self.joint_plan.apply(cube, theta)
         return theta
 
 
 def _dynesty_priors_reference(mc, cube):
-    theta = np.zeros(len(cube), dtype=np.double)
-
-    for i in range(0, len(cube)):
-        theta[i] = nested_sampling_prior_compute(
-            cube[i], mc.priors[i][0], mc.priors[i][2], mc.spaces[i])
-    return theta
+    return mc.nested_prior_transform(cube)
 
 
 # PyORBIT-fast: the precomputed transformations live in a module-level cache keyed
@@ -206,14 +187,14 @@ def _get_prior_transform(mc):
     try:
         transform = _PRIOR_TRANSFORM_CACHE.get(mc, None)
     except TypeError:
-        return _DynestyPriorTransform(mc.priors, mc.spaces)
+        return _DynestyPriorTransform(mc.priors, mc.spaces, mc.joint_prior_plan())
     if transform is None or not transform.valid_for(mc.priors, mc.spaces):
-        transform = _DynestyPriorTransform(mc.priors, mc.spaces)
+        transform = _DynestyPriorTransform(mc.priors, mc.spaces, mc.joint_prior_plan())
         _PRIOR_TRANSFORM_CACHE[mc] = transform
     return transform
 
 
-class ModelContainerDynesty(ModelContainer):
+class ModelContainerDynesty(ModelContainerNestedPriors):
 
     def __init__(self):
         super(self.__class__, self).__init__()
@@ -233,13 +214,20 @@ class ModelContainerDynesty(ModelContainer):
 
         self.output_directory = None
 
+    def has_dynesty_joint_priors(self):
+        return bool(self.joint_prior_plan().groups)
+
+    def prepare_dynesty_joint_priors(self, *, resuming, saved_model):
+        return self.prepare_joint_prior_checkpoint(
+            'Dynesty', resuming=resuming, saved_model=saved_model,
+            version_attr='_dynesty_joint_prior_version')
+
     def dynesty_priors_reference(self, cube):
-        """The loop of PyORBIT 12: one nested_sampling_prior_compute call per dimension."""
+        """Transform independent priors with the scalar loop and joint priors in blocks."""
         return _dynesty_priors_reference(self, cube)
 
     def dynesty_priors(self, cube):
-        """PyORBIT-fast: the same values as dynesty_priors_reference with the
-        per-dimension quantities prepared once (PYORBIT_FAST=0: the original loop)."""
+        """Transform the unit cube to the sampling coordinates."""
         if not _fast_enabled():
             return _dynesty_priors_reference(self, cube)
         transform = _get_prior_transform(self)
@@ -249,7 +237,7 @@ class ModelContainerDynesty(ModelContainer):
 
     def dynesty_call(self, theta):
 
-        chi_out = self(theta, self.include_priors)
+        chi_out = self.nested_log_likelihood(theta)
 
         """ check for finite log_likelihood"""
         if  np.isnan(chi_out):

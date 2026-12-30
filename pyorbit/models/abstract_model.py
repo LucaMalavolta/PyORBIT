@@ -4,7 +4,7 @@ from pyorbit.subroutines.common import \
     get_var_val,\
     get_fix_val,\
     get_2darray_from_val,\
-    giveback_priors,\
+    sampling_log_jacobian, sampled_log_prior,\
     nested_sampling_prior_prepare, OrderedSet
 
 from pyorbit.subroutines.common import get_var_exp, get_var_log
@@ -12,6 +12,7 @@ from pyorbit.subroutines.common import get_var_exp_base2, get_var_log_base2
 from pyorbit.subroutines.common import get_var_exp_base10, get_var_log_base10
 from pyorbit.subroutines.common import get_var_exp_natural, get_var_log_natural
 from pyorbit.subroutines.common import get_var_arccosine, get_var_cosine, get_var_arcsine, get_var_sine
+from pyorbit.subroutines.common import angle_bounds_to_sampler, sine_angle_to_sampler, cosine_angle_to_sampler
 from pyorbit.subroutines import constants
 
 class AbstractModel(object):
@@ -224,12 +225,10 @@ class AbstractModel(object):
                         np.log2(self.bounds[dataset_name][par]))
                 elif self.spaces[dataset_name][par] == 'Sine_Angle':
                     self.transformation[dataset_name][par] = get_var_arcsine
-                    output_lists['bounds'].append(np.sort(
-                        np.sin(self.bounds[dataset_name][par]*constants.deg2rad)))
+                    output_lists['bounds'].append(angle_bounds_to_sampler(self.bounds[dataset_name][par], 'Sine_Angle'))
                 elif self.spaces[dataset_name][par] == 'Cosine_Angle':
                     self.transformation[dataset_name][par] = get_var_arccosine
-                    output_lists['bounds'].append(np.sort(
-                        np.cos(self.bounds[dataset_name][par]*constants.deg2rad)))
+                    output_lists['bounds'].append(angle_bounds_to_sampler(self.bounds[dataset_name][par], 'Cosine_Angle'))
 
                 if par not in self.prior_pams[dataset_name]:
                     self.prior_kind[dataset_name][par] = \
@@ -280,9 +279,9 @@ class AbstractModel(object):
             elif self.spaces[dataset_name][pam] == 'Logarithmic':
                 start_converted = np.log2(self.starts[dataset_name][pam])
             elif self.spaces[dataset_name][pam] == 'Sine_Angle':
-                start_converted = np.arcsin(self.starts[dataset_name][pam])*constants.rad2deg
+                start_converted = sine_angle_to_sampler(self.starts[dataset_name][pam])
             elif self.spaces[dataset_name][pam] == 'Cosine_Angle':
-                start_converted = np.arccos(self.starts[dataset_name][pam])*constants.rad2deg
+                start_converted = cosine_angle_to_sampler(self.starts[dataset_name][pam])
 
             starting_point[self.sampler_parameters[dataset_name]
                             [pam]] = start_converted
@@ -308,31 +307,23 @@ class AbstractModel(object):
         prior_out = 0.00
         parameter_values = self.convert(theta, dataset_name)
 
-        if getattr(self, 'multivariate_priors', False):
-            if len(OrderedSet(self.multivariate_pams[dataset_name]) & OrderedSet(self.list_pams_dataset[dataset_name])) > 0:
-                multi_pams = [parameter_values[ii]
-                             for ii in self.multivariate_pams[dataset_name]]
-                pdf = self.multivariate_func[dataset_name].pdf(multi_pams)
-                if pdf > 0:
-                    prior_out += np.log(
-                        self.multivariate_func[dataset_name].pdf(multi_pams))
-                else:
-                    return -np.inf
-            else:
-                self.multivariate_pams[dataset_name] = []
-        else:
-            self.multivariate_pams = {dataset_name: []}
+        multivariate_pams = ()
+        if getattr(self, 'multivariate_priors', {}).get(dataset_name):
+            multivariate_pams = self.multivariate_pams[dataset_name]
+            values = [parameter_values[par] for par in multivariate_pams]
+            prior_out += self.multivariate_func[dataset_name].logpdf(values)
 
         for par in self.list_pams_dataset:
-
-            if par in self.multivariate_pams[dataset_name]:
-                continue
-
-            prior_out += giveback_priors(
-                self.prior_kind[dataset_name][par],
-                self.bounds[dataset_name][par],
-                self.prior_pams[dataset_name][par],
-                parameter_values[par])
+            value = parameter_values[par]
+            transform = self.transformation[dataset_name][par]
+            if par in multivariate_pams:
+                prior_out += sampling_log_jacobian(value, transform)
+            else:
+                prior_out += sampled_log_prior(
+                    self.prior_kind[dataset_name][par],
+                    self.bounds[dataset_name][par],
+                    self.prior_pams[dataset_name][par],
+                    value, transform)
 
         return prior_out
 

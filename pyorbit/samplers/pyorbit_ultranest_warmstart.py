@@ -1,5 +1,6 @@
 from __future__ import print_function
 from pyorbit.classes.model_container_ultranest_warmstart import ModelContainerUltranestWarmstart
+from pyorbit.samplers.pyorbit_ultranest import _prepare_ultranest_joint_prior_run
 from pyorbit.subroutines.input_parser import yaml_parser, pars_input
 from pyorbit.subroutines.io_subroutines import nested_sampling_save_to_cpickle, \
     nested_sampling_load_from_cpickle, nested_sampling_write_dummy_file, \
@@ -18,7 +19,7 @@ import matplotlib.pyplot as plt
 import multiprocessing
 from time import time
 
-from pyorbit.subroutines.common import np, nested_sampling_prior_compute
+from pyorbit.subroutines.common import np
 
 __all__ = ["pyorbit_ultranest_warmstart"]
 
@@ -102,6 +103,12 @@ def pyorbit_ultranest_warmstart(config_in, input_datasets=None, return_output=No
 
     mc.starting_points_setup()
 
+    reloaded_warmup = reloaded_pyde or reloaded_emcee
+    mc.prepare_joint_prior_checkpoint(
+        'UltraNest warm-start', resuming=reloaded_warmup,
+        saved_model=mc if reloaded_warmup else None,
+    )
+
     results_analysis.print_bayesian_info(mc)
     theta_dictionary = results_analysis.get_theta_dictionary(mc)
 
@@ -131,52 +138,34 @@ def pyorbit_ultranest_warmstart(config_in, input_datasets=None, return_output=No
 
     global ultranest_transform
     def ultranest_transform(cube):
-        theta = np.zeros(len(cube), dtype=np.double)
-
-        for i in range(0, len(cube)):
-            theta[i] = nested_sampling_prior_compute(
-                cube[i], mc.priors[i][0], mc.priors[i][2], mc.spaces[i])
-        return theta
+        return mc.ultranest_transform(cube)
 
     global ultranest_call
     def ultranest_call(theta):
-        _, log_likelihood = logprior_loglikelihood(theta)
-
         if not mc.check_bounds(theta):
             return -0.5e8
 
-        if not np.isfinite(log_likelihood):
-            return -0.5e8
-
-        return log_likelihood
+        return warmstart_log_likelihood(theta, invalid=-0.5e8)
 
     global pyde_emcee_call
     def pyde_emcee_call(cube):
         theta = ultranest_transform(cube)
 
-        """
-        Constant term added either by dataset.model_logchi2() or gp.log_likelihood()
-        """
         if not mc.check_bounds(theta):
             return -np.inf
 
-        log_priors, log_likelihood = logprior_loglikelihood(theta, keep_finite=False)
+        # The prior transform already maps a flat unit cube to the model priors.
+        return warmstart_log_likelihood(theta, invalid=-np.inf)
 
-        return log_priors + log_likelihood
+    global warmstart_log_likelihood
+    def warmstart_log_likelihood(theta, invalid):
 
-    global logprior_loglikelihood
-    def logprior_loglikelihood(theta, keep_finite=True):
-
-        log_priors = 0.00
         log_likelihood = 0.00
 
         if mc.dynamical_model is not None:
             """ check if any keyword ahas get the output model from the dynamical tool
             we must do it here because all the planet are involved"""
             dynamical_output = mc.dynamical_model.compute(mc, theta)
-
-        for model_name, model in mc.common_models.items():
-            log_priors += model.return_priors(theta)
 
         delayed_lnlk_computation = []
         residuals_analysis = {}
@@ -190,8 +179,6 @@ def pyorbit_ultranest_warmstart(config_in, input_datasets=None, return_output=No
             parameter_values = dataset.convert(theta)
             dataset.compute(parameter_values)
 
-            log_priors += dataset.return_priors(theta)
-
             if 'none' in dataset.models or 'None' in dataset.models:
                 continue
             if not dataset.models:
@@ -200,9 +187,6 @@ def pyorbit_ultranest_warmstart(config_in, input_datasets=None, return_output=No
             skip_loglikelihood = False
 
             for model_name in dataset.models:
-
-                log_priors += mc.models[model_name].return_priors(
-                    theta, dataset_name)
 
                 parameter_values = {}
                 for common_ref in mc.models[model_name].common_ref:
@@ -340,22 +324,10 @@ def pyorbit_ultranest_warmstart(config_in, input_datasets=None, return_output=No
         for logchi2_gp_model in delayed_lnlk_computation:
             log_likelihood += mc.models[logchi2_gp_model].lnlk_compute()
 
-        #""" check for finite log_priors and log_likelihood"""
-        #if np.isnan(log_priors) or np.isnan(log_likelihood):
-        #    if keep_finite:
-        #        return -0.5e8, -0.5e8
-        #    else:
-        #        return -np.inf, -np.inf
-
-        if not(np.isfinite(log_priors) and np.isfinite(log_likelihood)):
-            if keep_finite:
-                return -0.5e8, -0.5e8
-            else:
-                return -np.inf, -np.inf
-            #log_likelihood = -np.inf
-            #log_priors = -np.inf
-
-        return log_priors, log_likelihood
+        log_likelihood = mc.joint_prior_log_likelihood(theta, log_likelihood, include_priors=False)
+        if not np.isfinite(log_likelihood):
+            return invalid
+        return log_likelihood
 
 
 
@@ -591,6 +563,7 @@ def pyorbit_ultranest_warmstart(config_in, input_datasets=None, return_output=No
         aux_paramnames, aux_log_likelihood, aux_prior_transform, vectorized = warmstart_from_similar_file(
             posterior_upoints_file, labels_array, ultranest_call, ultranest_transform)
 
+        _prepare_ultranest_joint_prior_run(mc)
         sampler = ultranest.ReactiveNestedSampler(
             aux_paramnames,
             aux_log_likelihood,

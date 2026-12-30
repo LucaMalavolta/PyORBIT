@@ -6,7 +6,8 @@ from pyorbit.subroutines.common import get_var_exp_natural, get_var_log_natural
 from pyorbit.subroutines.common import get_var_val
 from pyorbit.subroutines.common import get_fix_val
 from pyorbit.subroutines.common import get_2darray_from_val
-from pyorbit.subroutines.common import giveback_priors
+from pyorbit.subroutines.common import sampling_log_jacobian, sampled_log_prior
+from pyorbit.subroutines.common import angle_bounds_to_sampler, sine_angle_to_sampler, cosine_angle_to_sampler
 from pyorbit.subroutines.common import nested_sampling_prior_prepare
 from pyorbit.subroutines.common import get_var_arccosine, get_var_cosine, get_var_arcsine, get_var_sine
 from pyorbit.subroutines import constants
@@ -157,12 +158,10 @@ class AbstractCommon(object):
                         np.log2(self.bounds[pam]))
                 elif self.spaces[pam] == 'Sine_Angle':
                     self.transformation[pam] = get_var_arcsine
-                    output_lists['bounds'].append(np.sort(
-                        np.sin(self.bounds[pam]*constants.deg2rad)))
+                    output_lists['bounds'].append(angle_bounds_to_sampler(self.bounds[pam], 'Sine_Angle'))
                 elif self.spaces[pam] == 'Cosine_Angle':
                     self.transformation[pam] = get_var_arccosine
-                    output_lists['bounds'].append(np.sort(
-                        np.cos(self.bounds[pam]*constants.deg2rad)))
+                    output_lists['bounds'].append(angle_bounds_to_sampler(self.bounds[pam], 'Cosine_Angle'))
 
 
                 if pam not in self.prior_pams:
@@ -238,9 +237,9 @@ class AbstractCommon(object):
             elif self.spaces[sampler_pam] == 'Logarithmic':
                 start_converted = np.log2(self.starts[sampler_pam])
             elif self.spaces[sampler_pam] == 'Sine_Angle':
-                start_converted = np.arcsin(self.starts[sampler_pam])*constants.rad2deg
+                start_converted = sine_angle_to_sampler(self.starts[sampler_pam])
             elif self.spaces[sampler_pam] == 'Cosine_Angle':
-                start_converted = np.arccos(self.starts[sampler_pam])*constants.rad2deg
+                start_converted = cosine_angle_to_sampler(self.starts[sampler_pam])
             starting_point[self.sampler_parameters[sampler_pam]
                            ] = start_converted
 
@@ -267,24 +266,19 @@ class AbstractCommon(object):
         """ Preserving backcompatibility with version 8
         #TODO: to be simplified in the next version
         """
-        if getattr(self, 'multivariate_priors', False):
-            multi_var = [parameter_value[ii] for ii in self.multivariate_pams]
-            pdf = self.multivariate_func.pdf(multi_var)
-            if pdf > 0:
-                prior_out += np.log(self.multivariate_func.pdf(multi_var))
+        multivariate_pams = self.multivariate_pams if getattr(self, 'multivariate_priors', False) else ()
+        if multivariate_pams:
+            multi_var = [parameter_value[pam] for pam in multivariate_pams]
+            prior_out += self.multivariate_func.logpdf(multi_var)
+
+        for pam, value in parameter_value.items():
+            transform = self.transformation.get(pam)
+            if pam in multivariate_pams:
+                prior_out += sampling_log_jacobian(value, transform)
             else:
-                return -np.inf
-        else:
-            self.multivariate_pams = []
-
-        for pam in parameter_value:
-
-            if pam in self.multivariate_pams: continue
-
-            prior_out += giveback_priors(self.prior_kind[pam],
-                                         self.bounds[pam],
-                                         self.prior_pams[pam],
-                                         parameter_value[pam])
+                prior_out += sampled_log_prior(
+                    self.prior_kind[pam], self.bounds[pam], self.prior_pams[pam],
+                    value, transform)
         return prior_out
 
     def index_recenter_bounds(self):

@@ -90,20 +90,39 @@ The prior expresses our knowledge of the parameter before analysing the data. Th
 | Keyword | Description |  Parameters | Spaces (NS) |
 | :--- | :--- | :--- | :--- | 
 | `Uniform` | Uniform prior (default choice) | | All |
-| `Gaussian` | Gaussian prior | 1) center 2) scale | | All |
+| `Gaussian` | Gaussian prior | 1) center 2) scale | All |
+| `Normal` | Alias for `Gaussian` | 1) center 2) scale | All |
 | `BetaDistribution` | Beta distribution | 1) shape parameter $\alpha$ 2) shape parameter $\beta$ | All |
 | `Beta`  | Alias for `BetaDistribution` | 1) shape parameter $\alpha$ 2) shape parameter $\beta$ | All |
-| `PositiveHalfGaussian` | Right side of a Half-Normal distribution  | 1) center 2) scale | | All |
-| `NegativeHalfGaussian` | Left side of a Half-Normal distribution | 1) center 2) scale | | All |
-| `HalfGaussian` | Alias for `PositiveHalfGaussian`| 1) center 2) scale | | All |
-| `ComplementaryGaussian` | Bigaussian distribution symmetric around 90° |  1) center 2) scale | | `Linear` |
-| `SymmetricGaussian` | Bigaussian distribution symmetric around 0 |  1) center 2) scale | | `Linear` |
+| `PositiveHalfGaussian` | Right side of a Half-Normal distribution | 1) center 2) scale | All |
+| `NegativeHalfGaussian` | Left side of a Half-Normal distribution | 1) center 2) scale | All |
+| `HalfGaussian` | Alias for `PositiveHalfGaussian` | 1) center 2) scale | All |
+| `ComplementaryGaussian` | Bigaussian distribution symmetric around 90° | 1) center 2) scale | `Linear` |
+| `SymmetricGaussian` | Bigaussian distribution symmetric around 0 | 1) center 2) scale | `Linear` |
 | `TruncatedJeffreys` | Jeffreys prior, normalized between the boundaries | | `Linear` | 
 | `Jeffreys` | Alias for `TruncatedJeffreys` prior | | `Linear` |
 | `TruncatedModifiedJeffreys` | Modified Jeffreys prior, normalized between the boundaries | 1) $a$ (linear for $\theta < a$ | `Linear` | 
 | `ModifiedJeffreys` | Alias for `TruncatedModifiedJeffreys` | 1) $a$ | `Linear` |
 | `WhiteNoisePrior` | Alias for `TruncatedModifiedJeffreys` | 1) $a$ | `Linear` |
-| `TruncatedRayleigh` | Rayleigh prior, normalized between the boundaries | 1) scale $\sigma$ | `Linear` | 
+| `TruncatedRayleigh` | Rayleigh prior, normalized between the boundaries | 1) scale $\sigma$ | `Linear` |
+| `File` | Kernel density estimate from samples in a file | 1) path | `Linear` |
+
+`Uniform` is flat in the sampling coordinate, so its physical density depends
+on the selected space. Gaussian, half-Gaussian, and Beta priors are defined in
+physical units. Logarithmic spaces require strictly positive physical bounds.
+Angular bounds and starts use degrees in the principal interval of the inverse
+transformation, from −90° to 90° for `Sine_Angle` and from 0° to 180° for
+`Cosine_Angle`.
+
+Use `multivariate` under `priors` to fit a Gaussian joint prior from a file of
+samples in physical units. Give the column order in `parameters` and the path in
+`file`. MCMC evaluates the joint density. Dynesty, Nautilus, and UltraNest transform
+the corresponding unit-cube coordinates together using the covariance.
+The joint distribution takes precedence over individual prior entries for its
+members. The nested samplers condition on any fixed members and evaluate the remaining
+conditional density for derived members with the likelihood. Hard model bounds
+reject draws in MCMC and nested sampling. Use a new output name to rerun a nested fit that
+was started before joint prior transforms were supported.
 
 
 Example:

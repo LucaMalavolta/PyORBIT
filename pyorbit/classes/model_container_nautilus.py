@@ -1,8 +1,9 @@
-from pyorbit.subroutines.common import np, nested_sampling_prior_compute
-from pyorbit.classes.model_container_abstract import ModelContainer
+import numpy as np
+
+from pyorbit.classes.model_container_nested_priors import ModelContainerNestedPriors
 
 
-class ModelContainerNautilus(ModelContainer):
+class ModelContainerNautilus(ModelContainerNestedPriors):
 
     def __init__(self):
         super(self.__class__, self).__init__()
@@ -22,19 +23,9 @@ class ModelContainerNautilus(ModelContainer):
 
         self.output_directory = None
 
-    """
-    def nautilus_priors(self, cube):
-        theta = np.zeros(len(cube), dtype=np.double)
-
-        for i in range(0, len(cube)):
-            theta[i] = nested_sampling_prior_compute(
-                cube[i], self.priors[i][0], self.priors[i][2], self.spaces[i])
-        return theta
-    """
-
     def nautilus_call(self, theta):
 
-        chi_out = self(theta, self.include_priors)
+        chi_out = self.nested_log_likelihood(theta)
 
         """ check for finite log_likelihood"""
         if  np.isnan(chi_out):
@@ -47,7 +38,7 @@ class ModelContainerNautilus(ModelContainer):
         likelihood the points are evaluated on threads by the kernel a single call
         uses, so the values are those of nautilus_call; without it this is a loop."""
         thetas = np.atleast_2d(np.asarray(thetas, dtype=np.double))
-        if not self.fast_available():
+        if not self.fast_available() or self.joint_prior_plan().groups:
             return np.array([self.nautilus_call(theta) for theta in thetas], dtype=np.double)
 
         log_priors, log_likelihood = self.fast_logprob_batch(thetas, include_priors=True)

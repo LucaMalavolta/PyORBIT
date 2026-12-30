@@ -39,6 +39,13 @@ The coefficients $X_c$ and $X_c$ are thus renamed in *con_amp* and *rot_amp*, wi
 - required common objects: ``activity``
 - *direct* implementation using `numpy` and `scipy` packages with `numba` acceleration.
 
+
+```{warning}
+Due to the different definition of $\Delta t = (t_i-t_j)$, the models ``gp_multidimensional_quasiperiodic`` and ``gp_multidimensional_quasiperiodic_numba`` will
+return different signs for the couple `rot_amp` / `con_amp`  relative to `tinygp` and `S+LEAF` models. Fit quality is unchanged as long as 
+you provide symmetric boundaries for all the coefficients, except for one (see [Examples](#examples)).
+```
+
 ## Model parameters
 
 The following parameters will be inherited from the common model (column *Common?: common*) or a different value will be assigned for each dataset (column *Common?: dataset*)
@@ -66,13 +73,13 @@ Model-wide keywords, with the default value in bold face.
 **derivative**
 * accepted values: list of datasets using the model
 * if not provided, default is **`True`** for all datasets except `H-alpha` `S_index` `Ca_HK`, and `FWHM`. If provided, default is **`False`** for all the datasets not explicitly mentioned.
-* If **`True`**, the first derivative of the underlying Gaussian process is included, otherwise, `rot_amp`F is fixed to zero.
+* If **`True`**, the first derivative of the underlying Gaussian process is included, otherwise, `rot_amp` is fixed to zero.
 
 ## Examples
 
 In the following example, one RV dataset comes together with two activity indicators, the `BIS` and the `FWHM` of the CCF, the latter as a replacement of  $\log{R^{\prime}_\mathrm{HK}}$.
 
-Here `gp_multidimensional` is the label that we assign to the `tinygp_multidimensional_quasiperiodic` model. The label is assigned to each dataset, including the RV dataset for which also the RV model is included.
+Here `gp_multidimensional` is the label that we assign to the `tinygp_multidimensional_quasiperiodic` model. The label is assigned to each dataset, including the RV dataset for which the RV model is also included.
 
 The `common:planets` section includes three planets, of which one is transiting - with Gaussian priors on the period and time of inferior conjunction -  and two non-transiting planets with a prior on the eccentricity.
 The `common:activity` section provides the hyperparameters for the GP shared among all the datasets. The example shows how to assign boundaries and priors to the parameters.
@@ -188,7 +195,7 @@ solver:
 ```
 
 ```{tip}
-Since the coefficients are always coupled, there is a degeneracy between a given set and the opposite one (i.e., all the coefficient with opposite sign). This degeneracy can be solved by force one coefficient to be positive, e.g., `rot_amp` for the `RV_data` in the example.
+Since the coefficients are always coupled, there is a degeneracy between a given set and the opposite one (i.e., all the coefficients with opposite signs). This degeneracy can be solved by forcing one coefficient to be positive, e.g., `rot_amp` for the `RV_data` in the example.
 ```
 
 A simpler way to prepare the configuration file if you are not specifying the boundaries is to list the datasets with derivatives under the same keyword:

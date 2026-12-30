@@ -1208,6 +1208,7 @@ def bounds_space_priors_starts_fixed(mc,
                     ll = None
                     cov_data = None
                     data_file = None
+                    continue
 
                 if type(par) == dict: continue
 

@@ -82,6 +82,10 @@ _TRANSFORM_OPS = {
     C.get_2var_c2: OP_LD_C2,
 }
 
+_LOG_SAMPLING_SCALES = np.zeros(OP_LD_C2 + 1)
+for _transform, _scale in C.LOG_SAMPLING_SCALES.items():
+    _LOG_SAMPLING_SCALES[_TRANSFORM_OPS[_transform]] = _scale
+
 PR_NONE, PR_CONST, PR_GAUSS, PR_HALFGAUSS, PR_NEGHALFGAUSS, PR_JEFFREYS, PR_MODJEFFREYS, \
     PR_RAYLEIGH, PR_WHITENOISE, PR_BETA = range(10)
 
@@ -138,6 +142,7 @@ assert [_FIDX[n] for n in ('slot_op', 'pr_slot', 'pl_P', 'misc', 'misc_f', 'ds_s
 
 _RAD2DEG = float(constants.rad2deg)
 _DEG2RAD = float(constants.deg2rad)
+_LOG_RAD2DEG = float(np.log(_RAD2DEG))
 
 
 @njit(cache=True, nogil=True, inline='always')
@@ -245,6 +250,7 @@ def _prior_value(kind, val, p):
 # --------------------------------------------------------------------------------------
 @njit(cache=True, error_model='numpy', nogil=True)
 def _priors_sum(pv, I, F):
+    slot_op = _iv(I, 0)
     pr_slot = _iv(I, 4)
     pr_kind = _iv(I, 5)
     pr_group = _iv(I, 6)
@@ -259,8 +265,21 @@ def _priors_sum(pv, I, F):
                 log_priors += gsum
             gsum = 0.0
             cur = g
-        if pr_slot[k] >= 0:
-            gsum += _prior_value(pr_kind[k], pv[pr_slot[k]], pr_par[6 * k:6 * k + 6])
+        slot = pr_slot[k]
+        if slot >= 0:
+            kind = pr_kind[k]
+            value = pv[slot]
+            log_prior = _prior_value(kind, value, pr_par[6 * k:6 * k + 6])
+            if kind != PR_CONST and kind != PR_NONE:
+                op = slot_op[slot]
+                scale = _LOG_SAMPLING_SCALES[op]
+                if scale > 0.:
+                    log_prior += np.log(value) + np.log(scale)
+                elif op == OP_ASIN:
+                    log_prior += _LOG_RAD2DEG - np.log(np.abs(np.cos(value * _DEG2RAD)))
+                elif op == OP_ACOS:
+                    log_prior += _LOG_RAD2DEG - np.log(np.abs(np.sin(value * _DEG2RAD)))
+            gsum += log_prior
     if cur >= 0:
         log_priors += gsum
     return log_priors

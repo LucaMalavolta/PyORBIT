@@ -19,7 +19,7 @@ import numpy as np
 import multiprocessing
 import matplotlib.pyplot as plt
 from pyorbit.subroutines.common import np, nested_sampling_prior_compute
-import pyorbit.subroutines.constants as constants
+from pyorbit.subroutines.common import sine_angle_to_sampler, cosine_angle_to_sampler
 
 __all__ = ["pyorbit_nautilus"]
 
@@ -149,8 +149,8 @@ class _SpaceDistribution(object):
         if self.space == 'Log_Natural':
             return np.log(x)
         if self.space == 'Sine_Angle':
-            return np.sin(x * constants.deg2rad)
-        return np.cos(x * constants.deg2rad)
+            return sine_angle_to_sampler(x)
+        return cosine_angle_to_sampler(x)
 
 
 class _StopRun(Exception):
@@ -159,6 +159,53 @@ class _StopRun(Exception):
     def __init__(self, signum):
         Exception.__init__(self, 'stopped by signal {0}'.format(signum))
         self.signum = signum
+
+
+def _build_nautilus_priors(mc, theta_info):
+    from scipy.stats import norm, gamma
+    from nautilus import Prior
+
+    joint = mc.joint_prior_plan()
+    if joint.groups:
+        from pyorbit.samplers.nautilus_joint_prior import NautilusJointPrior
+        nautilus_priors = NautilusJointPrior(mc, theta_info)
+    else:
+        nautilus_priors = Prior()
+
+    for key, value in theta_info.items():
+        if value[0] in joint.indices:
+            # The joint block transforms this cube coordinate together with its peers.
+            nautilus_priors.add_parameter(key)
+            continue
+
+        # PyORBIT 12 stops here for every prior other than Uniform on a parameter that
+        # is not sampled in the Linear space. A Gaussian prior is accepted now, with
+        # the transformation nested_sampling_prior_compute applies for the other
+        # nested samplers (_SpaceDistribution); the other cases still stop, with a
+        # non-zero exit status.
+        if value[1][0] != 'Uniform' and value[3] != 'Linear' \
+                and not (value[1][0] == 'Gaussian' and value[3] in _SpaceDistribution.spaces):
+            print(f"ERROR for parameter {key}: non-Linear exploration of parameter with non-Uniform priors not implemented yet")
+            print(f"Please change to spaces: pam: Linear  for all parameters with non-Uniform priors, or change the priors to Uniform" )
+            sys.exit(1)
+
+
+        if value[1][0] == 'Uniform':
+            nautilus_priors.add_parameter(key, dist=(value[1][2][0], value[1][2][1]))
+        elif value[1][0] == 'Gaussian' and value[3] != 'Linear':
+            nautilus_priors.add_parameter(key, dist=_SpaceDistribution(
+                norm(loc=value[1][1][0], scale=value[1][1][1]), value[3]))
+            print('{0}: Gaussian prior on the value, sampled in the {1} space (PyORBIT 12 stops here; the '
+                  'transformation is that of the other nested samplers)'.format(key, value[3]))
+        elif value[1][0] == 'Gaussian':
+            nautilus_priors.add_parameter(key, dist=norm(loc=value[1][1][0], scale=value[1][1][1]))
+        elif value[1][0] == 'Gamma':
+            nautilus_priors.add_parameter(key, dist=gamma(a=value[1][1][0], scale=value[1][1][1]))
+        elif value[1][0] == 'Delta':
+            nautilus_priors.add_parameter(key, dist=value[1][1][0])
+        else:
+            raise ValueError(f"Unknown prior type {value[0]} for parameter {key}")
+    return nautilus_priors
 
 
 def _pool_worker(likelihood=None):
@@ -563,6 +610,10 @@ def pyorbit_nautilus(config_in, input_datasets=None, return_output=None, run_nes
 
     mc.starting_points_setup()
 
+    save_joint_prior_model = mc.prepare_joint_prior_checkpoint(
+        'Nautilus', resuming=checkpoint_present, saved_model=mc if reloaded_nautilus else None,
+    )
+
     results_analysis.print_bayesian_info(mc)
     print('*****************************************************')
 
@@ -605,41 +656,8 @@ def pyorbit_nautilus(config_in, input_datasets=None, return_output=None, run_nes
     timers = {'evaluate': 0.0, 'likelihood': 0.0, 'calls': 0, 'checkpoint': 0.0, 'n_checkpoints': 0,
               'bounds': 0.0, 'sample_shell': 0.0, 'f_live': 0.0, 'f_live_exact': 0, 'f_live_checked': 0}
 
-    from scipy.stats import norm, gamma
-    from nautilus import Prior
-
     global nautilus_priors
-    nautilus_priors = Prior()
-    for key, value in theta_info_dictionary.items():
-
-        # PyORBIT 12 stops here for every prior other than Uniform on a parameter that
-        # is not sampled in the Linear space. A Gaussian prior is accepted now, with
-        # the transformation nested_sampling_prior_compute applies for the other
-        # nested samplers (_SpaceDistribution); the other cases still stop, with a
-        # non-zero exit status.
-        if value[1][0] != 'Uniform' and value[3] != 'Linear' \
-                and not (value[1][0] == 'Gaussian' and value[3] in _SpaceDistribution.spaces):
-            print(f"ERROR for parameter {key}: non-Linear exploration of parameter with non-Uniform priors not implemented yet")
-            print(f"Please change to spaces: pam: Linear  for all parameters with non-Uniform priors, or change the priors to Uniform" )
-            sys.exit(1)
-
-
-        if value[1][0] == 'Uniform':
-            nautilus_priors.add_parameter(key, dist=(value[1][2][0], value[1][2][1]))
-        elif value[1][0] == 'Gaussian' and value[3] != 'Linear':
-            nautilus_priors.add_parameter(key, dist=_SpaceDistribution(
-                norm(loc=value[1][1][0], scale=value[1][1][1]), value[3]))
-            print('{0}: Gaussian prior on the value, sampled in the {1} space (PyORBIT 12 stops here; the '
-                  'transformation is that of the other nested samplers)'.format(key, value[3]))
-        elif value[1][0] == 'Gaussian':
-            nautilus_priors.add_parameter(key, dist=norm(loc=value[1][1][0], scale=value[1][1][1]))
-        elif value[1][0] == 'Gamma':
-            nautilus_priors.add_parameter(key, dist=gamma(a=value[1][1][0], scale=value[1][1][1]))
-        elif value[1][0] == 'Delta':
-            nautilus_priors.add_parameter(key, dist=value[1][1][0])
-        else:
-            raise ValueError(f"Unknown prior type {value[0]} for parameter {key}")
-
+    nautilus_priors = _build_nautilus_priors(mc, theta_info_dictionary)
 
     global nautilus_loglikelihood
     def nautilus_loglikelihood(dictionary):
@@ -698,6 +716,7 @@ def pyorbit_nautilus(config_in, input_datasets=None, return_output=None, run_nes
     if not reloaded_nautilus:
         """ A dummy file is created to let the cpulimit script to proceed with the next step"""
         nested_sampling_write_dummy_file(mc)
+    if not reloaded_nautilus or save_joint_prior_model:
         nested_sampling_save_to_cpickle(mc)
 
     if use_default:

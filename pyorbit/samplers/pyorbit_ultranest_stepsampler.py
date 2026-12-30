@@ -1,5 +1,6 @@
 from __future__ import print_function
 from pyorbit.classes.model_container_ultranest import ModelContainerUltranest
+from pyorbit.samplers.pyorbit_ultranest import _prepare_ultranest_joint_prior_run
 from pyorbit.subroutines.input_parser import yaml_parser, pars_input
 from pyorbit.subroutines.io_subroutines import nested_sampling_save_to_cpickle, \
     nested_sampling_load_from_cpickle, nested_sampling_write_dummy_file, \
@@ -282,6 +283,7 @@ def pyorbit_ultranest_stepsampler(config_in, input_datasets=None, return_output=
 
     nsteps = 2 * mc.ndim
 
+    _prepare_ultranest_joint_prior_run(mc)
     sampler = ultranest.ReactiveNestedSampler(
         labels_array,
         mc.ultranest_call,

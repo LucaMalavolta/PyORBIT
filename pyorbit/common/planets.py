@@ -546,14 +546,16 @@ class CommonPlanets(AbstractCommon):
             if pam in self.sampler_parameters and pam not in self.parameter_index:
                 value = self.transformation[pam](
                     theta, self.fixed, self.sampler_parameters[pam])
-                prior_out += giveback_priors(
-                    self.prior_kind[pam], self.bounds[pam], self.prior_pams[pam], value)
+                prior_out += sampled_log_prior(
+                    self.prior_kind[pam], self.bounds[pam], self.prior_pams[pam],
+                    value, self.transformation[pam])
 
         return prior_out
 
     def has_periodic_omega_prior(self):
         return 'omega' in self.parameter_index and 'omega' not in self.sampler_parameters \
-            and 'omega' not in self.fix_list and self.prior_kind['omega'] in ('Gaussian', 'Normal')
+            and 'omega' not in self.fix_list and self.prior_kind['omega'] in ('Gaussian', 'Normal') \
+            and not (getattr(self, 'multivariate_priors', False) and 'omega' in self.multivariate_pams)
 
     def define_starting_point_from_derived(self, starting_point, var_sampler):
         r"""

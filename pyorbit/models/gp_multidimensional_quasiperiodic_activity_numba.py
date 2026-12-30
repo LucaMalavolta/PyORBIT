@@ -220,10 +220,19 @@ class GP_Multidimensional_QuasiPeriodicActivity_Numba(AbstractModel, AbstractGau
                     _compute_submatrix(dist_t1, dist_t2,
                                        Prot, Prot2, Pdec2, Oamp2)
 
+                #TODO remove in PyORBIT version 13
                 k_lm = Al * Am * framework_GG \
                         + Bl * Bm * framework_dGdG \
                         + Al * Bm * framework_GdG \
                         - Bl * Am * framework_GdG
+
+                # PyORBIT 13 formula with the tinygp and S+LEAF rot_amp convention.
+                # k_lm = (
+                #     Al * Am * framework_GG
+                #     + Bl * Bm * framework_dGdG
+                #     - Al * Bm * framework_GdG
+                #     + Bl * Am * framework_GdG
+                # )
 
                 cov_matrix[l_nstart:l_nend, m_nstart:m_nend] = k_lm
                 #cov_matrix[l_nstart:l_nend, m_nstart:m_nend] = matrix(k_lm)
@@ -295,10 +304,19 @@ class GP_Multidimensional_QuasiPeriodicActivity_Numba(AbstractModel, AbstractGau
                     _compute_submatrix(dist_t1, dist_t2,
                                        Prot, Prot2, Pdec2, Oamp2)
 
+                #TODO remove in PyORBIT version 13
                 k_lm = Al * Am * framework_GG \
                         + Bl * Bm * framework_dGdG \
                         + Al * Bm * framework_GdG \
                         - Bl * Am * framework_GdG
+
+                # PyORBIT 13 formula with the tinygp and S+LEAF rot_amp convention.
+                # k_lm = (
+                #     Al * Am * framework_GG
+                #     + Bl * Bm * framework_dGdG
+                #     - Al * Bm * framework_GdG
+                #     + Bl * Am * framework_GdG
+                # )
 
                 cov_matrix[l_nstart:l_nend, m_nstart:m_nend] = k_lm
 

@@ -1,11 +1,12 @@
-from pyorbit.subroutines.common import np, nested_sampling_prior_compute
-from pyorbit.classes.model_container_abstract import ModelContainer
+import numpy as np
+
+from pyorbit.classes.model_container_nested_priors import ModelContainerNestedPriors
 
 
-class ModelContainerUltranest(ModelContainer):
+class ModelContainerUltranest(ModelContainerNestedPriors):
 
     def __init__(self):
-        super(self.__class__, self).__init__()
+        super().__init__()
 
         # Default values, taken from the PyPolyChord wrapper in PolyChord official distribution, V1.9
         self.include_priors = False
@@ -20,19 +21,15 @@ class ModelContainerUltranest(ModelContainer):
         self.output_directory = None
 
     def ultranest_transform(self, cube):
-        theta = np.zeros(len(cube), dtype=np.double)
-
-        for i in range(0, len(cube)):
-
-            theta[i] = nested_sampling_prior_compute(
-                cube[i], self.priors[i][0], self.priors[i][2], self.spaces[i])
-
+        theta = self.nested_prior_transform(cube)
+        if self.joint_prior_plan().groups:
+            # UltraNest stores and checks transformed points on resume.
+            # Non-finite proposals use a finite boundary that check_bounds rejects.
+            theta = np.where(np.isfinite(theta), theta, self.bounds[:, 0])
         return theta
 
     def ultranest_call(self, theta):
-
-        chi_out = self(theta, self.include_priors)
-
-        if chi_out < -0.5e10:
+        chi_out = self.nested_log_likelihood(theta)
+        if not np.isfinite(chi_out) or chi_out < -0.5e10:
             return -0.5e10
         return chi_out

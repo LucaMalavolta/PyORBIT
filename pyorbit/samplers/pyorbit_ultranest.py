@@ -24,6 +24,32 @@ def show(filepath):
 """
 
 
+def _prepare_ultranest_joint_prior_run(mc):
+    if not mc.joint_prior_plan().groups:
+        return
+
+    checkpoint = os.path.join(mc.output_directory, 'results', 'points.hdf5')
+    resuming = os.path.isfile(checkpoint)
+    saved_model = None
+    if resuming:
+        try:
+            saved_model = nested_sampling_load_from_cpickle(mc.output_directory)
+        except FileNotFoundError:
+            pass
+    if not mc.prepare_joint_prior_checkpoint('UltraNest', resuming=resuming, saved_model=saved_model):
+        return
+
+    # UltraNest opens the point store on the main MPI rank.
+    try:
+        from mpi4py import MPI
+    except (ImportError, RuntimeError):
+        rank = 0
+    else:
+        rank = MPI.COMM_WORLD.Get_rank()
+    if rank == 0:
+        nested_sampling_save_to_cpickle(mc)
+
+
 def pyorbit_ultranest(config_in, input_datasets=None, return_output=None):
 
     mc = ModelContainerUltranest()
@@ -95,6 +121,7 @@ def pyorbit_ultranest(config_in, input_datasets=None, return_output=None):
     def ultranest_call(theta):
         return mc.ultranest_call(theta)
 
+    _prepare_ultranest_joint_prior_run(mc)
     sampler = ReactiveNestedSampler(
         labels_array,
         ultranest_call,

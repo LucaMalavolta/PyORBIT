@@ -181,8 +181,10 @@ common:
 ```
 
 ```{warning}
-Express bounds and priors in physical units even when sampling in logarithmic
-space. Bounds for logarithmic parameters must be strictly positive.
+Express bounds and Gaussian prior parameters in physical units. Bounds for
+logarithmic parameters must be strictly positive. A `Uniform` prior is flat in
+the sampling coordinate, which gives a log-uniform prior in physical units
+when the sampling space is logarithmic.
 ```
 
 For a transiting planet, the fit in

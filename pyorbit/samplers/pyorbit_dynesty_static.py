@@ -69,6 +69,17 @@ def pyorbit_dynesty_static(config_in, input_datasets=None, return_output=None):
 
     mc.starting_points_setup()
 
+    if mc.has_dynesty_joint_priors():
+        resuming = os.path.exists(save_checkpoint) or os.path.exists(save_checkpoint_maxevidence)
+        saved_model = None
+        if resuming:
+            try:
+                saved_model = nested_sampling_load_from_cpickle(mc.output_directory)
+            except FileNotFoundError:
+                pass
+        if mc.prepare_dynesty_joint_priors(resuming=resuming, saved_model=saved_model):
+            nested_sampling_save_to_cpickle(mc)
+
     results_analysis.print_bayesian_info(mc)
 
 
