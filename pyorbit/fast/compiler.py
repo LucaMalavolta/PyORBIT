@@ -795,6 +795,7 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
     from pyorbit.common.abstract_common import AbstractCommon
     from pyorbit.common.dataset import Dataset
     from pyorbit.common.limb_darkening import LimbDarkening_2Pam
+    from pyorbit.common.planets import CommonPlanets
     from pyorbit.models.abstract_model import AbstractModel
     from pyorbit.models.keplerian_modelling import RVkeplerian
     from pyorbit.models.pytransit_transit import PyTransit_Transit
@@ -845,17 +846,22 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
         return indices
 
     def add_common_priors(model, name=None):
-        """AbstractCommon.return_priors and the additional sampled Kipping priors."""
+        """AbstractCommon.return_priors and the additional priors on the sampled parameters that
+        are replaced by derived ones (Kipping coefficients, eccentricity vector)."""
         kipping_prior_method = isinstance(model, LimbDarkening_2Pam) and _is_plain(
             model, 'return_priors', LimbDarkening_2Pam)
+        planet_prior_method = isinstance(model, CommonPlanets) and _is_plain(
+            model, 'return_priors', CommonPlanets)
         if not _is_plain(model, 'convert', AbstractCommon) or not (
-                _is_plain(model, 'return_priors', AbstractCommon) or kipping_prior_method):
+                _is_plain(model, 'return_priors', AbstractCommon) or kipping_prior_method or planet_prior_method):
             raise Unsupported('custom convert/return_priors in ' + type(model).__name__)
         if getattr(model, 'multivariate_priors', False):
             raise Unsupported('multivariate priors')
         indices = common_parameters(name, model)
-        if kipping_prior_method:
-            for pam in ('ld_q1', 'ld_q2'):
+        if planet_prior_method and model.has_periodic_omega_prior():
+            raise Unsupported('prior on the derived argument of pericenter')
+        if kipping_prior_method or planet_prior_method:
+            for pam in ('ld_q1', 'ld_q2') if kipping_prior_method else model.eccentricity_vector:
                 if pam in model.sampler_parameters and pam not in indices:
                     indices[pam] = slots.get(model.transformation[pam], model.fixed, model.sampler_parameters[pam])
         for pam, slot in indices.items():
