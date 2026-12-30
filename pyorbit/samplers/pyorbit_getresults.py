@@ -1380,6 +1380,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
 
     if sampler_name[:9] == "ultranest":
         import json
+        from shutil import copyfile
 
         dir_input = "./" + config_in["output"] + "/" + sampler_name + "/"
         dir_output = "./" + config_in["output"] + "/" + sampler_name + "_plot/"
@@ -1417,32 +1418,10 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
         print()
         print("Summary - \n=======\n" + res)
 
-        """ Copy the plots from default output directory of ultranest in
-        ultranest_plots"""
-        os.system(
-            " cp "
-            + dir_input
-            + "plots/corner.pdf "
-            + dir_output
-            + "ultranest_corner"
-            + file_ext
-        )
-        os.system(
-            " cp "
-            + dir_input
-            + "plots/run.pdf "
-            + dir_output
-            + "ultranest_run"
-            + file_ext
-        )
-        os.system(
-            " cp "
-            + dir_input
-            + "plots/trace.pdf "
-            + dir_output
-            + "ultranest_trace"
-            + file_ext
-        )
+        for name in ("corner.pdf", "run.pdf", "trace.pdf"):
+            source = os.path.join(dir_input, "plots", name)
+            if os.path.isfile(source):
+                copyfile(source, os.path.join(dir_output, f"ultranest_{name}"))
 
         # labels_array = [None] * len(theta_dictionary)
         # for key_name, key_value in theta_dictionary.items():

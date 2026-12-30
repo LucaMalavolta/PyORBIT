@@ -213,7 +213,7 @@ PyORBIT reapplies the current call budget, stopping threshold, checkpoint
 interval, and CPU pool settings. A completed run keeps its saved results and
 removes its checkpoints. Use a new output name to start a fresh run.
 
-### UltraNest
+## UltraNest
 
 [UltraNest](https://johannesbuchner.github.io/UltraNest/) uses reactive nested
 sampling to estimate model evidence and draw weighted posterior samples. The
@@ -223,7 +223,7 @@ different methods to propose replacements for the live points.
 | Command keyword | Proposals |
 | --- | --- |
 | **ultranest** | Draw candidates from the sampling regions constructed by UltraNest. |
-| **ultranest_stepsampler** | Use UltraNest's slice sampler, with a mixture of random coordinate and region-adapted directions. |
+| **ultranest_stepsampler** | Use UltraNest's slice sampler, with a mixture of differential and region-oriented directions. |
 
 ```bash
 pyorbit_run ultranest configuration_file.yaml
@@ -234,7 +234,8 @@ For slice proposals, use `ultranest_stepsampler` in both commands. The
 commands write to `<output>/ultranest/` and
 `<output>/ultranest_stepsampler/` respectively. UltraNest stores evaluated
 points in `results/points.hdf5` and writes the posterior and evidence summary
-to `chains/` and `info/`. Relaunch the same command with the same model and
+to `chains/` and `info/`. `pyorbit_results` copies the native diagnostic
+plots to the results directory in PDF format. Relaunch with the same model and
 output name to resume. Use another output name when changing the model or
 priors.
 
@@ -242,7 +243,7 @@ Older PyORBIT versions stored both variants under `<output>/ultranest/`.
 `pyorbit_results ultranest_stepsampler` can read this location when the
 dedicated step sampler directory is absent.
 
-#### Run on multiple CPU cores in WSL
+### Run on multiple CPU cores in WSL
 
 Install `mpi4py` and the matching MPI implementation inside the Conda
 environment used to run PyORBIT. Here is a setup with MPICH. [mpi4py installation guide](https://mpi4py.readthedocs.io/en/stable/install.html)
@@ -271,11 +272,11 @@ pyorbit_results ultranest configuration_file.yaml
 The same launch works with `ultranest_stepsampler`. UltraNest distributes
 likelihood evaluations across the ranks and rank zero writes to the shared
 output directory. Choose the rank count with `mpiexec -n`. Run
-`pyorbit_results` as a single MPI process. MPI communication adds overhead,
+`pyorbit_results` once from the shell. MPI communication adds overhead,
 so measure the runtime on your model, especially when likelihood evaluations
 are cheap. [UltraNest parallelisation](https://johannesbuchner.github.io/UltraNest/performance.html#parallelisation)
 
-#### Configure the run
+### Configure the run
 
 Set these options under `solver.nested_sampling`.
 
@@ -296,13 +297,18 @@ Set these options under `solver.nested_sampling`.
 | `ordered_planets` | Empty mapping | Map planet names to zero-based indices to enforce increasing orbital periods. |
 | `include_priors` | `false` | The prior transform applies in all cases. With `true`, additional model prior terms enter the likelihood and change the target density. |
 
-#### Choose slice steps
+### Choose slice steps
 
 `ultranest_stepsampler` starts with `nsteps = 2 * ndim`, where `ndim`
 is the number of free parameters. You can set `nsteps` explicitly under
 `solver.nested_sampling`. `adaptive_nsteps` defaults to `false`. If
 you enable an UltraNest adaptation strategy such as `move-distance`,
 `max_nsteps` limits the adapted count and defaults to `1000`.
+
+On the five-parameter HD 189733 RV quickstart with narrowed test priors,
+region proposals used 4,571 likelihood calls. Slice proposals with 24 steps
+used 75,620 calls. The log evidence estimates agreed within their combined
+reported uncertainties.
 
 Slice sampling can help when the valid parameter region is narrow and curved.
 In a ten-dimensional synthetic test in WSL with the same likelihood-call
@@ -316,11 +322,112 @@ calls. Repeat with twice the slice step count and check that the evidence and
 posterior estimates agree before relying on the result.
 [UltraNest step sampler diagnostics](https://johannesbuchner.github.io/UltraNest/debugging.html#debugging-step-sampler-quality)
 
-### Other families
+## Nautilus
+
+[Nautilus](https://nautilus-sampler.readthedocs.io/en/stable/) uses importance
+nested sampling with bounds learned from the evaluated points. It estimates
+the model evidence and produces weighted posterior samples. PyORBIT passes
+the model priors to Nautilus in sampling coordinates.
+
+```bash
+pyorbit_run nautilus configuration_file.yaml
+pyorbit_results nautilus configuration_file.yaml
+```
+
+### Run on multiple CPU cores in WSL
+
+Launch one `pyorbit_run` command. `parameters.cpu_threads` sets the size
+of the local pool when `solver.nested_sampling.use_threading_pool` is true.
+For example, the following configuration sends individual likelihood
+evaluations to four worker processes.
+
+```yaml
+parameters:
+  cpu_threads: 4
+  mp_method: fork
+  fast_vectorize: false
+solver:
+  nested_sampling:
+    nlive: 500
+    use_threading_pool: true
+    seed: 4201
+    nautilus_options:
+      f_live: 0.01
+      n_eff: 10000
+```
+
+```bash
+conda activate pyorbit
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+pyorbit_run nautilus configuration_file.yaml
+```
+
+The log reports the worker start method and `point by point through the pool
+of 4 processes` for this configuration. `fork` is the WSL default.
+`spawn` and `forkserver` also work for the CPU RV quickstart. When calling
+PyORBIT from a Python script using either of these start methods, put the
+call under `if __name__ == "__main__"`. [Nautilus multiprocessing guide](https://nautilus-sampler.readthedocs.io/en/stable/guides/parallelization.html)
+
+With `fast_vectorize: true`, the default, PyORBIT uses a compiled batch
+likelihood when the model supports it. In this mode, likelihood evaluations
+use threads in the main process. The local process pool handles Nautilus work
+such as neural network training. Set `use_threading_pool: false` for serial
+execution. See {ref}`code_speed_up` for the compiled likelihood.
+
+### Configure Nautilus
+
+Set these options under `solver.nested_sampling`.
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| `nlive` or `nlive_mult` | One required | Number of live points. `nlive_mult` takes precedence and multiplies the number of free parameters. |
+| `nautilus_nlive_multiplier` | `1` | Multiply the live point count obtained from either option. |
+| `n_networks` | `4` | Number of neural networks trained for a bound. |
+| `discard_exploration` | `true` | Exclude exploration samples from the estimates once the exploration phase ends. A run capped during exploration can still report interim estimates. |
+| `equal_weight_boost` | `2` | Control resampling of the saved equal-weight posterior. |
+| `seed` | Random | Seed for a fresh run. The checkpoint stores the random generator state for a resumed run. Keep the sampling options, batch size and pool size fixed for reproducibility. |
+| `checkpoint_every` | `60` | Requested checkpoint interval in seconds. PyORBIT may extend the interval when writes take a significant fraction of the interval. |
+| `status_every` | `1` | Minimum time in seconds between transient status updates. Use `0` to print every status update. |
+| `shutdown_jitter` | `false` | Remove fitted dataset jitter terms. |
+| `ordered_planets` | Empty mapping | Map planet names to zero-based indices to enforce increasing orbital periods. |
+| `include_priors` | `false` | The prior transform applies in all cases. With `true`, additional model prior terms enter the likelihood and change the target density. |
+
+Put the following options inside `solver.nested_sampling.nautilus_options`.
+
+| Option | Effect |
+| --- | --- |
+| `f_live` | Fraction of the evidence in the live set at which exploration ends. The default is `0.01`. |
+| `n_eff`, `n_shell` | Minimum effective sample size and minimum sample count per shell. The defaults are `10000` and `1`. |
+| `n_like_max` | Likelihood-call budget. Nautilus checks the limit between batches. The run can return interim results with `success: False`. |
+| `n_batch` | Calls per batch. Choose a multiple of the number of workers when evaluating the likelihood in a process pool. The default is the smallest multiple of the pool size greater than or equal to 100. |
+| `n_update`, `n_like_new_bound` | Control the cadence of new bounds. |
+| `enlarge_per_dim`, `n_points_min`, `split_threshold` | Control the enlargement and subdivision of bounds. |
+| `neural_network_kwargs` | Keyword arguments for the neural network trainer, such as `hidden_layer_sizes`. |
+| `fast_bounds` | Enable the optimized bound-building routines. Defaults to `false`. |
+| `fast_trainer` | Use the compiled network trainer in `float32` or `float64`. Defaults to `false`. Rounding can change the sampling sequence. |
+| `speculate` | With `fast_bounds: true` and a process pool, use `true` or `auto` to start network training during the first split attempt. Defaults to `false`. |
+
+The [Nautilus API reference](https://nautilus-sampler.readthedocs.io/en/stable/api_high.html)
+describes the sampler defaults in detail.
+
+### Checkpoints and output
+
+Nautilus stores its model and `checkpoint.hdf5` in `<output>/nautilus/`.
+It also writes `sample.hdf5` and `results.p` at the end of the run.
+`pyorbit_results nautilus` reads the saved results and writes to
+`<output>/nautilus_plot/`.
+
+Relaunch with the same model and output name to resume from the checkpoint.
+If a run finished at its likelihood-call limit, increase `n_like_max`
+above the number of calls already recorded and relaunch. PyORBIT keeps the
+existing results available until the resumed run writes its new results.
+You can change the local pool settings when resuming. Use a fresh output name
+when changing the model or priors.
+
+## Other nested samplers
 
 | Family | Command keywords |
 | --- | --- |
-| [Nautilus](https://nautilus-sampler.readthedocs.io/en/latest/) | **nautilus** |
 | [nestle](http://kylebarbary.com/nestle/) | **nestle** |
 | [PolyChordLite](https://github.com/PolyChord/PolyChordLite) | **polychord** |
 | [MultiNest](https://github.com/farhanferoz/MultiNest) via [PyMultiNest](https://johannesbuchner.github.io/PyMultiNest/) | **multinest** |

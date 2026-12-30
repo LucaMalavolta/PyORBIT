@@ -17,6 +17,7 @@ import signal
 import argparse
 import numpy as np
 import multiprocessing
+from functools import partial
 import matplotlib.pyplot as plt
 from pyorbit.subroutines.common import np, nested_sampling_prior_compute
 from pyorbit.subroutines.common import sine_angle_to_sampler, cosine_angle_to_sampler
@@ -208,7 +209,27 @@ def _build_nautilus_priors(mc, theta_info):
     return nautilus_priors
 
 
-def _pool_worker(likelihood=None):
+def _nautilus_loglikelihood(dictionary, mc, theta_columns):
+    theta = np.empty(mc.ndim)
+    for name, column in theta_columns:
+        theta[column] = dictionary[name]
+    return mc.nautilus_call(theta)
+
+
+def _install_speedups(fast_trainer, fast_bounds, speculate, parallel, *, warmup=True):
+    trainer = bounds = None
+    if fast_trainer:
+        from pyorbit.samplers import nautilus_fast_mlp as trainer
+
+        trainer.install(backend='numba', dtype=fast_trainer, do_warmup=warmup)
+    if fast_bounds:
+        from pyorbit.samplers import nautilus_fast_bounds as bounds
+
+        bounds.install(threads=parallel, speculate=speculate, f32=False)
+    return trainer, bounds
+
+
+def _pool_worker(likelihood=None, speedups=None):
     """Initializer of the workers of the process pool. The batch system (and a
     terminal) signals every process of the job. A signal that asks the run to
     stop (SIGUSR2 at the run limit of LSF, SIGINT, SIGTERM) must not kill the
@@ -228,6 +249,8 @@ def _pool_worker(likelihood=None):
             os._exit(0)
     except Exception:
         pass
+    if speedups is not None:
+        _install_speedups(*speedups, parallel=True, warmup=False)
     if likelihood is not None:
         from nautilus.pool import initialize_worker
         initialize_worker(likelihood)
@@ -509,11 +532,7 @@ def _save_results(output_directory, results):
 def pyorbit_nautilus(config_in, input_datasets=None, return_output=None, run_nested=True):
 
     mp_method = config_in['parameters'].get('mp_method', 'fork')
-    try:
-        multiprocessing.set_start_method(mp_method)
-    except RuntimeError:
-        # already set in this interpreter (a second run in the same process)
-        pass
+    mp_context = multiprocessing.get_context(mp_method)
 
     os.environ["OMP_NUM_THREADS"] = "1"
 
@@ -563,13 +582,21 @@ def pyorbit_nautilus(config_in, input_datasets=None, return_output=None, run_nes
         pars_input(config_in, mc, input_datasets)
         mc.output_directory = output_directory
 
+    # Runtime options can be changed without replacing the saved model.
+    ns_conf = config_in.get('solver', {}).get('nested_sampling') or {}
+
+    def run_option(name, default):
+        return ns_conf.get(name, mc.nested_sampling_parameters.get(name, default))
+
+    nautilus_options = dict(run_option('nautilus_options', None) or {})
     try:
         results = nautilus_results_load_from_cpickle(mc.output_directory)
-        print('nautilus results already saved in the respective directory, run pyorbit_results')
-        if return_output:
-            return mc
+        unfinished = not results.get('success', True) and 'n_like' in results
+        if checkpoint_present and unfinished and nautilus_options.get('n_like_max', np.inf) > results['n_like']:
+            print('Continuing the unfinished nautilus run with the current likelihood-call budget')
         else:
-            return
+            print('nautilus results already saved in the respective directory, run pyorbit_results')
+            return mc if return_output else None
     except FileNotFoundError:
         pass
     except _CORRUPT_PICKLE_ERRORS as exc:
@@ -623,8 +650,7 @@ def pyorbit_nautilus(config_in, input_datasets=None, return_output=None, run_nes
     print('PyORBIT-fast compiled likelihood available:', fast_available)
     print()
 
-    global theta_info_dictionary
-    theta_info_dictionary, additional_dictionary = results_analysis.get_theta_dictionary_for_nautilus(mc)
+    theta_info_dictionary, _ = results_analysis.get_theta_dictionary_for_nautilus(mc)
     #TODO additional_dictionary is not used, but it could be useful to have it in the future, for example
     # to setup the priors for nautilus for derived parameters
     #
@@ -656,21 +682,11 @@ def pyorbit_nautilus(config_in, input_datasets=None, return_output=None, run_nes
     timers = {'evaluate': 0.0, 'likelihood': 0.0, 'calls': 0, 'checkpoint': 0.0, 'n_checkpoints': 0,
               'bounds': 0.0, 'sample_shell': 0.0, 'f_live': 0.0, 'f_live_exact': 0, 'f_live_checked': 0}
 
-    global nautilus_priors
     nautilus_priors = _build_nautilus_priors(mc, theta_info_dictionary)
-
-    global nautilus_loglikelihood
-    def nautilus_loglikelihood(dictionary):
-
-        theta = np.zeros(mc.ndim)
-        for key, value in theta_info_dictionary.items():
-            theta[value[0]] = dictionary[key]
-
-        return mc.nautilus_call(theta)
-
-    # the same for a batch: nautilus passes one array of values per parameter
     theta_columns = [(key, value[0]) for key, value in theta_info_dictionary.items()]
+    nautilus_loglikelihood = partial(_nautilus_loglikelihood, mc=mc, theta_columns=theta_columns)
 
+    # Nautilus passes one array of values per parameter in batch mode.
     def nautilus_loglikelihood_batch(dictionary):
 
         t_start = time.time()
@@ -706,29 +722,10 @@ def pyorbit_nautilus(config_in, input_datasets=None, return_output=None, run_nes
         quit()
 
 
-    #dlogz = mc.nested_sampling_parameters.get('dlogz', 0.01)
-    use_threading_pool = mc.nested_sampling_parameters.get('use_threading_pool', True)
-    #pfrac_value = mc.nested_sampling_parameters.get('pfrac', 0.000)
-    use_default = (mc.nested_sampling_parameters.get('default', False) | mc.nested_sampling_parameters.get('use_default', False))
-
+    use_threading_pool = run_option('use_threading_pool', True)
     print('Using threading pool for nautilus:', use_threading_pool)
 
-    if not reloaded_nautilus:
-        """ A dummy file is created to let the cpulimit script to proceed with the next step"""
-        nested_sampling_write_dummy_file(mc)
-    if not reloaded_nautilus or save_joint_prior_model:
-        nested_sampling_save_to_cpickle(mc)
-
-    if use_default:
-        print('Setting up nautilus, number of live points = {0:6.0f}'.format(nlive))
-        print()
-    else:
-        print('Setting up nautilus, number of live points = {0:6.0f}'.format(nlive))
-        #print('                                        posterior/evidence split = {0:4.3f}'.format(pfrac_value))
-        #print('                                        initial stopping criterion = {0:5.4f}'.format(dlogz))
-        #print('                                        bound = ', mc.nested_sampling_parameters['bound'])
-        #print('                                        sample = ', mc.nested_sampling_parameters['sample'])
-
+    print('Setting up nautilus, number of live points = {0:6.0f}'.format(nlive))
     print('                     live points multiplier = {0:3.0f}'.format(nautilus_nlive_multiplier))
     print('                     number of networks = {0:6.0f}'.format(n_networks))
     print('                     equal weights boost = {0:6.0f}'.format(equal_weight_boost))
@@ -737,30 +734,16 @@ def pyorbit_nautilus(config_in, input_datasets=None, return_output=None, run_nes
     if not use_threading_pool:
         num_threads = None
 
-    # Options of the run, not of the model: the configuration file of this start
-    # comes first. When a fit is continued the model container is read from the
-    # output directory with the nested_sampling settings of the first start.
-    try:
-        ns_conf = config_in['solver']['nested_sampling'] or {}
-    except (KeyError, TypeError):
-        ns_conf = {}
-
-    def run_option(name, default):
-        if name in ns_conf:
-            return ns_conf[name]
-        return mc.nested_sampling_parameters.get(name, default)
-
     checkpoint_every = float(run_option('checkpoint_every', _DEFAULT_CHECKPOINT_EVERY))
     status_every = float(run_option('status_every', 1))
     seed = run_option('seed', None)
 
     # other settings of nautilus (they change the sampling: the result is as valid,
     # but it is not the run PyORBIT 12 would make)
-    nautilus_options = run_option('nautilus_options', None) or {}
     sampler_options = {}
     run_options = {}
     speedup_options = {}
-    for key, value in dict(nautilus_options).items():
+    for key, value in nautilus_options.items():
         if key in _SAMPLER_OPTIONS:
             sampler_options[key] = value
         elif key in _RUN_OPTIONS:
@@ -799,25 +782,22 @@ def pyorbit_nautilus(config_in, input_datasets=None, return_output=None, run_nes
     # nautilus treats a pool of None or 1 as no pool
     serial = num_threads in (None, 1)
 
-    # The optional speed-ups (point 10 of the header) are put into the imported
-    # nautilus modules BEFORE the process pool exists: its workers are forked and
-    # inherit them (and the compiled training loop).
-    if fast_trainer:
-        from pyorbit.samplers import nautilus_fast_mlp
-        nautilus_fast_mlp.install(backend='numba', dtype=fast_trainer)
+    # Forked workers inherit these patches. Spawn and forkserver workers
+    # install the same settings in their own interpreters.
+    note = ''
+    if speculate and serial:
+        note = '; speculate: {0} has no effect without a process pool'.format(speculate)
+        speculate = False
+    elif speculate:
+        note = '; training started before the split attempt: {0}'.format(speculate)
+
+    trainer, nautilus_fast_bounds = _install_speedups(
+        fast_trainer, fast_bounds, speculate, parallel=not serial)
+    if trainer is not None:
         print('nautilus network training by nautilus_fast_mlp {0} ({1}, {2}); not the default nautilus '
-              'run'.format(nautilus_fast_mlp.__version__, nautilus_fast_mlp.CONFIG['backend'], fast_trainer))
-    if fast_bounds:
-        from pyorbit.samplers import nautilus_fast_bounds
-        if speculate and serial:
-            note = '; speculate: {0} has no effect without a process pool'.format(speculate)
-            speculate = False
-        elif speculate:
-            note = '; training started before the split attempt: {0}'.format(speculate)
-        else:
-            note = ''
-        nautilus_fast_bounds.install(threads=not serial, speculate=speculate or False, f32=False)
-        nautilus_fast_bounds.reset_stats()      # one run per process: the counts printed at the end are this job's
+              'run'.format(trainer.__version__, trainer.CONFIG['backend'], fast_trainer))
+    if nautilus_fast_bounds is not None:
+        nautilus_fast_bounds.reset_stats()
         print('nautilus bound building and shell bookkeeping by nautilus_fast_bounds version {0} '
               '(same numbers as nautilus {1}){2}'.format(
                   nautilus_fast_bounds.VERSION, nautilus_fast_bounds.nautilus.__version__, note))
@@ -856,15 +836,22 @@ def pyorbit_nautilus(config_in, input_datasets=None, return_output=None, run_nes
                   'uninterrupted run would have given'.format(saved['n_batch'], sampler_options['n_batch']))
         print()
 
-    workers_finished = None
+    if not reloaded_nautilus:
+        nested_sampling_write_dummy_file(mc)
+    if not reloaded_nautilus or save_joint_prior_model:
+        nested_sampling_save_to_cpickle(mc)
+
     if serial:
         process_pool = None
     else:
         # the pool nautilus would create from the integer, with workers that survive a stop signal
         import atexit
         import threading
-        process_pool = multiprocessing.Pool(
-            num_threads, initializer=_pool_worker, initargs=(None if use_batch else nautilus_loglikelihood, ))
+        worker_speedups = None if mp_method == 'fork' else (fast_trainer, fast_bounds, speculate)
+        process_pool = mp_context.Pool(
+            num_threads, initializer=_pool_worker,
+            initargs=(None if use_batch else nautilus_loglikelihood, worker_speedups))
+        print('Nautilus worker start method:', mp_context.get_start_method())
         atexit.register(_end_pool, process_pool)
         workers_finished = threading.Event()
         process_pool._pf_finished = workers_finished
@@ -924,7 +911,7 @@ def pyorbit_nautilus(config_in, input_datasets=None, return_output=None, run_nes
                    'status_every': status_every,
                    'last_status': 0.0,
                    'stop': stop_request,
-                   'f_live': 0.01,
+                   'f_live': run_options.get('f_live', 0.01),
                    'fast_f_live': fast_f_live,
                    'check_f_live': check_f_live,
                    'f_live_state': {},
@@ -994,12 +981,12 @@ def pyorbit_nautilus(config_in, input_datasets=None, return_output=None, run_nes
               'run again to continue'.format(stop.signum, sampler.n_like, save_checkpoint))
         print_timing(time.time() - t_run)
         sys.stdout.flush()
-        end_pool()
         sys.exit(128 + int(stop.signum))
     finally:
+        t_run = time.time() - t_run
         for signum, handler in previous_handlers.items():
             signal.signal(signum, handler)
-    t_run = time.time() - t_run
+        end_pool()
 
     # the final state, as nautilus leaves it in checkpoint.hdf5 after its last batch
     sampler._pf_checkpoint()
@@ -1048,8 +1035,8 @@ def pyorbit_nautilus(config_in, input_datasets=None, return_output=None, run_nes
 
     print()
     if not success:
-        print('nautilus stopped before its targets were reached (call limit n_like_max): the results are those of '
-              'the points sampled so far. To go on, remove results.p and start again with a higher limit.')
+        print('nautilus stopped at the likelihood-call budget before reaching its targets. '
+              'Increase nautilus_options.n_like_max and rerun to continue from the checkpoint.')
     print('likelihood calls: {0:d}, bounds: {1:d}, nominal error of logz 1/sqrt(N_eff): {2:.3f}'.format(
         results['n_like'], results['n_bounds'], results['log_z_err_nominal']))
     print_timing(t_run)
@@ -1061,7 +1048,6 @@ def pyorbit_nautilus(config_in, input_datasets=None, return_output=None, run_nes
     #nested_sampling_save_to_cpickle(mc)
     #nautilus_sampler_save_to_cpickle(mc.output_directory, sampler)
     _save_results(mc.output_directory, results)
-    end_pool()
 
     #try:
     #    os.remove(save_checkpoint)
