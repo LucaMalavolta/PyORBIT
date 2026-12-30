@@ -260,7 +260,6 @@ def get_2var_veq_radius_rot(var, fix, i):
     if len(np.shape(var)) == 1:
 
         out = (2*np.pi) * var[i[1]]  / var[i[0]] * (constants.Rsun /constants.d2s)
-        out = var[i[0]] * (var[i[1]] * constants.d2s / (2*np.pi) / constants.Rsun)
     else:
         out = (2*np.pi) * var[:, i[1]]  / var[:, i[0]] * (constants.Rsun /constants.d2s)
     return out
