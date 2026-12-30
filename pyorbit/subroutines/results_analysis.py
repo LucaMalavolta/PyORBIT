@@ -1044,8 +1044,8 @@ def get_model(mc, theta, bjd_dict, **kwargs):
                 print('     Storing results.')
                 model_x0[dataset_name][logchi2_gp_model] = x0_out
 
-                model_x0[dataset_name][logchi2_gp_model +
-                                       '_std'] = np.sqrt(x0_var)
+                # sample_predict returns the standard deviation of the prediction
+                model_x0[dataset_name][logchi2_gp_model + '_std'] = x0_var
                 model_x0[dataset_name]['complete'] += model_x0[dataset_name][logchi2_gp_model]
                 print('     Model results stored.')
 
@@ -1170,7 +1170,7 @@ def get_model(mc, theta, bjd_dict, **kwargs):
 
         print('     Storing results.')
         model_x0[dataset_name][logchi2_gp_model] = x0_out
-        model_x0[dataset_name][logchi2_gp_model + '_std'] = np.sqrt(x0_var)
+        model_x0[dataset_name][logchi2_gp_model + '_std'] = x0_var
         model_x0[dataset_name]['complete'] += model_x0[dataset_name][logchi2_gp_model]
         print('     Model results stored.')
     # workaround to avoid memory leaks from GP module

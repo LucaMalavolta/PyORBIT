@@ -170,9 +170,13 @@ class GaussianProcess_QuasiPeriodicActivity(AbstractModel, AbstractGaussianProce
         self.gp[dataset.name_ref].set_parameter_vector(gp_pams)
         self.gp[dataset.name_ref].compute(dataset.x0, env)
         if x0_input is None:
-            return self.gp[dataset.name_ref].predict(dataset.residuals, dataset.x0, return_cov=return_covariance, return_var=return_variance)
-        else:
-            return self.gp[dataset.name_ref].predict(dataset.residuals, x0_input, return_cov=return_covariance, return_var=return_variance)
+            x0_input = dataset.x0
+
+        prediction = self.gp[dataset.name_ref].predict(dataset.residuals, x0_input, return_cov=return_covariance, return_var=return_variance)
+        if return_variance and not return_covariance:
+            # as in all the other GP models, the second output is the standard deviation
+            return prediction[0], np.sqrt(np.maximum(prediction[1], 0.))
+        return prediction
 
     def sample_conditional(self, parameter_values, dataset, x0_input=None):
 
