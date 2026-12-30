@@ -72,7 +72,7 @@ class Batman_Transit_RpRs_Subset(AbstractModel, AbstractTransit):
 
         """ Setting up the limb darkening calculation"""
 
-        self.batman_params.limb_dark = kwargs['limb_darkening_model']
+        self.batman_params.limb_dark = self._limb_darkening_name('batman')
         self.batman_params.u = np.ones(kwargs['limb_darkening_ncoeff'],
                                        dtype=np.double) * 0.1  # limb darkening coefficients
 
@@ -92,7 +92,7 @@ class Batman_Transit_RpRs_Subset(AbstractModel, AbstractTransit):
 
             self.transfer_parameter_properties(mc, dataset, par_original, par_subset, dataset_pam=True)
 
-            sub_dataset = dataset.x[(dataset.submodel_id == i_sub)]
+            sub_dataset = dataset.x0[(dataset.submodel_id == i_sub)]
 
             if kwargs[dataset.name_ref].get('boundaries', False):
                 par_update = kwargs[dataset.name_ref]['boundaries'].get(par_subset, [0.00001, 0.5])
