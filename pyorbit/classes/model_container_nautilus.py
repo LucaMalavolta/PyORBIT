@@ -38,7 +38,7 @@ class ModelContainerNautilus(ModelContainerNestedPriors):
         likelihood the points are evaluated on threads by the kernel a single call
         uses, so the values are those of nautilus_call; without it this is a loop."""
         thetas = np.atleast_2d(np.asarray(thetas, dtype=np.double))
-        if not self.fast_available() or self.joint_prior_plan().groups:
+        if not self.fast_available():
             return np.array([self.nautilus_call(theta) for theta in thetas], dtype=np.double)
 
         log_priors, log_likelihood = self.fast_logprob_batch(thetas, include_priors=True)
@@ -48,6 +48,10 @@ class ModelContainerNautilus(ModelContainerNestedPriors):
             chi_out = np.array(log_likelihood, dtype=np.double)
 
         """ check for finite log_likelihood"""
+        if self.joint_prior_plan().groups:
+            for i in np.flatnonzero(np.isfinite(chi_out)):
+                chi_out[i] = self.joint_prior_log_likelihood(
+                    thetas[i], chi_out[i], include_priors=self.include_priors)
         chi_out[np.isnan(chi_out)] = -np.inf
 
         return chi_out

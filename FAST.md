@@ -137,9 +137,12 @@ The compiled path covers: the parameter transformations and priors these models 
 transformation or prior kind falls back to Python), hard bounds and planet constraints (eccentricity
 range, period ordering and overlap), offsets, jitters, additive Keplerian RV models, and the S+LEAF
 multidimensional ESP GP with the hyper-parameter conditions PyORBIT 12 enforces.
+The compiled log-prior supports joint Gaussian blocks and Gaussian priors on the derived argument of
+pericenter. Nested samplers use the shared joint prior transform and conditional corrections.
 The CPU path supports `pytransit_transit` and the `pytransit_transit_ttv`, `pytransit_transit_ttv_subset`,
 `pytransit_transit_ttv_ancillary` and `pytransit_transit_ttv_tclist` variants with quadratic limb
-darkening and the RoadRunner backend. This includes Standard and Kipping priors, individual or
+darkening and the RoadRunner backend. Circular transit models can sample the total transit duration
+with `use_transit_duration: true`. This includes Standard and Kipping priors, individual or
 shared transit times, and joint fits with Keplerian RVs. With `use_linear_ephemeris: true`, the
 compiled model derives each planet's period and reference conjunction from its sampled mid-times.
 The transit kernels use the configured exposure settings and parallelize across walkers or time

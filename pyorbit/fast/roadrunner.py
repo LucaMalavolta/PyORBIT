@@ -5,7 +5,7 @@ from numba import njit, prange
 from pytransit.models.limb_darkening.quadratic import ld_quadratic, ldi_quadratic
 from pytransit.models.roadrunner.model_simple import rr_simple_flux_serial, rr_simple_precompute
 
-from pyorbit.subroutines.common import convert_b_to_i, convert_rho_to_ars
+from pyorbit.subroutines.common import convert_b_to_i, convert_rho_to_ars, convert_t41_to_ars
 from pyorbit.subroutines.constants import deg2rad
 from pyorbit.subroutines.kepler_exo import kepler_compute_deltaTc_from_meanlong
 
@@ -47,6 +47,7 @@ class RoadRunnerTransit:
         self.default_omega_node = model.default_Omega
         self.density_from_mass_radius = model.multivariate_mass_radius
         self.derive_semimajor_axis = model.compute_scaled_semimajor_axis
+        self.derive_semimajor_axis_from_duration = model.compute_scaled_semimajor_axis_from_duration
         self.derive_inclination = model.compute_inclination
         self.derive_conjunction = model.compute_time_inferior_conjunction
 
@@ -61,7 +62,8 @@ class RoadRunnerTransit:
         settings = (self.target.start, self.target.stop, self.settings, self.reference_time,
                     self.model_reference_time, self.default_omega_node,
                     self.density_from_mass_radius, self.derive_semimajor_axis,
-                    self.derive_inclination, self.derive_conjunction, tuple(self.slots.items()),
+                    self.derive_semimajor_axis_from_duration, self.derive_inclination,
+                    self.derive_conjunction, tuple(self.slots.items()),
                     self.rules.shape)
         digest.update(repr(settings).encode())
         for array in (self.times, self.mu, self.rules):
@@ -73,6 +75,8 @@ class RoadRunnerTransit:
             params['density'] = params['mass'] / params['radius'] ** 3
         if self.derive_semimajor_axis:
             params['a_Rs'] = convert_rho_to_ars(params['P'], params['density'])
+        if self.derive_semimajor_axis_from_duration:
+            params['a_Rs'] = convert_t41_to_ars(params['T_41'], params['b'], params['R_Rs'], params['P'])
         if self.derive_inclination:
             params['i'] = convert_b_to_i(params['b'], params['e'], params['omega'], params['a_Rs'])
         if self.derive_conjunction:

@@ -113,6 +113,22 @@ class NestedMultivariatePriorTest(unittest.TestCase):
         self.file = write_prior(self.directory / 'prior.txt', MEAN, COVARIANCE)
         self.data = {'rv': observations()}
 
+    def assert_compiled_prior_parity(self, mc, points):
+        points = np.atleast_2d(points)
+        reference = [mc._log_priors_likelihood_python(theta) for theta in points]
+        self.assertTrue(mc.fast_setup())
+        scalar = [mc.log_priors_likelihood(theta) for theta in points]
+        batch = np.column_stack(mc.fast_logprob_batch(points))
+        np.testing.assert_allclose(scalar, reference, rtol=1e-11, atol=1e-11)
+        np.testing.assert_allclose(batch, reference, rtol=1e-11, atol=1e-11)
+        saved = mc.include_priors
+        try:
+            mc.include_priors = True
+            np.testing.assert_allclose(mc.fast_log_priors_batch(points), [mc.log_priors(theta) for theta in points],
+                                       rtol=1e-11, atol=1e-11)
+        finally:
+            mc.include_priors = saved
+
     def test_marginals_with_broad_and_clipping_bounds(self):
         for label, bounds in (
             ('broad', [[0.01, 100.], [0.01, 100.]]),
@@ -133,6 +149,7 @@ class NestedMultivariatePriorTest(unittest.TestCase):
                 np.testing.assert_array_equal(
                     nested.dynesty_priors(cube), nested.dynesty_priors_reference(cube))
                 theta = nested.dynesty_priors(np.full(nested.ndim, .55))
+                self.assert_compiled_prior_parity(mcmc, theta)
                 if nested.check_bounds(theta):
                     expected_likelihood = nested.dynesty_call(theta)
                     nested.include_priors = True
@@ -199,6 +216,35 @@ class NestedMultivariatePriorTest(unittest.TestCase):
                            for u in PERCENTILES])
         np.testing.assert_allclose(actual, analytic, atol=1e-10)
         np.testing.assert_allclose(actual, expected, atol=2e-4)
+        self.assert_compiled_prior_parity(nested, [nested.dynesty_priors([u]) for u in PERCENTILES])
+
+    def test_stellar_mass_radius_prior_with_roadrunner(self):
+        try:
+            from pytransit import RoadRunnerModel  # noqa: F401
+        except ImportError:
+            self.skipTest('PyTransit RoadRunner unavailable')
+        file = write_prior(self.directory / 'stellar.txt', [1., 1.], [[.01, .005], [.005, .01]])
+        config = {
+            'output': 'prior_test',
+            'inputs': {'lc': {'kind': 'Phot', 'models': ['transit']}},
+            'common': {
+                'planets': {'b': {'orbit': 'circular', 'use_time_inferior_conjunction': True,
+                                  'fixed': {'P': 5., 'Tc': T0, 'R_Rs': .08, 'b': .2}}},
+                'star': {'star_parameters': {'boundaries': {'mass': [.8, 1.2], 'radius': [.8, 1.2]},
+                                              'priors': {'multivariate': {'file': file, 'parameters': ['mass', 'radius']}}},
+                         'ld': {'model': 'ld_quadratic', 'fixed': {'ld_c1': .2, 'ld_c2': .15}}},
+            },
+            'models': {'transit': {'model': 'pytransit_transit', 'planets': ['b'], 'limb_darkening': 'ld'}},
+            'parameters': {'reference_time': T0},
+            'solver': {},
+        }
+        times = T0 + np.linspace(-.15, .15, 101)
+        data = np.column_stack((times, np.ones_like(times), np.full_like(times, .001),
+                                np.full((times.size, 3), -1.)))
+        nested = setup(config, {'lc': data}, ModelContainerDynesty)
+        points = nested.nested_prior_transform([[.5, .5], [.2, .8], [.8, .2]])
+        self.assert_compiled_prior_parity(nested, points)
+        self.assertGreater(np.ptp([nested.dynesty_call(theta) for theta in points]), 1.)
 
     def test_dataset_prior_uses_only_its_own_parameter_indices(self):
         config = {
@@ -222,6 +268,7 @@ class NestedMultivariatePriorTest(unittest.TestCase):
         np.testing.assert_allclose(theta[indices], expected)
         for index in trend.sampler_parameters['two'].values():
             np.testing.assert_allclose(theta[index], 1. + 20. * cube[index])
+        self.assert_compiled_prior_parity(nested, theta)
 
     def test_derived_member_is_applied_as_a_conditional_density(self):
         mean = [10., 0.3]
@@ -238,6 +285,7 @@ class NestedMultivariatePriorTest(unittest.TestCase):
         values = model.convert(theta)
         np.testing.assert_allclose(values['P'], norm.ppf(.6, 10., 2.))
         self.assertTrue(nested.check_bounds(theta))
+        self.assert_compiled_prior_parity(nested, theta)
         base_likelihood = nested.log_priors_likelihood(theta, return_priors=False)
         conditional = norm.logpdf(values['e'], loc=.3 + covariance[1, 0] / 4. * (values['P'] - 10.),
                                   scale=np.sqrt(.01 - covariance[1, 0] ** 2 / 4.))
@@ -250,8 +298,15 @@ class NestedMultivariatePriorTest(unittest.TestCase):
             with self.subTest(container=container.__name__):
                 other = setup(config, self.data, container)
                 self.assertAlmostEqual(getattr(other, method)(theta) - base_likelihood, conditional)
+                self.assert_compiled_prior_parity(other, theta)
                 if container is ModelContainerNautilus:
-                    np.testing.assert_allclose(other.nautilus_call_batch([theta]), [base_likelihood + conditional])
+                    points = np.array([theta, nested.dynesty_priors(np.full(nested.ndim, .7)),
+                                       other.bounds[:, 0]])
+                    for include_priors in (False, True):
+                        other.include_priors = include_priors
+                        expected = [other.nautilus_call(point) for point in points]
+                        np.testing.assert_allclose(other.nautilus_call_batch(points), expected,
+                                                   rtol=1e-11, atol=1e-11)
 
     def test_checkpoint_version_and_pickle_round_trip(self):
         config = rv_config(self.file, [[1., 20.], [1., 20.]])

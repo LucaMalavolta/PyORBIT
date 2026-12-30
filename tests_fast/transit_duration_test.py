@@ -87,17 +87,32 @@ with tempfile.TemporaryDirectory() as folder:
         mc_t41, mc_ars = build(data_file, t41_conf, model), build(data_file, ars_conf, model)
         sampled = set(mc_t41.common_models['b'].sampler_parameters)
         report(model + ', sampled parameters', sampled == {'P', 'Tc', 'R_Rs', 'b', 'T_41'}, ' '.join(sorted(sampled)))
-        differences, spread = [], []
+        differences, spread, points = [], [], []
         for _ in range(200):
             values = {'P': rng.uniform(20., 21.), 'Tc': t_ref + rng.uniform(-0.02, 0.02), 'R_Rs': rng.uniform(0.01, 0.1),
                       'b': rng.uniform(0., 1.), 'a_Rs': rng.uniform(20., 100.), 'ld_q1': 0.3, 'ld_q2': 0.3}
             values['T_41'] = winn_t41(values['a_Rs'], values['b'], values['R_Rs'], values['P'])
             lnl = [mc.log_priors_likelihood(theta_of(mc, values))[1] for mc in (mc_t41, mc_ars)]
+            points.append(theta_of(mc_t41, values))
             differences.append(abs(lnl[0] - lnl[1]))
             spread.append(lnl[1])
         # batman and pytransit are deterministic here; the spread shows that the points are informative.
         report(model + ', log-likelihood against a_Rs', np.all(np.isfinite(spread)) and max(differences) < 1e-6 and np.ptp(spread) > 1.,
                'largest difference {0:.1e}, range {1:.1e}'.format(max(differences), np.ptp(spread)))
+
+        if model == 'pytransit_transit':
+            points += [theta_of(mc_t41, dict(values, R_Rs=0.1, b=impact)) for impact in (1.099, 1.101)]
+            points = np.asarray(points)
+            reference = np.array([mc_t41._log_priors_likelihood_python(theta) for theta in points])
+            active = mc_t41.fast_setup()
+            report('RoadRunner with T_41 activates the compiled likelihood', active)
+            if active:
+                scalar = [mc_t41.log_priors_likelihood(theta) for theta in points]
+                batch = np.column_stack(mc_t41.fast_logprob_batch(points))
+                report('RoadRunner scalar likelihood matches Python',
+                       np.allclose(scalar, reference, rtol=0., atol=1e-8))
+                report('RoadRunner batched likelihood matches Python',
+                       np.allclose(batch, reference, rtol=0., atol=1e-8))
 
     thetas = np.array([theta_of(mc_t41, dict(values, T_41=t41)) for t41 in np.linspace(0.05, 0.3, 50)])
     with contextlib.redirect_stdout(io.StringIO()):

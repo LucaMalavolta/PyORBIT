@@ -1,6 +1,6 @@
 """Priors on the eccentricity vector and on the argument of pericenter in MCMC fits. The priors on the sampled
 sre_coso, sre_sino, e_coso and e_sino must enter the log-prior, and a prior on the derived omega must not depend
-on the choice between 270 and -90 degrees. The compiled log-prior must give the same values or not be used.
+on the choice between 270 and -90 degrees. The compiled log-prior must match the Python reference.
 
     python eccentricity_prior_test.py
 """
@@ -60,9 +60,9 @@ for parametrization, names in (('Eastman2013', ('sre_coso', 'sre_sino')), ('Ford
     mc = fit({'parametrization': parametrization, 'priors': {name: ['Gaussian', 0., 0.05] for name in names}})
     difference = log_prior(mc, **{name: 0. for name in names})[0] - log_prior(mc, **{name: 0.1 for name in names})[0]
     report(parametrization, np.isclose(difference, 4.), 'log-prior(0) - log-prior(2 sigma) = {0:.3f}, expected 4'.format(difference))
-    if mc.fast_setup(verbose=False):
-        theta = log_prior(mc, **{name: 0.1 for name in names})[1]
-        report('    compiled', np.isclose(mc.fast_log_priors_batch(theta[None, :])[0], mc.log_priors(theta)))
+    theta = log_prior(mc, **{name: 0.1 for name in names})[1]
+    report('    compiled', mc.fast_setup() and
+           np.isclose(mc.fast_log_priors_batch(theta[None, :])[0], mc.log_priors(theta)))
 
 for center in (270., -90., 45., 200.):
     mc = fit({'priors': {'omega': ['Gaussian', center, 10.]}})
@@ -73,9 +73,13 @@ for center in (270., -90., 45., 200.):
     far = log_prior(mc, sre_coso=0.3 * np.cos(np.radians(center + 90.)), sre_sino=0.3 * np.sin(np.radians(center + 90.)))[0]
     report('omega prior at {0:.0f}'.format(center), np.isclose(difference, 0.5) and np.isclose(top - far, 40.5),
            'log-prior(center) - log-prior(1 sigma) = {0:.3f}, expected 0.5'.format(difference))
-    if mc.fast_setup(verbose=False):
-        theta = log_prior(mc, sre_coso=0.3 * np.cos(np.radians(center)), sre_sino=0.3 * np.sin(np.radians(center)))[1]
-        report('    compiled', np.isclose(mc.fast_log_priors_batch(theta[None, :])[0], mc.log_priors(theta)))
+    angles = np.radians(center + np.array([-180.1, -179.9, -10., 0., 10., 179.9, 180.1]))
+    points = np.array([log_prior(mc, sre_coso=0.3 * np.cos(angle), sre_sino=0.3 * np.sin(angle))[1]
+                       for angle in angles])
+    reference = np.array([mc._log_priors_likelihood_python(theta) for theta in points])
+    report('    compiled', mc.fast_setup() and
+           np.allclose(np.column_stack(mc.fast_logprob_batch(points)), reference, rtol=1e-11, atol=1e-11) and
+           np.allclose(mc.fast_log_priors_batch(points), reference[:, 0], rtol=1e-11, atol=1e-11))
 
 print('FAIL' if failed else 'PASS')
 sys.exit(int(failed))

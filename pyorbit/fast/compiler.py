@@ -61,7 +61,7 @@ _INDEPENDENT_GP_MODELS = _CELERITE_MODELS + _SPLEAF_SINGLE_MODELS
 # op codes
 # --------------------------------------------------------------------------------------
 OP_VAL, OP_FIX, OP_EXP2, OP_EXP, OP_EXP10, OP_SRE, OP_E2, OP_OMEGA, \
-    OP_ASIN, OP_ACOS, OP_SIN, OP_COS, OP_LD_C1, OP_LD_C2 = range(14)
+    OP_ASIN, OP_ACOS, OP_SIN, OP_COS, OP_LD_C1, OP_LD_C2, OP_STELLAR_DENSITY = range(15)
 
 _TRANSFORM_OPS = {
     C.get_var_val: OP_VAL,
@@ -80,14 +80,15 @@ _TRANSFORM_OPS = {
     C.get_var_cosine: OP_COS,
     C.get_2var_c1: OP_LD_C1,
     C.get_2var_c2: OP_LD_C2,
+    C.get_2var_rho: OP_STELLAR_DENSITY,
 }
 
-_LOG_SAMPLING_SCALES = np.zeros(OP_LD_C2 + 1)
+_LOG_SAMPLING_SCALES = np.zeros(OP_STELLAR_DENSITY + 1)
 for _transform, _scale in C.LOG_SAMPLING_SCALES.items():
     _LOG_SAMPLING_SCALES[_TRANSFORM_OPS[_transform]] = _scale
 
 PR_NONE, PR_CONST, PR_GAUSS, PR_HALFGAUSS, PR_NEGHALFGAUSS, PR_JEFFREYS, PR_MODJEFFREYS, \
-    PR_RAYLEIGH, PR_WHITENOISE, PR_BETA = range(10)
+    PR_RAYLEIGH, PR_WHITENOISE, PR_BETA, PR_PERIODIC_GAUSS, PR_JOINT_GAUSS, PR_JACOBIAN = range(13)
 
 LIK_NONE, LIK_CHI2, LIK_GP, LIK_CELERITE, LIK_SPLEAF_ESP, LIK_SPLEAF_SHO = range(6)
 SYS_JITTER, SYS_OFFSET = 0, 1
@@ -114,6 +115,7 @@ _FIELDS = [
     ('ephemeris_weights', 'f'), ('ephemeris_bounds', 'f'),
     ('celerite_ranges', 'i'), ('celerite_terms', 'i'), ('independent_gp_checks', 'i'),
     ('spleaf_single_terms', 'i'), ('spleaf_single_order', 'i'), ('spleaf_single_jitter', 'i'),
+    ('joint_prior_specs', 'i'), ('joint_prior_slots', 'i'), ('joint_prior_values', 'f'),
 ] + _SYSTEMATICS_FIELDS
 _FIDX = {name: k for k, (name, _) in enumerate(_FIELDS)}
 NFIELDS = len(_FIELDS)
@@ -130,6 +132,9 @@ _INDEPENDENT_GP_CHECKS = _FIDX['independent_gp_checks']
 _SPLEAF_SINGLE_TERMS = _FIDX['spleaf_single_terms']
 _SPLEAF_SINGLE_ORDER = _FIDX['spleaf_single_order']
 _SPLEAF_SINGLE_JITTER = _FIDX['spleaf_single_jitter']
+_JOINT_PRIOR_SPECS = _FIDX['joint_prior_specs']
+_JOINT_PRIOR_SLOTS = _FIDX['joint_prior_slots']
+_JOINT_PRIOR_VALUES = _FIDX['joint_prior_values']
 _TREND_MODELS = _FIDX['trend_models']
 _TREND_POINTS = _FIDX['trend_points']
 _TREND_TERMS = _FIDX['trend_terms']
@@ -205,6 +210,8 @@ def _compute_slots(theta, slot_op, slot_i0, slot_i1, slot_fix, out):
             q1 = theta[slot_i0[k]]
             q2 = theta[slot_i1[k]]
             out[k] = np.sqrt(q1) * (1.0 - 2.0 * q2)
+        elif op == OP_STELLAR_DENSITY:
+            out[k] = theta[slot_i0[k]] / theta[slot_i1[k]]**3
         else:
             raise ValueError('unknown parameter transformation opcode')
 
@@ -212,11 +219,13 @@ def _compute_slots(theta, slot_op, slot_i0, slot_i1, slot_fix, out):
 @njit(cache=True, error_model='numpy', nogil=True)
 def _prior_value(kind, val, p):
     # p = (p0, p1, b0, b1, c0, c1); c0/c1 are constants precomputed in Python
-    if kind == 0:
+    if kind == PR_NONE or kind == PR_JACOBIAN:
         return 0.0
     elif kind == 1:
         return p[4]
-    elif kind == 2:
+    elif kind == PR_GAUSS or kind == PR_PERIODIC_GAUSS:
+        if kind == PR_PERIODIC_GAUSS:
+            val = p[0] + (val - p[0] + 180.) % 360. - 180.
         return -(val - p[0]) ** 2 / (2 * p[1] ** 2) - p[4] - p[5]
     elif kind == 3:
         if val >= p[0]:
@@ -249,12 +258,28 @@ def _prior_value(kind, val, p):
 # the kernel
 # --------------------------------------------------------------------------------------
 @njit(cache=True, error_model='numpy', nogil=True)
+def _joint_prior_value(pv, slots, values):
+    n = len(slots)
+    delta = pv[slots] - values[1:1 + n]
+    norm_squared = 0.0
+    for i in range(n):
+        whitened = 0.0
+        for j in range(n):
+            whitened += values[1 + n + i * n + j] * delta[j]
+        norm_squared += whitened**2
+    return values[0] - 0.5 * norm_squared
+
+
+@njit(cache=True, error_model='numpy', nogil=True)
 def _priors_sum(pv, I, F):
     slot_op = _iv(I, 0)
     pr_slot = _iv(I, 4)
     pr_kind = _iv(I, 5)
     pr_group = _iv(I, 6)
     pr_par = _fv(I, F, 7)
+    joint_specs = _iv(I, _JOINT_PRIOR_SPECS).reshape(-1, 3)
+    joint_slots = _iv(I, _JOINT_PRIOR_SLOTS)
+    joint_values = _fv(I, F, _JOINT_PRIOR_VALUES)
     log_priors = 0.0
     gsum = 0.0
     cur = -1
@@ -266,8 +291,11 @@ def _priors_sum(pv, I, F):
             gsum = 0.0
             cur = g
         slot = pr_slot[k]
-        if slot >= 0:
-            kind = pr_kind[k]
+        kind = pr_kind[k]
+        if kind == PR_JOINT_GAUSS:
+            start, offset, n = joint_specs[slot]
+            gsum += _joint_prior_value(pv, joint_slots[start:start + n], joint_values[offset:])
+        elif slot >= 0:
             value = pv[slot]
             log_prior = _prior_value(kind, value, pr_par[6 * k:6 * k + 6])
             if kind != PR_CONST and kind != PR_NONE:
@@ -692,7 +720,7 @@ class _Slots:
             raise Unsupported('parameter transformation {0}'.format(getattr(transformation, '__name__', transformation)))
         if op == OP_FIX:
             key = (op, -1, -1, float(fixed[index]))
-        elif op in (OP_SRE, OP_E2, OP_OMEGA, OP_LD_C1, OP_LD_C2):
+        elif op in (OP_SRE, OP_E2, OP_OMEGA, OP_LD_C1, OP_LD_C2, OP_STELLAR_DENSITY):
             key = (op, int(index[0]), int(index[1]), 0.0)
         else:
             key = (op, int(index), -1, 0.0)
@@ -843,6 +871,7 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
     slots = _Slots()
     pk = _Packer()
     pr_slot, pr_kind, pr_group, pr_par = [], [], [], []
+    joint_specs, joint_slots, joint_values = [], [], []
     group = [0]
     ephemeris_by_name = {}
     ephemeris_slots, ephemeris_ptr, ephemeris_sources = [], [0], []
@@ -864,6 +893,24 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
             indices[pam] = slots.get(model.transformation[pam], model.fixed, index)
         return indices
 
+    def add_prior(slot, code, params=(0.0,) * 6):
+        pr_slot.append(slot)
+        pr_kind.append(code)
+        pr_group.append(group[0])
+        pr_par.extend(params)
+
+    def add_joint_prior(names, distribution, indices):
+        n = len(names)
+        if distribution.cov_object.rank != n or any(pam not in indices for pam in names):
+            raise Unsupported('unavailable parameter or singular covariance in a multivariate prior')
+        add_prior(len(joint_specs), PR_JOINT_GAUSS)
+        joint_specs.append((len(joint_slots), len(joint_values), n))
+        joint_slots.extend(indices[pam] for pam in names)
+        joint_values.append(-0.5 * (n * np.log(2. * np.pi) + distribution.cov_object.log_pdet))
+        joint_values.extend(distribution.mean)
+        # SciPy's whitening accepts one observation per row.
+        joint_values.extend(distribution.cov_object.whiten(np.eye(n)).T.ravel())
+
     def add_common_priors(model, name=None):
         """AbstractCommon.return_priors and the additional priors on the sampled parameters that
         are replaced by derived ones (Kipping coefficients, eccentricity vector)."""
@@ -874,44 +921,49 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
         if not _is_plain(model, 'convert', AbstractCommon) or not (
                 _is_plain(model, 'return_priors', AbstractCommon) or kipping_prior_method or planet_prior_method):
             raise Unsupported('custom convert/return_priors in ' + type(model).__name__)
-        if getattr(model, 'multivariate_priors', False):
-            raise Unsupported('multivariate priors')
         indices = common_parameters(name, model)
-        if planet_prior_method and model.has_periodic_omega_prior():
-            raise Unsupported('prior on the derived argument of pericenter')
+        joint_names = model.multivariate_pams if getattr(model, 'multivariate_priors', False) else ()
+        if joint_names:
+            add_joint_prior(joint_names, model.multivariate_func, indices)
+        periodic_omega = planet_prior_method and model.has_periodic_omega_prior()
         if kipping_prior_method or planet_prior_method:
             for pam in ('ld_q1', 'ld_q2') if kipping_prior_method else model.eccentricity_vector:
                 if pam in model.sampler_parameters and pam not in indices:
                     indices[pam] = slots.get(model.transformation[pam], model.fixed, model.sampler_parameters[pam])
         for pam, slot in indices.items():
-            code, par = _prior_entry(model.prior_kind[pam], model.bounds[pam], model.prior_pams[pam])
-            pr_slot.append(slot)
-            pr_kind.append(code)
-            pr_group.append(group[0])
-            pr_par.extend(par)
+            if pam in joint_names:
+                add_prior(slot, PR_JACOBIAN)
+            else:
+                code, par = _prior_entry(model.prior_kind[pam], model.bounds[pam], model.prior_pams[pam])
+                if pam == 'omega' and periodic_omega:
+                    code = PR_PERIODIC_GAUSS
+                add_prior(slot, code, par)
         group[0] += 1
 
     def add_model_priors(model, dataset_name):
         """AbstractModel.return_priors"""
         if not (_is_plain(model, 'convert', AbstractModel) and _is_plain(model, 'return_priors', AbstractModel)):
             raise Unsupported('custom convert/return_priors in ' + type(model).__name__)
-        if getattr(model, 'multivariate_priors', False):
-            raise Unsupported('multivariate priors')
+        indices = {
+            par: slots.get(model.transformation[dataset_name][par], model.fixed,
+                           model.parameter_index[dataset_name][par])
+            for par in model.list_pams_dataset
+        }
+        joint_names = ()
+        if getattr(model, 'multivariate_priors', {}).get(dataset_name):
+            joint_names = model.multivariate_pams[dataset_name]
+        if joint_names:
+            add_joint_prior(joint_names, model.multivariate_func[dataset_name], indices)
         for par in model.list_pams_dataset:
-            s = slots.get(model.transformation[dataset_name][par], model.fixed,
-                          model.parameter_index[dataset_name][par])
-            code, ppar = _prior_entry(model.prior_kind[dataset_name][par], model.bounds[dataset_name][par],
-                                      model.prior_pams[dataset_name][par])
-            pr_slot.append(s)
-            pr_kind.append(code)
-            pr_group.append(group[0])
-            pr_par.extend(ppar)
-        # an empty group still counts (adds 0.0) - keep a placeholder so ordering is preserved
-        if len(model.list_pams_dataset) == 0:
-            pr_slot.append(-1)
-            pr_kind.append(PR_NONE)
-            pr_group.append(group[0])
-            pr_par.extend([0.0] * 6)
+            if par in joint_names:
+                add_prior(indices[par], PR_JACOBIAN)
+            else:
+                code, ppar = _prior_entry(model.prior_kind[dataset_name][par], model.bounds[dataset_name][par],
+                                          model.prior_pams[dataset_name][par])
+                add_prior(indices[par], code, ppar)
+        # Preserve the accumulation order even for an empty group.
+        if not model.list_pams_dataset:
+            add_prior(-1, PR_NONE)
         group[0] += 1
 
     def common_slot(common_refs, pam):
@@ -1390,6 +1442,9 @@ def build_plan(mc, verbose=True, validate=True, batched_gp=False):
     pk.set('pr_kind', pr_kind)
     pk.set('pr_group', pr_group)
     pk.set('pr_par', pr_par)
+    pk.set('joint_prior_specs', joint_specs)
+    pk.set('joint_prior_slots', joint_slots)
+    pk.set('joint_prior_values', joint_values)
     pk.set('pl_P', pl_P)
     pk.set('pl_e', pl_e)
     pk.set('pl_elim', pl_elim)
