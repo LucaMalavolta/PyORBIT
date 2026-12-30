@@ -1,27 +1,42 @@
-from __future__ import print_function
-from pyorbit.classes.model_container_ultranest import ModelContainerUltranest
-from pyorbit.subroutines.input_parser import yaml_parser, pars_input
-from pyorbit.subroutines.io_subroutines import nested_sampling_save_to_cpickle, \
-    nested_sampling_load_from_cpickle, nested_sampling_write_dummy_file, \
-    ultranest_sampler_save_to_cpickle, ultranest_sampler_load_from_cpickle
-
-import pyorbit.subroutines.results_analysis as results_analysis
+from contextlib import nullcontext, redirect_stdout
+import io
 import os
-import sys
-import re
-import argparse
-import numpy as np
-import multiprocessing
-import matplotlib.pyplot as plt
+
+from pyorbit.classes.model_container_ultranest import ModelContainerUltranest
+from pyorbit.subroutines.input_parser import pars_input
+from pyorbit.subroutines.io_subroutines import (
+    nested_sampling_load_from_cpickle,
+    nested_sampling_save_to_cpickle,
+    nested_sampling_write_dummy_file,
+)
+import pyorbit.subroutines.results_analysis as results_analysis
 
 __all__ = ["pyorbit_ultranest"]
 
-"""
-def show(filepath):
-    # open the output (pdf) file for the user
-    if os.name == 'mac': subprocess.call(('open', filepath))
-    elif os.name == 'nt': os.startfile(filepath)
-"""
+
+def _ultranest_mpi_comm():
+    # Prevent several independent serial samplers from opening the same HDF5
+    # store when launched with an MPI runtime that mpi4py cannot use.
+    launch_size = max(
+        int(os.environ.get(key, '1'))
+        for key in ('OMPI_COMM_WORLD_SIZE', 'PMI_SIZE', 'MV2_COMM_WORLD_SIZE')
+    )
+    try:
+        from mpi4py import MPI
+    except (ImportError, RuntimeError) as exc:
+        if launch_size > 1:
+            raise RuntimeError(
+                'UltraNest MPI requires mpi4py and the matching MPI runtime in the active environment'
+            ) from exc
+        return None
+
+    comm = MPI.COMM_WORLD
+    if launch_size > 1 and comm.Get_size() != launch_size:
+        raise RuntimeError(
+            'UltraNest MPI launcher and mpi4py disagree on the number of ranks. '
+            'Use mpiexec and mpi4py from the same environment.'
+        )
+    return comm if comm.Get_size() > 1 else None
 
 
 def _prepare_ultranest_joint_prior_run(mc):
@@ -36,120 +51,108 @@ def _prepare_ultranest_joint_prior_run(mc):
             saved_model = nested_sampling_load_from_cpickle(mc.output_directory)
         except FileNotFoundError:
             pass
-    if not mc.prepare_joint_prior_checkpoint('UltraNest', resuming=resuming, saved_model=saved_model):
-        return
-
-    # UltraNest opens the point store on the main MPI rank.
-    try:
-        from mpi4py import MPI
-    except (ImportError, RuntimeError):
-        rank = 0
-    else:
-        rank = MPI.COMM_WORLD.Get_rank()
-    if rank == 0:
-        nested_sampling_save_to_cpickle(mc)
+    mc.prepare_joint_prior_checkpoint('UltraNest', resuming=resuming, saved_model=saved_model)
 
 
-def pyorbit_ultranest(config_in, input_datasets=None, return_output=None):
+def pyorbit_ultranest(config_in, input_datasets=None, return_output=None, *, _stepsampler=False):
+    from ultranest import ReactiveNestedSampler
 
-    mc = ModelContainerUltranest()
-    pars_input(config_in, mc, input_datasets)
+    comm = _ultranest_mpi_comm()
+    is_root = comm is None or comm.Get_rank() == 0
+    sampler_name = 'ultranest_stepsampler' if _stepsampler else 'ultranest'
+    output_directory = './' + config_in['output'] + '/' + sampler_name + '/'
+    os.environ['OMP_NUM_THREADS'] = '1'
 
-    mc.output_directory = './' + config_in['output'] + '/ultranest/'
+    # Old runs sometimes saved the complete sampler as a pickle.
+    if os.path.isfile(output_directory + 'sampler.p'):
+        if is_root:
+            print('UltraNest results already saved in the respective directory, run pyorbit_results')
+        return nested_sampling_load_from_cpickle(output_directory) if return_output else None
 
-    os.environ["OMP_NUM_THREADS"] = "1"
+    with nullcontext() if is_root else redirect_stdout(io.StringIO()):
+        mc = ModelContainerUltranest()
+        pars_input(config_in, mc, input_datasets)
+        mc.output_directory = output_directory
 
-    try:
-        results = ultranest_sampler_load_from_cpickle(mc.output_directory)
-        print('UltraNest results already saved in the respective directory, run PyORBIT_GetResults')
-        if return_output:
-            return mc
-        else:
-            return
-    except FileNotFoundError:
-        pass
+        settings = mc.nested_sampling_parameters
+        if settings['shutdown_jitter']:
+            print('Jitter term not included for evidence calculation')
+            for dataset in mc.dataset_dict.values():
+                dataset.shutdown_jitter()
 
-    if not os.path.exists(mc.output_directory):
-        os.makedirs(mc.output_directory)
-
-    if mc.nested_sampling_parameters['shutdown_jitter']:
-        'Jitter term not included for evidence calculation'
-        print()
-        for dataset_name, dataset in mc.dataset_dict.items():
-            dataset.shutdown_jitter()
-
-    mc.model_setup()
-    mc.print_model_info()
-    mc.boundaries_setup()
-    mc.initialize_logchi2()
-
-    mc.starting_points_setup()
-
-    results_analysis.print_bayesian_info(mc)
+        mc.model_setup()
+        mc.print_model_info()
+        mc.boundaries_setup()
+        mc.initialize_logchi2()
+        mc.starting_points_setup()
+        results_analysis.print_bayesian_info(mc)
 
     theta_dictionary = results_analysis.get_theta_dictionary(mc)
-    labels_array = [None] * len(theta_dictionary)
-    for key_name, key_value in theta_dictionary.items():
-        labels_array[key_value] = re.sub('_', '-', key_name)
+    labels = [None] * mc.ndim
+    for name, index in theta_dictionary.items():
+        labels[index] = name.replace('_', '-')
 
-    if 'nlive_mult' in mc.nested_sampling_parameters:
-        nlive = mc.ndim * mc.nested_sampling_parameters['nlive_mult']
-    else:
-        nlive = mc.nested_sampling_parameters['nlive']
+    nlive = settings['nlive']
+    if 'nlive_mult' in settings:
+        nlive = mc.ndim * settings['nlive_mult']
 
-    print('Number of minimum live points:', nlive)
-    print('Desired accuracy:', mc.nested_sampling_parameters['desired_accuracy'])
-    print('Minimum number of effective samples:', mc.nested_sampling_parameters['min_ess'])
+    show_status = settings.get('show_status', config_in['parameters'].get('progress_bar', True))
+    run_options = dict(
+        min_num_live_points=nlive,
+        dlogz=settings['desired_accuracy'],
+        min_ess=settings['min_ess'],
+        max_num_improvement_loops=settings['improvement_loops'],
+        show_status=show_status,
+    )
+    if not show_status:
+        run_options['viz_callback'] = False
+    for name in ('frac_remain', 'max_ncalls', 'max_iters', 'cluster_num_live_points',
+                 'update_interval_ncall', 'update_interval_volume_fraction'):
+        if name in settings:
+            run_options[name] = settings[name]
+    if 'update_interval_iter_fraction' in settings:
+        run_options.setdefault('update_interval_volume_fraction', settings['update_interval_iter_fraction'])
 
-    print()
-    print('Reference Time: ', mc.reference_time)
-    print()
-    print('*************************************************************')
-    print()
+    sampler_options = {}
+    for name in ('num_bootstraps', 'draw_multiple', 'ndraw_min', 'ndraw_max'):
+        if name in settings:
+            sampler_options[name] = settings[name]
 
-    try:
-        from ultranest import ReactiveNestedSampler
-    except (ModuleNotFoundError,ImportError):
-        print("ERROR: ultranest not installed, this will not work")
-        quit()
+    step_sampler = None
+    if _stepsampler:
+        from ultranest.stepsampler import SliceSampler, generate_mixture_random_direction
 
-    global ultranest_transform
-    def ultranest_transform(cube):
-        return mc.ultranest_transform(cube)
-
-    global ultranest_call
-    def ultranest_call(theta):
-        return mc.ultranest_call(theta)
+        step_sampler = SliceSampler(
+            nsteps=settings.get('nsteps', 2 * mc.ndim),
+            generate_direction=generate_mixture_random_direction,
+            adaptive_nsteps=settings.get('adaptive_nsteps', False),
+            max_nsteps=settings.get('max_nsteps', 1000),
+        )
 
     _prepare_ultranest_joint_prior_run(mc)
+    if is_root:
+        print('Running UltraNest with {} MPI rank(s)'.format(comm.Get_size() if comm else 1))
+        print('UltraNest run options:', run_options)
+        if step_sampler is not None:
+            print('UltraNest slice steps per sample:', step_sampler.nsteps)
+        os.makedirs(output_directory, exist_ok=True)
+        if not os.path.isfile(output_directory + 'results/points.hdf5'):
+            nested_sampling_save_to_cpickle(mc)
+
     sampler = ReactiveNestedSampler(
-        labels_array,
-        ultranest_call,
-        transform=ultranest_transform,
-        log_dir=mc.output_directory, # folder where to store files
-        resume=True, # whether to resume from there (otherwise start from scratch)
+        labels, mc.ultranest_call, transform=mc.ultranest_transform,
+        log_dir=output_directory, resume=True, **sampler_options,
     )
+    if step_sampler is not None:
+        sampler.stepsampler = step_sampler
+    sampler.run(**run_options)
 
-    sampler.run(
-        min_num_live_points=nlive,
-        dlogz=mc.nested_sampling_parameters['desired_accuracy'], # desired accuracy on logz
-        min_ess=mc.nested_sampling_parameters['min_ess'], # number of effective samples
-        max_num_improvement_loops=mc.nested_sampling_parameters['improvement_loops'] # how many times to go back and improve
-    )
+    if is_root:
+        nested_sampling_save_to_cpickle(mc)
+        sampler.print_results()
+        sampler.plot()
+        sampler.plot_trace()
+        sampler.plot_run()
+        nested_sampling_write_dummy_file(mc)
 
-    sampler.print_results()
-
-    print()
-    sampler.plot()
-    sampler.plot_trace()
-    sampler.plot_run()
-
-    """ A dummy file is written to let the cpulimit script to proceed with the next step"""
-    nested_sampling_write_dummy_file(mc)
-    nested_sampling_save_to_cpickle(mc)
-    # ultranest_sampler_save_to_cpickle(mc.output_directory, sampler)
-
-    if return_output:
-        return mc
-    else:
-        return
+    return mc if return_output else None

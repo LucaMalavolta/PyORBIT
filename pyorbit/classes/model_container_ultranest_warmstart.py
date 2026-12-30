@@ -2,6 +2,7 @@ from pyorbit.classes.model_container_ultranest import ModelContainerUltranest
 
 
 class ModelContainerUltranestWarmstart(ModelContainerUltranest):
+    """Container retained for existing warm-start pickles."""
 
     def __init__(self):
         super().__init__()

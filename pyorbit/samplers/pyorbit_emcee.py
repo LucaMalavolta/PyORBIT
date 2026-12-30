@@ -1,7 +1,8 @@
 from __future__ import print_function
+from contextlib import contextmanager
 from pyorbit.subroutines.common import np
 from pyorbit.classes.model_container_emcee import ModelContainerEmcee
-from pyorbit.subroutines.input_parser import yaml_parser, pars_input
+from pyorbit.subroutines.input_parser import pars_input
 from pyorbit.subroutines.io_subroutines import (
     pyde_save_to_pickle,
     pyde_load_from_cpickle,
@@ -167,7 +168,7 @@ def _emcee_solver_option(config_in, key, default):
     value = default
     try:
         conf_solver = config_in["solver"]
-        for conf_name in ["zeus", "mcmc", "affine", "emcee"]:
+        for conf_name in ["mcmc", "affine", "emcee"]:
             if (
                 conf_name in conf_solver
                 and conf_solver[conf_name] is not None
@@ -206,7 +207,7 @@ def _emcee_chunk_lengths(nsteps_todo, nsave, thin, exact_nsteps):
     return lengths
 
 
-def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
+def pyorbit_emcee(config_in, input_datasets=None, return_output=None, *, _mpi_pool=None):
 
     try:
         import emcee
@@ -219,23 +220,35 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
         "differential_evolution": emcee.moves.DEMove(),
         "de_snooker": emcee.moves.DESnookerMove(),
         "de": emcee.moves.DEMove(),
-        "redblue": emcee.moves.RedBlueMove(),
         "walk": emcee.moves.WalkMove(),
     }
 
     os.environ["OMP_NUM_THREADS"] = "1"
-    try:
-        num_threads = int(
-            config_in["parameters"].get("cpu_threads", multiprocessing.cpu_count())
-        )
-    except:
-        print(
-            " Something happened when trying to setup multiprocessing, switching back to 1 CPU"
-        )
+    parameters = config_in["parameters"]
+    if _mpi_pool is None:
+        try:
+            num_threads = int(parameters.get("cpu_threads", multiprocessing.cpu_count()))
+        except (TypeError, ValueError):
+            print("Invalid cpu_threads, switching back to 1 CPU")
+            num_threads = 1
+        mp_context = multiprocessing.get_context(parameters.get("mp_method", "fork"))
+    else:
         num_threads = 1
 
-    mp_method = config_in["parameters"].get("mp_method", "fork")
-    multiprocessing.set_start_method(mp_method)
+    @contextmanager
+    def sampling_pool(use_process_pool):
+        if _mpi_pool is not None:
+            # MPIPool workers wait when the pool is constructed and exit when
+            # rank zero closes it. Each MPI launch can therefore run one stage.
+            with _mpi_pool() as pool:
+                yield pool
+        elif use_process_pool:
+            if mp_context.get_start_method() != "fork":
+                raise ValueError("PyDE + emcee process pools require parameters.mp_method: fork")
+            with mp_context.Pool(num_threads) as pool:
+                yield pool
+        else:
+            yield None
 
     optimize_dir_output = "./" + config_in["output"] + "/optimize/"
     pyde_dir_output = "./" + config_in["output"] + "/pyde/"
@@ -272,8 +285,8 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
         pass
 
     try:
-        starting_point, previous_boundaries, theta_dict = (
-            starting_point_load_from_cpickle(optimize_dir_output)
+        optimize_point, _, optimize_theta_dict = starting_point_load_from_cpickle(
+            optimize_dir_output
         )
         reloaded_optimize = True
     except FileNotFoundError:
@@ -284,15 +297,16 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
     print("reloaded_pyde: ", reloaded_pyde)
     print("reloaded_emcee: ", reloaded_emcee)
     print()
-    print("number of multiprocessing threads:", num_threads)
-    print(
-        "multiprocessing method (should be fork): ", multiprocessing.get_start_method()
-    )
-    print()
+    if _mpi_pool is None:
+        print("Number of multiprocessing workers:", num_threads)
+        print("Multiprocessing method:", mp_context.get_start_method())
 
-    safe_reload = config_in["parameters"].get("safe_reload", False)
+    safe_reload = parameters.get("safe_reload", False)
+    if _mpi_pool is not None and not safe_reload:
+        print("emcee_mpi requires safe_reload, setting it to True")
+        safe_reload = True
 
-    print("parameters/safe_reload flag (must be True for tinygp): ", safe_reload)
+    print("parameters/safe_reload:", safe_reload)
     print()
 
     if gpu_backend.gpu_enabled():
@@ -364,6 +378,11 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
                 return
 
     if reloaded_emcee:
+        if not mc.include_priors and not mc.emcee_parameters.get("respects_include_priors"):
+            # Earlier drivers included the prior regardless of the stored flag.
+            # Continue the saved chain using the same target density.
+            print("WARNING: continuing a legacy chain that was sampled with priors")
+            mc.include_priors = True
         sampled = mc.emcee_parameters["completed_nsteps"]
         nsteps_todo = (
             mc.emcee_parameters["nsteps"] - mc.emcee_parameters["completed_nsteps"]
@@ -388,6 +407,7 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
 
         # keep track of which version has been used to perform emcee computations
         mc.emcee_parameters["version"] = emcee.__version__[0]
+        mc.emcee_parameters["respects_include_priors"] = True
 
         mc.model_setup()
         mc.print_model_info()
@@ -403,8 +423,7 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
         if mc.emcee_parameters["nwalkers"] % 2 == 1:
             mc.emcee_parameters["nwalkers"] += 1
 
-        if not os.path.exists(mc.emcee_dir_output):
-            os.makedirs(mc.emcee_dir_output)
+        os.makedirs(mc.emcee_dir_output, exist_ok=True)
 
         state = None
         sampled = 0
@@ -412,53 +431,33 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
 
     emcee_input_moves = mc.emcee_parameters.get("moves", "stretch")
 
-    emcee_moves = []
-    if type(emcee_input_moves) == dict:
-        for key, val in emcee_input_moves.items():
-            if key not in moves_definition:
-                print(
-                    "ERROR: move ",
-                    key,
-                    " not recognized, available moves are: ",
-                    list(moves_definition.keys()),
+    if not reloaded_emcee:
+        move_weights = (
+            emcee_input_moves if isinstance(emcee_input_moves, dict) else {emcee_input_moves: 1.0}
+        )
+        if not move_weights or move_weights.keys() - moves_definition.keys():
+            raise ValueError(
+                "Invalid emcee moves {!r}. Available moves: {}".format(
+                    emcee_input_moves, ", ".join(moves_definition)
                 )
-                quit()
-            else:
-                emcee_moves.append((moves_definition[key], val))
-    else:
-        try:
-            emcee_moves.append((moves_definition[emcee_input_moves], 1.0))
-        except KeyError:
-            print(
-                "ERROR: move ",
-                emcee_input_moves,
-                " not recognized, available moves are: ",
-                list(moves_definition.keys()),
             )
-            quit()
+        emcee_moves = [(moves_definition[name], weight) for name, weight in move_weights.items()]
+
+    legacy_options = ("multirun", "multirun_iter")
+    if any(_emcee_solver_option(config_in, key, None) is not None for key in legacy_options):
+        print("WARNING: multirun and multirun_iter are unused by emcee")
 
     global log_priors_likelihood
 
     def log_priors_likelihood(theta):
-
-        # start = time.time()
-
-        log_priors, log_likelihood = mc.log_priors_likelihood(theta)
-        # end = time.time()
-        # print("--------Computation took {0:.16f} seconds".format(end - start))
-
-        return log_priors + log_likelihood
+        return mc(theta)
 
     global log_priors_likelihood_blob
 
     def log_priors_likelihood_blob(theta):
-
-        # start = time.time()
-
         log_priors, log_likelihood = mc.log_priors_likelihood(theta)
-        # end = time.time()
-        # print("--------Computation took {0:.16f} seconds".format(end - start))
-
+        if not mc.include_priors:
+            return log_likelihood, 0.0
         return log_priors + log_likelihood, log_priors
 
     """ F-batch (GPU-only, additive): when the container is structurally
@@ -547,7 +546,7 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
 
     def log_priors_likelihood_vectorized(thetas):
         log_priors, log_likelihood = mc.fast_logprob_batch(thetas)
-        return log_priors + log_likelihood
+        return log_priors + log_likelihood if mc.include_priors else log_likelihood
 
     global log_priors_likelihood_blob_vectorized
 
@@ -556,6 +555,8 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
         if thetas.ndim != 2:
             return log_priors_likelihood_blob(thetas)
         log_priors, log_likelihood = mc.fast_logprob_batch(thetas)
+        if not mc.include_priors:
+            log_priors = np.zeros_like(log_likelihood)
         # one (lnprob, log_priors) tuple per walker, as the per-walker function
         return list(zip((log_priors + log_likelihood).tolist(), log_priors.tolist()))
 
@@ -563,7 +564,8 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
     fast_vectorize = False
     _gate_ok, _gate_msg = _emcee_vectorize_gate(getattr(emcee, "__version__", ""))
     fast_vectorize_ok = (
-        _fast_vectorize_requested(config_in)
+        _mpi_pool is None
+        and _fast_vectorize_requested(config_in)
         and _gate_ok
         and mc.emcee_parameters.get("version", "3") != "2"
     )
@@ -582,7 +584,7 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
             fast_batched_gp = bool(_pyorbit_fast.batched_gp_candidate(mc))
         except Exception:
             fast_batched_gp = False
-    if fast_batched_gp or not gpu_backend.gpu_enabled():
+    if _mpi_pool is None and (fast_batched_gp or not gpu_backend.gpu_enabled()):
         fast_available = mc.fast_setup(verbose=True, batched_gp=fast_batched_gp)
         fast_vectorize = fast_available and fast_vectorize_ok
     print("PyORBIT-fast compiled likelihood available:", fast_available)
@@ -601,8 +603,8 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
 
     if reloaded_emcee:
         state, sampler = emcee_simpler_load_from_cpickle(emcee_dir_output)
-        if fast_vectorize:
-            _emcee_set_sampler_mode(sampler, True)
+        if fast_vectorize or _mpi_pool is not None:
+            _emcee_set_sampler_mode(sampler, fast_vectorize)
 
     """
       emcee:
@@ -628,12 +630,10 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
     if mc.emcee_parameters["version"] == "2":
         mc.emcee_parameters["use_threading_pool"] = False
 
-    try:
-        progress_bar = config_in["solver"]["emcee"].get(
-            "progress_bar", True
-        ) and config_in["parameters"].get("progress_bar", True)
-    except:
-        progress_bar = True
+    progress_bar = bool(
+        _emcee_solver_option(config_in, "progress_bar", True)
+        and parameters.get("progress_bar", True)
+    )
 
     if reloaded_emcee:
         sys.stdout.flush()
@@ -641,6 +641,14 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
     elif reloaded_pyde:
         theta_dict_legacy = theta_dict.copy()
         population_legacy = population.copy()
+        if len(population_legacy) != mc.emcee_parameters["nwalkers"]:
+            raise ValueError(
+                "Saved PyDE population has {} walkers, but emcee requires {}. "
+                "Match solver.pyde.npop_mult and solver.emcee.npop_mult, "
+                "or use a new output name.".format(
+                    len(population_legacy), mc.emcee_parameters["nwalkers"]
+                )
+            )
 
         theta_dict = results_analysis.get_theta_dictionary(mc)
         population = np.zeros(
@@ -662,13 +670,10 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
     elif mc.starting_point_flag or reloaded_optimize:
         if reloaded_optimize:
             print("Using the output from a previous optimize run as starting point")
-            theta_dict_legacy = theta_dict.copy()
-            starting_point_legacy = starting_point.copy()
             theta_dict = results_analysis.get_theta_dictionary(mc)
-            for theta_name, theta_i in theta_dict.items():
-                starting_point[theta_i] = starting_point_legacy[
-                    theta_dict_legacy[theta_name]
-                ]
+            starting_point = np.empty(mc.ndim)
+            for name, index in theta_dict.items():
+                starting_point[index] = optimize_point[optimize_theta_dict[name]]
         else:
             print("Using user-defined starting point from YAML file")
             mc.starting_points_setup()
@@ -727,47 +732,32 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
 
         time_start_pyde = time()
 
-        if not os.path.exists(mc.pyde_dir_output):
-            os.makedirs(mc.pyde_dir_output)
-
-        print(
-            "Using threading pool for PyDE:", mc.pyde_parameters["use_threading_pool"]
+        os.makedirs(mc.pyde_dir_output, exist_ok=True)
+        use_pyde_process_pool = (
+            mc.pyde_parameters["use_threading_pool"]
+            and not gpu_backend.gpu_enabled()
+            and not fast_vectorize
         )
-
         print("PyDE running")
+        if _mpi_pool is not None:
+            print("Using MPI for PyDE")
+        elif fast_vectorize:
+            print("Using PyORBIT-fast vectorized evaluation for PyDE")
+        else:
+            print("Using multiprocessing pool for PyDE:", use_pyde_process_pool)
         sys.stdout.flush()
 
-        if fast_vectorize:
-            print("Using PyORBIT-fast vectorized evaluation for PyDE")
-            sys.stdout.flush()
+        pyde_options = {"vectorize": True} if fast_vectorize else {}
+        with sampling_pool(use_pyde_process_pool) as pool:
+            if pool is not None:
+                pyde_options["pool"] = pool
             de = DiffEvol(
-                log_priors_likelihood_vectorized,
+                log_priors_likelihood_vectorized if fast_vectorize else log_priors_likelihood,
                 mc.bounds,
                 mc.emcee_parameters["nwalkers"],
                 maximize=True,
-                vectorize=True,
+                **pyde_options,
             )
-
-            de.optimize(int(mc.pyde_parameters["ngen"]))
-        elif mc.pyde_parameters["use_threading_pool"] and not gpu_backend.gpu_enabled():
-            with multiprocessing.Pool(num_threads) as pool:
-                de = DiffEvol(
-                    log_priors_likelihood,
-                    mc.bounds,
-                    mc.emcee_parameters["nwalkers"],
-                    maximize=True,
-                    pool=pool,
-                )
-
-                de.optimize(int(mc.pyde_parameters["ngen"]))
-        else:
-            de = DiffEvol(
-                log_priors_likelihood,
-                mc.bounds,
-                mc.emcee_parameters["nwalkers"],
-                maximize=True,
-            )
-
             de.optimize(int(mc.pyde_parameters["ngen"]))
 
         population = de.population
@@ -821,10 +811,8 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
     print("emcee version: ", emcee.__version__)
     if mc.emcee_parameters["version"] == "2":
         print("WARNING: upgrading to version 3 is strongly advised")
-    print(
-        "Using threading pool for emcee:",
-        mc.emcee_parameters.get("use_threading_pool", False),
-    )
+    if _mpi_pool is not None:
+        print("Using MPI for emcee")
     print()
 
     if reloaded_emcee:
@@ -856,6 +844,24 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
         and not gpu_backend.gpu_enabled()
         and not fast_vectorize
     )
+
+    if _mpi_pool is None:
+        print("Using multiprocessing pool for emcee:", use_process_pool)
+
+    def _run_mcmc(population, nsteps, state):
+        with sampling_pool(use_process_pool) as pool:
+            sampler.pool = pool
+            try:
+                return sampler.run_mcmc(
+                    population,
+                    int(nsteps),
+                    thin=mc.emcee_parameters["thin"],
+                    rstate0=state,
+                    progress=progress_bar,
+                    skip_initial_state_check=emcee_skip_check,
+                )
+            finally:
+                sampler.pool = None
 
     def _save_sampler(population, prob, state, theta_dict, sampled):
         # sampler.p in per-walker mode (see _emcee_set_sampler_mode)
@@ -909,27 +915,8 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
                 )
             print()
 
-        for i, nsteps_chunk in enumerate(chunk_lengths):
-            if use_process_pool:
-                with multiprocessing.Pool(num_threads) as pool:
-                    sampler.pool = pool
-                    population, prob, state, prior = sampler.run_mcmc(
-                        population,
-                        int(nsteps_chunk),
-                        thin=mc.emcee_parameters["thin"],
-                        rstate0=state,
-                        progress=progress_bar,
-                        skip_initial_state_check=emcee_skip_check,
-                    )
-            else:
-                population, prob, state, prior = sampler.run_mcmc(
-                    population,
-                    int(nsteps_chunk),
-                    thin=mc.emcee_parameters["thin"],
-                    rstate0=state,
-                    progress=progress_bar,
-                    skip_initial_state_check=emcee_skip_check,
-                )
+        for nsteps_chunk in chunk_lengths:
+            population, prob, state, prior = _run_mcmc(population, nsteps_chunk, state)
 
             sampled += int(nsteps_chunk)
             theta_dict = results_analysis.get_theta_dictionary(mc)
@@ -971,29 +958,7 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None):
             thin_int = max(1, int(mc.emcee_parameters["thin"]))
             nsteps_todo = int(np.ceil(int(nsteps_todo) / thin_int)) * thin_int
 
-        if use_process_pool:
-            with multiprocessing.Pool(num_threads) as pool:
-                sampler.pool = pool
-                population, prob, state, prior = sampler.run_mcmc(
-                    population,
-                    nsteps_todo,
-                    thin=mc.emcee_parameters["thin"],
-                    rstate0=state,
-                    progress=progress_bar,
-                    skip_initial_state_check=emcee_skip_check,
-                )
-
-        else:
-            if not fast_vectorize:
-                print("Warning: NOT using threading, pool, performances will be slower")
-            population, prob, state, prior = sampler.run_mcmc(
-                population,
-                nsteps_todo,
-                thin=mc.emcee_parameters["thin"],
-                rstate0=state,
-                progress=progress_bar,
-                skip_initial_state_check=emcee_skip_check,
-            )
+        population, prob, state, prior = _run_mcmc(population, nsteps_todo, state)
 
         sampled += nsteps_todo
 

@@ -1048,7 +1048,11 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
 
         theta_dictionary = results_analysis.get_theta_dictionary(mc)
 
-        pfrac = mc.nested_sampling_parameters["pfrac"]
+        dynesty_settings = mc.nested_sampling_parameters
+        if dynesty_settings.get("use_default") or dynesty_settings.get("default"):
+            pfrac = 0.8
+        else:
+            pfrac = dynesty_settings.get("pfrac", 0.0)
 
         print()
         try:
@@ -1129,11 +1133,12 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
             pass
 
         results = dynesty_results_load_from_cpickle(dir_input)
-        print(
-            "Posteriors analysis from dynesty run with posterior/evidence split = {0:4.3f}".format(
-                pfrac
+        if sampler_name == "dynesty_static":
+            print("Posterior analysis from static dynesty run")
+        else:
+            print(
+                "Posterior analysis from dynesty run with posterior/evidence split = {0:4.3f}".format(pfrac)
             )
-        )
 
         # taken from dynesty/dynesty/results.py  but without the nlive point causing an error
         res = (
@@ -1378,7 +1383,12 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
 
         dir_input = "./" + config_in["output"] + "/" + sampler_name + "/"
         dir_output = "./" + config_in["output"] + "/" + sampler_name + "_plot/"
-        os.system("mkdir -p " + dir_output)
+        if sampler_name == "ultranest_stepsampler" and not os.path.isdir(dir_input):
+            legacy_dir = "./" + config_in["output"] + "/ultranest/"
+            if os.path.isfile(legacy_dir + "info/results.json"):
+                print("Reading UltraNest results from the legacy shared output directory")
+                dir_input = legacy_dir
+        os.makedirs(dir_output, exist_ok=True)
 
         mc = nested_sampling_load_from_cpickle(dir_input)
 

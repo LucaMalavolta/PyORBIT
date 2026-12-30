@@ -74,7 +74,7 @@ solver:
   explicit when using multiple cards.
 - `gpu_verbose` defaults to `false`. Set it to `true` to print the JAX
   backend, device, and float64 status.
-- `gpu_workers` and `gpu_vram_fraction` configure the dynamic dynesty GPU
+- `gpu_workers` and `gpu_vram_fraction` configure the dynesty GPU
   pool. The default `gpu_workers: 1` runs GPU likelihoods in the main
   process. CPU runs use `solver.nested_sampling.use_threading_pool`.
 
@@ -146,7 +146,7 @@ celerite2 Matérn-3/2 model. Check the kernel and priors when substituting a GP.
 | Command | Behavior in PyORBIT 12 |
 |---|---|
 | `emcee` | With GPU enabled, the sampler and its PyDE warmup run in a single process, even with `use_threading_pool: true`. With emcee 3.x, included priors, and a compatible fit structure, PyORBIT automatically batches walker likelihoods. GP/internal likelihoods and models without `compute_batch`, including the transit and trend models, use per-walker evaluations. A batched evaluation can also revert to per-walker evaluation at runtime. There is no YAML `vectorize` switch for this path. |
-| `dynesty` | With `gpu: true` and `gpu_workers: 1`, likelihood evaluations run in the main process. The ordinary process pool is suppressed. With `gpu: true` and `gpu_workers > 1`, dynesty starts the GPU worker pool. With `gpu: false`, the ordinary CPU pool or serial execution follows `solver.nested_sampling.use_threading_pool`. |
+| `dynesty`, `dynesty_static` | With `gpu: true` and `gpu_workers: 1`, likelihood evaluations run in the main process. The ordinary process pool is suppressed. With `gpu: true` and `gpu_workers > 1`, dynesty starts the GPU worker pool. With `gpu: false`, the ordinary CPU pool or serial execution follows `solver.nested_sampling.use_threading_pool`. |
 | `dynesty_dryrun` | Builds the model through the dynamic dynesty entry point and skips nested sampling. It checks setup and evaluates the point obtained from the centre of the prior unit cube. |
 | `dynesty_static` | Uses a separate implementation that reads `solver.nested_sampling.use_threading_pool` and ignores the GPU worker settings. Set the pool flag to `false` for a single-process GPU trial. |
 | `pyde`, `emcee_mpi`, `nautilus` and other entry points | Each uses its own execution path. The GPU guards and automatic walker batching in `emcee` apply only to that entry point. |

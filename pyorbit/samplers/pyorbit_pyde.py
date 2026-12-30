@@ -1,7 +1,7 @@
 from __future__ import print_function
 from pyorbit.subroutines.common import np
 from pyorbit.classes.model_container_emcee import ModelContainerEmcee
-from pyorbit.subroutines.input_parser import yaml_parser, pars_input
+from pyorbit.subroutines.input_parser import pars_input
 from pyorbit.subroutines.io_subroutines import pyde_save_to_pickle,\
     pyde_load_from_cpickle
 import pyorbit.subroutines.results_analysis as results_analysis
@@ -41,17 +41,18 @@ def pyorbit_pyde(config_in, input_datasets=None, return_output=None):
         num_threads = multiprocessing.cpu_count()-1
 
     mp_method = config_in['parameters'].get('mp_method', 'fork')
-    multiprocessing.set_start_method(mp_method)
+    mp_context = multiprocessing.get_context(mp_method)
 
     print()
     print('reloaded_pyde: ', reloaded_pyde)
     print()
     print('number of multiprocessing threads:', num_threads )
-    print("multiprocessing method (should be fork): ", multiprocessing.get_start_method())
+    print("multiprocessing method (should be fork): ", mp_context.get_start_method())
     print()
 
     if reloaded_pyde:
-        print("ERROR: PyDE output already present, nothing will be done")
+        print("PyDE output already present, nothing will be done")
+        return
 
     mc = ModelContainerEmcee()
     pars_input(config_in, mc, input_datasets)
@@ -103,7 +104,7 @@ def pyorbit_pyde(config_in, input_datasets=None, return_output=None):
     sys.stdout.flush()
 
     if mc.pyde_parameters['use_threading_pool']:
-        with multiprocessing.Pool(num_threads) as pool:
+        with mp_context.Pool(num_threads) as pool:
 
             de = DiffEvol(
                 mc,

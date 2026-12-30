@@ -8,12 +8,10 @@ class ModelContainerUltranest(ModelContainerNestedPriors):
     def __init__(self):
         super().__init__()
 
-        # Default values, taken from the PyPolyChord wrapper in PolyChord official distribution, V1.9
         self.include_priors = False
         self.nested_sampling_parameters = {'shutdown_jitter': False,
                                            'nlive': 500,
                                            'desired_accuracy': 0.5,
-                                           'update_interval_iter_fraction': 0.4,
                                            'min_ess':400,
                                            'improvement_loops': 3,
                                            'include_priors': False}
