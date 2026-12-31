@@ -119,11 +119,13 @@ These people provided substantial improvements to core components of the code (i
 
 These people performed substantial testing and debugging (in alphabetical order; the list may be incomplete due to my poor email management):
 
+[Ilaria Carleo](https://orcid.org/0000-0002-0810-3747),
 [David Degen](https://orcid.org/0009-0008-1068-481X),
 [Valerio Fardella](https://orcid.org/0009-0005-0478-9509)
 [Caterina Guerra](https://orcid.org/0009-0005-9850-776X),  
 [Michael Hippke](https://orcid.org/0000-0002-0794-6339),
 [Maidul Hasam Masum](https://github.com/mh-masum6875),
+[Ben Lakeland](https://orcid.org/0000-0002-8122-2240),
 [Alessandro Ruggieri](https://orcid.org/0000-0001-9349-1272),  
 
 Several former UniPD students have used `PyORBIT` in their theses and provided valuable feedback to improve it (in alphabetical order):

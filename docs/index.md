@@ -136,6 +136,7 @@ These people provided substantial improvements to core components of the code (i
 
 These people performed substantial testing and debugging (in alphabetical order; the list may be incomplete due to my poor email management):
 
+[Ilaria Carleo&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0002-0810-3747),
 [David Degen&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0009-0008-1068-481X),
 [Valerio Fardella&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0009-0005-0478-9509)
 [Caterina Guerra&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0009-0005-9850-776X),
