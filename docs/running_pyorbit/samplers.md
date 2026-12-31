@@ -60,7 +60,7 @@ parameters:
 solver:
   recenter_bounds: true
   pyde:
-    ngen: 8000
+    ngen: 100000
     npop_mult: 4
   emcee:
     nsteps: 20000
@@ -77,7 +77,7 @@ solver:
 
 | Option | Default | Effect |
 | --- | --- | --- |
-| `ngen` | `8000` | Number of differential evolution generations. |
+| `ngen` | `100000` | Number of differential evolution generations. |
 | `npop_mult` | `4` | Population size per free parameter for standalone `pyde`, rounded up to an even total. PyDE launched by emcee uses `solver.emcee.npop_mult`. |
 | `use_threading_pool` | `true` | Enable a local pool of processes when PyDE uses scalar CPU evaluations. |
 
@@ -101,7 +101,7 @@ Use one of these sections per configuration. `multirun` and `multirun_iter`
 are obsolete and print a warning when supplied.
 
 The following options also go under `solver.emcee` and apply to both
-`emcee` and `emcee_mpi`. [emcee sampler API](https://emcee.readthedocs.io/en/stable/user/sampler/)
+`emcee` and `emcee_mpi`. [emcee sampler API](https://emcee.readthedocs.io/en/stable/user/sampler/).
 
 | Option | Default | Effect |
 | --- | --- | --- |

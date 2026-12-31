@@ -37,7 +37,7 @@ class ModelContainerEmcee(ModelContainer):
                                  #'progress_bar': True
                                 }
 
-        self.pyde_parameters = {'ngen': 8000,
+        self.pyde_parameters = {'ngen': 100000,
                                 'npop_mult': 4,
                                 'shutdown_jitter': False,
                                 'use_threading_pool': True,
