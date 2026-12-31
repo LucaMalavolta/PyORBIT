@@ -28,6 +28,8 @@ import matplotlib as mpl
 import sys
 import multiprocessing
 import threading
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from tqdm import tqdm
 
@@ -646,7 +648,7 @@ def _get_rv_mgic(mc, flat_chain, flat_lnlike, samplings, num_processes, mp_metho
 
     return dict(
         index=selection, mgic=mgic, lnlike_conditional=conditional_lnlike,
-        kp=criterion.kp, ks=ks, distribution=summary, best_fit=best_fit,
+        ndata=criterion.ndata, kp=criterion.kp, ks=ks, distribution=summary, best_fit=best_fit,
     )
 
 
@@ -1573,7 +1575,6 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
     )
 
     if selection is not None:
-        rv_ndata, rv_ndim = rv_statistics.ndata, rv_statistics.kp
         evaluated_samples = flat_chain[selection]
         evaluated_lnlike = flat_rv_lnlike
         best_fit = mgic_results["best_fit"] if mgic_results is not None else None
@@ -1815,6 +1816,46 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
         )
         del dict_basic_statistics
 
+    rv_criteria_path = Path(dir_dictionaries) / "rv_information_criteria.p"
+    if mgic_results is not None or selection is not None:
+        if mgic_results is None:
+            criteria_indices = selection
+            criteria_lnlike = flat_rv_lnlike
+            criteria_mgic = np.full(selection.size, np.nan)
+            rv_ndata, rv_ndim = rv_statistics.ndata, rv_statistics.kp
+        else:
+            criteria_indices = mgic_results["index"]
+            criteria_lnlike = mgic_results["lnlike_conditional"]
+            criteria_mgic = mgic_results["mgic"]
+            rv_ndata, rv_ndim = mgic_results["ndata"], mgic_results["kp"]
+
+        aicc_correction = np.nan
+        if rv_ndata > rv_ndim + 1:
+            aicc_correction = 2.0 * rv_ndim * (rv_ndim + 1) / (rv_ndata - rv_ndim - 1)
+
+        rv_deviance = np.where(np.isfinite(criteria_lnlike), -2.0 * criteria_lnlike, np.nan)
+        rv_aic = rv_deviance + 2.0 * rv_ndim
+        rv_aicc = rv_aic + aicc_correction
+        rv_bic = rv_deviance + np.log(rv_ndata) * rv_ndim
+
+        with TemporaryDirectory(dir=dir_dictionaries) as staging_dir:
+            generic_save_to_cpickle(
+                staging_dir + os.sep,
+                rv_criteria_path.stem,
+                {
+                    "index": criteria_indices,
+                    "parameter_names": sorted(theta_dictionary, key=theta_dictionary.get),
+                    "theta": flat_chain[criteria_indices],
+                    "mgic": criteria_mgic,
+                    "aic": rv_aic,
+                    "aicc": rv_aicc,
+                    "bic": rv_bic,
+                },
+            )
+            (Path(staging_dir) / rv_criteria_path.name).replace(rv_criteria_path)
+    else:
+        rv_criteria_path.unlink(missing_ok=True)
+
     if selection is not None:
         print()
         print()
@@ -1825,10 +1866,7 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
         dict_basic_statistics_rvonly["ndata"] = rv_ndata
         dict_basic_statistics_rvonly["ndim"] = rv_ndim
 
-        aicc_correction = np.nan
-        if rv_ndata > rv_ndim + 1:
-            aicc_correction = 2.0 * rv_ndim * (rv_ndim + 1) / (rv_ndata - rv_ndim - 1)
-        else:
+        if rv_ndata <= rv_ndim + 1:
             print("AICc is undefined for NDATA <= NDIM + 1.")
 
         BIC = -2.0 * rv_lnlike_med[0] + np.log(rv_ndata) * rv_ndim
@@ -1843,17 +1881,9 @@ def pyorbit_getresults(config_in, sampler_name, plot_dictionary):
         dict_basic_statistics_rvonly["distribution_AICc"] = AICc
         dict_basic_statistics_rvonly["distribution_ICs_error"] = ICs_err
 
-        rv_deviance = np.where(rv_finite, -2.0 * flat_rv_lnlike, np.nan)
-        dict_basic_statistics_rvonly["full_distribution_BIC"] = (
-            rv_deviance + np.log(rv_ndata) * rv_ndim
-        )
-        dict_basic_statistics_rvonly["full_distribution_AIC"] = (
-            rv_deviance + 2.0 * rv_ndim
-        )
-        dict_basic_statistics_rvonly["full_distribution_AICc"] = (
-            dict_basic_statistics_rvonly["full_distribution_AIC"]
-            + aicc_correction
-        )
+        dict_basic_statistics_rvonly["full_distribution_BIC"] = rv_bic
+        dict_basic_statistics_rvonly["full_distribution_AIC"] = rv_aic
+        dict_basic_statistics_rvonly["full_distribution_AICc"] = rv_aicc
 
         print()
         print(

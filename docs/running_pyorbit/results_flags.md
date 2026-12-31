@@ -35,6 +35,8 @@ The MGIC uses the conditional RV likelihood and the RV Gaussian-process smoother
 
 The terminal reports the posterior median and percentile interval for MGIC, plus the score at the highest joint log-likelihood. The `mgic_rv` entry of `dictionaries/sampler_posteriors.p` stores the sample indices, the scores, the conditional RV log-likelihoods, `kp`, `ks`, and the best-fit result.
 
+`dictionaries/rv_information_criteria.p` contains the selected sampler parameter vectors in the rows of `theta`. The `parameter_names` list labels the columns and `index` records each row's position in the flattened chain. The arrays `mgic`, `aic`, `aicc`, and `bic` follow the same row order. PyORBIT writes this file whenever MGIC or the conditional RV log-likelihood is available, and reuses the likelihood evaluated for those samples. Unavailable MGIC values and undefined AICc values are stored as `NaN`.
+
 ## Planetary masses
 
 `M_min_Me` and `M_min_Mj` give the minimum mass, obtained from the RV mass
