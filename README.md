@@ -25,8 +25,10 @@ All the information you need to analyse your data is contained in an easy-to-use
 Alternatively, for easy automation, `PyORBIT` can be called as a Python function by passing a dictionary instead of a configuration file.
 
 > [!TIP]
-> **Added in version `12.1.3`**
+> **Added in version `12.2`**
 >
+> - Support for `emcee`, `dynesty`, `ultranest`, and `nautilus`.
+> - Several bugfixes, thanks to [Michael Hippke](https://orcid.org/0000-0002-0794-6339).
 > - Faster sampling, thanks to [Jinglin Zhao](https://orcid.org/0000-0001-5290-2952).
 > - New parametrization for mono- and duo-transits and improved handling of LD coefficients, thanks to [David Degen](https://orcid.org/0009-0008-1068-481X).
 > - Several bugs resolved in the analysis of the results of astrometry data, thanks to [Domenico Nardiello](https://orcid.org/0000-0003-1149-3659) and [Alessandro Ruggieri](https://orcid.org/0000-0001-9349-1272). 
@@ -104,20 +106,27 @@ If you want to know more about me, visit my [personal webpage](https://lucamalav
 
 ## Collaborators
 
-A lot of people helped me in the development and testing of `PyORBIT`, this is an incomplete list (in alphabetical order):
+A lot of people helped me in the development and testing of `PyORBIT`. 
+These people provided substantial improvements to core components of the code (in alphabetical order):
 
 [Virginia Bettio](https://orcid.org/0009-0009-7126-0268),  
 [Luca Borsato](https://orcid.org/0000-0003-0066-9268),  
-[David Degen](https://orcid.org/0009-0008-1068-481X),
-[Caterina Guerra](https://orcid.org/0009-0005-9850-776X),  
 [Pietro Leonardi](https://orcid.org/0000-0001-6026-9202),  
 [Giacomo Mantovan](https://orcid.org/0000-0002-6871-6131),  
 [Domenico Nardiello](https://orcid.org/0000-0003-1149-3659),  
-[Alessandro Ruggieri](https://orcid.org/0000-0001-9349-1272),  
 [Jinglin Zhao](https://orcid.org/0000-0001-5290-2952),
 [Tiziano Zingales](https://orcid.org/0000-0001-6880-5356).
 
-Several former UniPD students have used `PyORBIT` in their theses and provided valuable feedback to improve it:
+These people performed substantial testing and debugging (in alphabetical order; the list may be incomplete due to my poor email management):
+
+[David Degen](https://orcid.org/0009-0008-1068-481X),
+[Valerio Fardella](https://orcid.org/0009-0005-0478-9509)
+[Caterina Guerra](https://orcid.org/0009-0005-9850-776X),  
+[Michael Hippke](https://orcid.org/0000-0002-0794-6339),
+[Maidul Hasam Masum](https://github.com/mh-masum6875),
+[Alessandro Ruggieri](https://orcid.org/0000-0001-9349-1272),  
+
+Several former UniPD students have used `PyORBIT` in their theses and provided valuable feedback to improve it (in alphabetical order):
 
 [Júlia Cristina Pacheco de Medeiros Mestre](https://orcid.org/0009-0000-1532-6095),  
 [Ricardo de León Barrios](https://orcid.org/0000-0002-7252-5370),  
@@ -125,6 +134,9 @@ Flutura Balaj,
 [Ilaria Giovannini](https://orcid.org/0009-0005-9376-7044),  
 Bianca Ponnekanti,  
 [Davide Savio](https://orcid.org/0009-0004-8166-8543).
+
+Let me know if your name is missing from the list!
+
 
 ## References
 

@@ -36,8 +36,10 @@ Released in early 2016, `PyORBIT` holds the record of the first Python exoplanet
 
 :::{versionadded} 12.1.3
 
+- Improved support for `emcee`, `dynesty`, `ultranest`, and `nautilus`.
+- Several bugfixes, thanks to ['Michael Hippke&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0002-0794-6339).
 - Faster sampling, thanks to [Jinglin Zhao&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-5290-2952). 
-- New parametrization for mono- and duo-transits and improved handling of LD coefficients, thanks to [David Degen&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0009-0008-1068-481X).
+- New parametrisation for mono- and duo-transits and improved handling of LD coefficients, thanks to [David Degen&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0009-0008-1068-481X).
 - Several bugs resolved in the analysis of the results of astrometry data (thanks to [Domenico Nardiello&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0003-1149-3659) and [Alessandro Ruggieri&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-9349-1272)). 
 - Stability checks in dynamical analysis, thanks to  [Pietro Leonardi&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-6026-9202). 
 
@@ -104,7 +106,7 @@ Version `12.0.7` provides several small bug fixes in the analysis results. You c
 
 **BIC/AIC/AICc information., in addition to MGIC for multidimensional Gaussian Process regression** provided in output and in dictionaries when running `pyorbit_results`
 
-**'tinygp' and `S+LEAF` Gaussian  process regression** with support for several kernels, with support for an unlimited number of datasets with heterogeneous sizes.
+**'tinygp' and `S+LEAF` Gaussian process regression** with support for several kernels, with support for an unlimited number of datasets with heterogeneous sizes.
 
 **Outputs available as Python dictionaries**: textual output is now also saved as dictionaries in the corresponding *dictionaries* folder.
 
@@ -121,20 +123,28 @@ You can create a dedicated environment and install older versions through `pip`.
 
 ## Collaborators
 
-A lot of people helped me in the development and testing of `PyORBIT`, this is an incomplete list (in alphabetical order):
+A lot of people helped me in the development and testing of `PyORBIT`. 
+These people provided substantial improvements to core components of the code (in alphabetical order):
 
 [Virginia Bettio&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0009-0009-7126-0268),
 [Luca Borsato&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0003-0066-9268),
-[David Degen&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0009-0008-1068-481X) .
-[Caterina Guerra&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0009-0005-9850-776X),
 [Pietro Leonardi&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-6026-9202),
 [Giacomo Mantovan&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0002-6871-6131),
 [Domenico Nardiello&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0003-1149-3659),
-[Alessandro Ruggieri&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-9349-1272),
 [Jinglin Zhao&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-5290-2952)
 [Tiziano Zingales&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-6880-5356).
 
-Several former UniPD students have used `PyORBIT` in their theses and provided valuable feedback to improve it:
+These people performed substantial testing and debugging (in alphabetical order; the list may be incomplete due to my poor email management):
+
+[David Degen&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0009-0008-1068-481X),
+[Valerio Fardella&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0009-0005-0478-9509)
+[Caterina Guerra&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0009-0005-9850-776X),
+[Michael Hippke&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0002-0794-6339),
+[Maidul Hasam Masum](https://github.com/mh-masum6875),
+[Ben Lakeland&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0002-8122-2240)
+[Alessandro Ruggieri&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-9349-1272),
+
+Several former UniPD students have used `PyORBIT` in their theses and provided valuable feedback to improve it (in alphabetical order):
 
 [Júlia Cristina Pacheco de Medeiros Mestre&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0009-0000-1532-6095),
 [Ricardo de León Barrios&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0002-7252-5370),
@@ -142,6 +152,8 @@ Flutura Balaj,
 [Ilaria Giovannini&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0009-0005-9376-7044),
 Bianca Ponnekanti,
 [Davide Savio&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0009-0004-8166-8543).
+
+Let me know if your name is missing from the list!
 
 ## References
 
