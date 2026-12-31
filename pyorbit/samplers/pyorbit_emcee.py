@@ -216,11 +216,17 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None, *, _mpi_po
         quit()
 
     moves_definition = {
-        "stretch": emcee.moves.StretchMove(),
-        "differential_evolution": emcee.moves.DEMove(),
-        "de_snooker": emcee.moves.DESnookerMove(),
-        "de": emcee.moves.DEMove(),
-        "walk": emcee.moves.WalkMove(),
+        "stretch": emcee.moves.StretchMove,
+        "differential_evolution": emcee.moves.DEMove,
+        "de_snooker": emcee.moves.DESnookerMove,
+        "de": emcee.moves.DEMove,
+        "walk": emcee.moves.WalkMove,
+        "gaussian": emcee.moves.GaussianMove,
+        "kde": emcee.moves.KDEMove,
+    }
+    run_options = {
+        name: _emcee_solver_option(config_in, name, default)
+        for name, default in ModelContainerEmcee.run_option_defaults.items()
     }
 
     os.environ["OMP_NUM_THREADS"] = "1"
@@ -321,6 +327,12 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None, *, _mpi_po
         previous_boundaries = mc.bounds
 
     if reloaded_emcee:
+        if not run_options["store"]:
+            raise ValueError("emcee store: false requires a new output name")
+        stored_thin_by = mc.emcee_parameters.get("thin_by")
+        if run_options["thin_by"] is not None and run_options["thin_by"] != stored_thin_by:
+            raise ValueError("Use a new output name to change thin_by on an emcee chain")
+        run_options["thin_by"] = stored_thin_by
         print("Requested steps:", mc.emcee_parameters["nsteps"])
 
         mc.emcee_parameters["completed_nsteps"] = int(
@@ -397,6 +409,19 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None, *, _mpi_po
     else:
         mc = ModelContainerEmcee()
         pars_input(config_in, mc, input_datasets)
+        thin_by = run_options["thin_by"]
+        if thin_by is not None:
+            if not isinstance(thin_by, int) or thin_by < 1:
+                raise ValueError("emcee thin_by must be a positive integer")
+            thin = _emcee_solver_option(config_in, "thin", None)
+            if thin is not None and thin != thin_by:
+                raise ValueError("Set emcee thin or thin_by, or give them the same value")
+            mc.emcee_parameters.update(thin=thin_by, thin_by=thin_by)
+        if not run_options["store"] and mc.emcee_parameters["nsave"] > 0:
+            raise ValueError("emcee store: false requires nsave: 0")
+        mc.emcee_parameters["parameter_names"] = _emcee_solver_option(
+            config_in, "parameter_names", mc.sampler_option_defaults["parameter_names"]
+        )
 
         if (
             mc.pyde_parameters["shutdown_jitter"]
@@ -441,7 +466,21 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None, *, _mpi_po
                     emcee_input_moves, ", ".join(moves_definition)
                 )
             )
-        emcee_moves = [(moves_definition[name], weight) for name, weight in move_weights.items()]
+        move_options = _emcee_solver_option(config_in, "move_options", mc.sampler_option_defaults["move_options"]) or {}
+        if move_options.keys() - move_weights.keys():
+            raise ValueError("emcee move_options keys must name moves selected in moves")
+        if "gaussian" in move_weights and "cov" not in move_options.get("gaussian", {}):
+            raise ValueError("emcee move_options.gaussian requires cov")
+        emcee_moves = [
+            (moves_definition[name](**move_options.get(name, {})), weight)
+            for name, weight in move_weights.items()
+        ]
+
+    parameter_names = mc.emcee_parameters.get("parameter_names")
+    parameter_indices = (
+        parameter_names if isinstance(parameter_names, dict)
+        else {name: index for index, name in enumerate(parameter_names or [])}
+    )
 
     legacy_options = ("multirun", "multirun_iter")
     if any(_emcee_solver_option(config_in, key, None) is not None for key in legacy_options):
@@ -455,6 +494,11 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None, *, _mpi_po
     global log_priors_likelihood_blob
 
     def log_priors_likelihood_blob(theta):
+        if isinstance(theta, dict):
+            coordinates = np.empty(mc.ndim)
+            for name, indices in parameter_indices.items():
+                coordinates[indices] = theta[name]
+            theta = coordinates
         log_priors, log_likelihood = mc.log_priors_likelihood(theta)
         if not mc.include_priors:
             return log_likelihood, 0.0
@@ -492,7 +536,7 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None, *, _mpi_po
         on emcee 3.x; any other emcee major logs one line and falls back
         to the per-theta path (no crash, no dependency change). """
     emcee_vectorize = False
-    if gpu_backend.gpu_enabled() and bool(getattr(mc, "include_priors", True)):
+    if parameter_names is None and gpu_backend.gpu_enabled() and bool(getattr(mc, "include_priors", True)):
         try:
             _batch_ok, _batch_why = mc._lnprob_batch_supported()
         except Exception:
@@ -565,6 +609,7 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None, *, _mpi_po
     _gate_ok, _gate_msg = _emcee_vectorize_gate(getattr(emcee, "__version__", ""))
     fast_vectorize_ok = (
         _mpi_pool is None
+        and parameter_names is None
         and _fast_vectorize_requested(config_in)
         and _gate_ok
         and mc.emcee_parameters.get("version", "3") != "2"
@@ -831,8 +876,13 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None, *, _mpi_po
             mc.ndim,
             log_priors_likelihood_blob,
             moves=emcee_moves,
+            blobs_dtype=_emcee_solver_option(config_in, "blobs_dtype", mc.sampler_option_defaults["blobs_dtype"]),
+            parameter_names=parameter_names,
             **emcee_vec_kwargs,
         )
+        seed = _emcee_solver_option(config_in, "seed", mc.sampler_option_defaults["seed"])
+        if seed is not None:
+            sampler.random_state = np.random.RandomState(seed).get_state()
         if fast_vectorize:
             print("Using PyORBIT-fast vectorized evaluation for emcee (vectorize=True)")
             print()
@@ -849,16 +899,31 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None, *, _mpi_po
         print("Using multiprocessing pool for emcee:", use_process_pool)
 
     def _run_mcmc(population, nsteps, state):
+        iterations = int(nsteps)
+        thin_by = run_options["thin_by"]
+        if thin_by is None:
+            thinning = {"thin": mc.emcee_parameters["thin"]}
+        else:
+            if iterations % thin_by:
+                raise ValueError("emcee chunks must be multiples of thin_by when exact_nsteps is false")
+            iterations //= thin_by
+            thinning = {"thin_by": thin_by}
+        skip_check = run_options["skip_initial_state_check"]
+        if skip_check is None:
+            skip_check = emcee_skip_check
         with sampling_pool(use_process_pool) as pool:
             sampler.pool = pool
             try:
                 return sampler.run_mcmc(
                     population,
-                    int(nsteps),
-                    thin=mc.emcee_parameters["thin"],
+                    iterations,
                     rstate0=state,
                     progress=progress_bar,
-                    skip_initial_state_check=emcee_skip_check,
+                    progress_kwargs=run_options["progress_kwargs"],
+                    tune=run_options["tune"],
+                    store=run_options["store"],
+                    skip_initial_state_check=skip_check,
+                    **thinning,
                 )
             finally:
                 sampler.pool = None
@@ -959,6 +1024,9 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None, *, _mpi_po
             nsteps_todo = int(np.ceil(int(nsteps_todo) / thin_int)) * thin_int
 
         population, prob, state, prior = _run_mcmc(population, nsteps_todo, state)
+        if not run_options["store"]:
+            print("emcee completed with store: false")
+            return (mc, None, None) if return_output else None
 
         sampled += nsteps_todo
 

@@ -3,6 +3,20 @@ from pyorbit.classes.model_container_abstract import ModelContainer
 
 class ModelContainerEmcee(ModelContainer):
 
+    sampler_option_defaults = {
+        'blobs_dtype': None,
+        'move_options': None,
+        'parameter_names': None,
+        'seed': None,
+    }
+    run_option_defaults = {
+        'tune': False,
+        'skip_initial_state_check': None,  # Use PyORBIT's initialization policy.
+        'progress_kwargs': None,
+        'thin_by': None,  # Use the existing thin setting.
+        'store': True,
+    }
+
     def __init__(self):
         super(self.__class__, self).__init__()
 

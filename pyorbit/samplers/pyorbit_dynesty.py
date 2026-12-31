@@ -2,6 +2,7 @@ from contextlib import contextmanager
 import gc
 import multiprocessing
 import os
+from pathlib import Path
 import sys
 import warnings
 
@@ -118,6 +119,38 @@ def _sampler_options(config_in, mc):
     return options
 
 
+def _configured_live_points(config_in, mc, nlive):
+    points = _run_option(config_in, mc, 'live_points', mc.sampler_option_defaults['live_points'])
+    if points is None:
+        return None
+    if len(points) != 3:
+        raise ValueError('dynesty live_points requires [unit_cube, transformed, log_likelihood]')
+    unit_cube, transformed, log_likelihood = (np.asarray(array, dtype=float) for array in points)
+    shape = (nlive, mc.ndim)
+    if unit_cube.shape != shape or transformed.shape != shape or log_likelihood.shape != (nlive,):
+        raise ValueError(f'dynesty live_points must contain {nlive} points of dimension {mc.ndim}')
+    return unit_cube, transformed, log_likelihood
+
+
+def _dynesty_plain_progress(*args, pbar=None, **kwargs):
+    from dynesty.utils import print_fn_fallback
+
+    return print_fn_fallback(*args, **kwargs)
+
+
+def _dynesty_run_options(config_in, mc, static):
+    mode_options = mc.static_run_option_defaults if static else mc.dynamic_run_option_defaults
+    defaults = {**mc.run_option_defaults, **mode_options}
+    options = {name: _run_option(config_in, mc, name, default) for name, default in defaults.items()}
+    progress = options['print_func']
+    if progress is None:
+        return options
+    if progress != 'plain':
+        raise ValueError("dynesty print_func must be 'plain' or null")
+    options['print_func'] = _dynesty_plain_progress
+    return options
+
+
 def _cores_of_this_job():
     """(logical CPUs this process may use, one of them per physical core), both
     sorted; (None, None) where the affinity cannot be read (not Linux)."""
@@ -229,9 +262,31 @@ def _run_or_resume(sampler_class, checkpoint, pool, sampler_args, sampler_kwargs
             # Dynesty counts these limits from the beginning of each call.
             # Dynamic maxcall is also the global limit for adding new batches.
             key = 'maxcall' if static else 'maxcall_init'
-            resume_kwargs[key] = max(0, int(resume_kwargs['maxcall']) - int(sampler.ncall))
+            remaining = max(0, int(resume_kwargs['maxcall']) - int(sampler.ncall))
+            init_limit = resume_kwargs.get('maxcall_init')
+            resume_kwargs[key] = remaining if init_limit is None else min(remaining, init_limit)
+        resume_kwargs.pop('live_points', None)
         sampler.run_nested(resume=True, **resume_kwargs)
     else:
+        sampler_kwargs = sampler_kwargs.copy()
+        run_kwargs = run_kwargs.copy()
+        if 'live_points' in sampler_kwargs:
+            sampler_kwargs['live_points'] = tuple(array.copy() for array in sampler_kwargs['live_points'])
+        if 'live_points' in run_kwargs:
+            run_kwargs['live_points'] = tuple(array.copy() for array in run_kwargs['live_points'])
+        if sampler_kwargs.get('save_evaluation_history', False):
+            checkpoint_path = Path(checkpoint)
+            configured = sampler_kwargs.get('history_filename')
+            filename = (
+                checkpoint_path.parent / configured
+                if configured is not None
+                else checkpoint_path.with_name(checkpoint_path.stem + '_history.hdf5')
+            )
+            if configured is not None and label:
+                filename = filename.with_name(filename.stem + '_maxevidence' + filename.suffix)
+            if filename.exists():
+                raise FileExistsError(f'dynesty evaluation history already exists at {filename}')
+            sampler_kwargs['history_filename'] = str(filename)
         sampler = sampler_class(*sampler_args, **sampler_kwargs)
         print('Running {0}{1}'.format(name, ' without parallelization' if pool is None else ''))
         sys.stdout.flush()
@@ -351,7 +406,31 @@ def pyorbit_dynesty(config_in, input_datasets=None, return_output=None, run_nest
         print('dynesty sampler options passed on (new runs only; a restored run keeps its own): '
               + ', '.join('{0} = {1}'.format(name, value) for name, value in extra_options.items()))
 
-    run_kwargs = dict(checkpoint_file=save_checkpoint, checkpoint_every=checkpoint_every, maxcall=maxcall)
+    new_options = {
+        name: _run_option(config_in, mc, name, default)
+        for name, default in mc.sampler_option_defaults.items()
+    }
+    for name in ('periodic', 'reflective', 'ncdim'):
+        if new_options[name] is not None:
+            sampler_kwargs[name] = new_options[name]
+    if new_options['rstate'] is not None:
+        sampler_kwargs['rstate'] = np.random.default_rng(new_options['rstate'])
+
+    run_kwargs = _dynesty_run_options(config_in, mc, _static)
+    run_kwargs.update(checkpoint_file=save_checkpoint, checkpoint_every=checkpoint_every, maxcall=maxcall)
+    live_count = nlive if _static else (run_kwargs['nlive_init'] or nlive)
+    live_points = _configured_live_points(config_in, mc, live_count)
+    if live_points is not None:
+        if _static:
+            sampler_kwargs['live_points'] = live_points
+        else:
+            run_kwargs['live_points'] = live_points
+
+    weight_options = {} if _static else dict(run_kwargs['wt_kwargs'] or {})
+    if 'pfrac' in weight_options:
+        raise ValueError('Set dynesty pfrac directly under solver.nested_sampling, outside wt_kwargs')
+    if not _static and weight_options:
+        run_kwargs['wt_kwargs'] = weight_options
     print('bound =', settings['bound'], '| sample =', settings['sample'], '| maxcall =', maxcall)
     if use_default:
         print('Using default Dynesty stopping criterion and weighting')
@@ -360,7 +439,7 @@ def pyorbit_dynesty(config_in, input_datasets=None, return_output=None, run_nest
         print('Evidence stopping criterion:', dlogz)
         if not _static:
             print('Posterior/evidence split:', pfrac_value)
-            run_kwargs['wt_kwargs'] = {'pfrac': pfrac_value}
+            run_kwargs['wt_kwargs'] = dict(weight_options, pfrac=pfrac_value)
     print('Checkpoints: every {0:g} seconds{1}'.format(
         checkpoint_every, '' if configured_interval is not None
         else ' (default; set solver/nested_sampling/checkpoint_every to change it)'))
@@ -403,6 +482,14 @@ def pyorbit_dynesty(config_in, input_datasets=None, return_output=None, run_nest
     if queue_mult < 1:
         raise ValueError('solver: nested_sampling: queue_mult must be a positive integer')
     queue_size = _queue_size_for(num_threads, queue_mult, nlive)
+    explicit_queue = new_options['queue_size']
+    if explicit_queue is not None:
+        if not isinstance(explicit_queue, int) or explicit_queue < 1:
+            raise ValueError('dynesty queue_size must be a positive integer')
+        if use_threading_pool:
+            queue_size = explicit_queue
+        elif explicit_queue > 1:
+            raise ValueError('dynesty queue_size greater than 1 requires the local CPU pool')
 
     # solver/nested_sampling/pin_workers: true (CPU pool only) binds every pool
     # worker to one core of the job, the k-th worker to the k-th allowed core.
@@ -489,12 +576,17 @@ def pyorbit_dynesty(config_in, input_datasets=None, return_output=None, run_nest
 
         sampler_args = (loglike, ptform, mc.ndim)
         if pool is not None:
-            sampler_kwargs.update(pool=pool, queue_size=queue_size, use_pool={'prior_transform': False})
+            use_pool = {'prior_transform': False}
+            use_pool.update(new_options['use_pool'] or {})
+            sampler_kwargs.update(pool=pool, queue_size=queue_size, use_pool=use_pool)
+        if new_options['save_evaluation_history']:
+            sampler_kwargs.update(save_evaluation_history=True,
+                                  history_filename=new_options['history_filename'])
 
         if double_run:
             print('Double run with 0/100 posterior/evidence split; then 100/0 posterior/evidence split')
             maxevidence_kwargs = dict(run_kwargs, checkpoint_file=save_checkpoint_maxevidence,
-                                      wt_kwargs={'pfrac': 0.0})
+                                      wt_kwargs=dict(weight_options, pfrac=0.0))
             maxevidence_sampler = _run_or_resume(
                 sampler_class, save_checkpoint_maxevidence, pool, sampler_args, sampler_kwargs,
                 maxevidence_kwargs, static=False, label=' for MaxEvidence')
@@ -503,7 +595,7 @@ def pyorbit_dynesty(config_in, input_datasets=None, return_output=None, run_nest
             dynesty_results_maxevidence_save_to_cpickle(output_directory, maxevidence_results)
             del maxevidence_sampler, maxevidence_results
             gc.collect()
-            run_kwargs['wt_kwargs'] = {'pfrac': 1.0}
+            run_kwargs['wt_kwargs'] = dict(weight_options, pfrac=1.0)
 
         sampler = _run_or_resume(
             sampler_class, save_checkpoint, pool, sampler_args, sampler_kwargs, run_kwargs,

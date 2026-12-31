@@ -7,7 +7,7 @@ transit. It integrates the out-of-transit stellar cross-correlation function
 (CCF) on a reference stellar grid. A smaller grid follows the planet and
 integrates the part of the CCF blocked during each exposure. The anomaly is
 the difference between the Gaussian-fit centres of the in-transit and
-out-of-transit CCFs. The {ref}`two-planet variant <rossitermclaughlin_classic_multiplanets>`
+out-of-transit CCFs, i.e., the model is zero outside the transit window. The {ref}`two-planet variant <rossitermclaughlin_classic_multiplanets>`
 handles overlapping planetary silhouettes.
 
 :::{admonition} *Thank you*!

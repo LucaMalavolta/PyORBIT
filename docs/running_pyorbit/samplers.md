@@ -100,6 +100,26 @@ solver:
 Use one of these sections per configuration. `multirun` and `multirun_iter`
 are obsolete and print a warning when supplied.
 
+The following options also go under `solver.emcee` and apply to both
+`emcee` and `emcee_mpi`. [emcee sampler API](https://emcee.readthedocs.io/en/stable/user/sampler/)
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| `move_options` | Native move defaults | Map each selected move name to constructor options. For example, set `stretch: {a: 1.8}` or `de: {sigma: 0.00001}`. |
+| `blobs_dtype` | Inferred by emcee | NumPy dtype of the saved log-prior values, such as `float32`. |
+| `parameter_names` | Unnamed array | A list in sampling order or a mapping of names to parameter indices. A mapping can group several indices under one name. This uses per-walker likelihood evaluation. |
+| `seed` | Random | Seed for emcee proposals on a fresh chain. PyDE initialization and the random state in an existing emcee checkpoint follow their own workflows. |
+| `tune` | `false` | Let the selected moves use their native tuning hook. |
+| `skip_initial_state_check` | PyORBIT initialization policy | Override emcee's initial walker check. With `null`, PyORBIT skips the check for populations built around user-defined or optimized starts. |
+| `progress_kwargs` | emcee defaults | Keyword arguments for the progress bar, such as `desc` or `leave`. The existing `progress_bar` key controls whether the bar appears. |
+| `thin_by` | Existing `thin` behavior | Use emcee's native thinning argument while keeping `nsteps` and `nsave` in proposal steps. If both thinning keys are set, give them the same value. With `exact_nsteps: false`, each chunk must be a multiple of `thin_by`. |
+| `store` | `true` | Store the chain. For a diagnostic run without a saved chain, use `store: false`, `nsave: 0` and a fresh output name. |
+
+The `gaussian` and `kde` moves are also available. Set
+`move_options.gaussian.cov` for a Gaussian proposal. Use `RedBlueMove`
+parameters such as `nsplits` in `move_options` for moves that inherit
+from it. [emcee move constructors](https://emcee.readthedocs.io/en/stable/user/moves/)
+
 #### Model and execution options
 
 | Option | Default | Effect |
@@ -187,6 +207,27 @@ solver:
 | `ordered_planets` | Empty mapping | Map planet names to zero-based indices to enforce increasing orbital periods in that order. |
 | `include_priors` | `false` | Keep the default for standard nested sampling. The prior transform still applies. Setting this to `true` adds model prior terms to the likelihood and changes the target density. |
 
+The following native controls also go under `solver.nested_sampling`.
+`dlogz` remains the PyORBIT key for the dynamic baseline threshold
+`dlogz_init`. [dynesty 3.2 API](https://dynesty.readthedocs.io/en/v3.2.0/api.html)
+
+| Mode | Options | Default or effect |
+| --- | --- | --- |
+| Both | `periodic`, `reflective` | Lists of zero-based sampling-coordinate indices. The default is no wrapped or reflected indices. |
+| Both | `ncdim` | Number of clustered dimensions. The default is all dimensions. |
+| Both | `rstate` | Integer seed for dynesty's NumPy random generator. The default is an unseeded run. |
+| Both | `live_points` | Provide `[unit_cube, transformed, log_likelihood]` for initial live points. Use values from the current transform and likelihood. The default is to draw the live points from the model prior. |
+| Both | `maxiter` | Iteration limit. The default is unlimited. |
+| Both | `save_bounds`, `print_progress` | Save bound history and show progress. Both default to `true`. |
+| Both | `print_func` | Use `plain` for text status or `null` for dynesty's default formatter. |
+| Both | `save_evaluation_history`, `history_filename` | Opt in to HDF5 history with `save_evaluation_history: true`. The default filename is derived from the checkpoint. Place relative filenames under the sampler output directory. |
+| Static | `logl_max`, `add_live` | Stop at a maximum log-likelihood and append the remaining live points. The defaults are infinity and `true`. |
+| Dynamic | `nlive_init`, `nlive_batch` | Set the baseline and batch live-point counts. The default for each is the sampler's live-point count. |
+| Dynamic | `maxiter_init`, `maxcall_init`, `maxiter_batch`, `maxcall_batch` | Set per-phase iteration and likelihood-call budgets. The defaults are unlimited, subject to the overall limits. |
+| Dynamic | `logl_max_init` | Baseline log-likelihood ceiling. The default is infinity. |
+| Dynamic | `maxbatch`, `n_effective` | Limit the number of additional batches or set a target effective sample size. The defaults are dynesty's automatic settings. |
+| Dynamic | `wt_kwargs`, `stop_kwargs`, `use_stop` | Configure the built-in weighting and stopping functions. Use the existing `pfrac` key for the posterior weight. `use_stop` defaults to `true`. |
+
 #### Workers and checkpoints
 
 | Option | Default | Effect |
@@ -196,6 +237,8 @@ solver:
 | `parameters.mp_method` | `fork` | Multiprocessing start method for the CPU pool. |
 | `solver.nested_sampling.queue_mult` | `1` | Multiply the CPU proposal queue size by the worker count. PyORBIT caps the increase according to the worker count and live point count. |
 | `solver.nested_sampling.pin_workers` | `false` | Bind workers to distinct physical cores when the Linux job is restricted to enough cores. |
+| `solver.nested_sampling.queue_size` | Calculated from the CPU pool | Set the CPU proposal queue size directly. Overrides `queue_mult` for this pool. |
+| `solver.nested_sampling.use_pool` | `prior_transform: false`, other dynesty defaults | Mapping of stages to booleans. Use `prior_transform`, `loglikelihood`, `propose_point`, `update_bound` or `stop_function`. |
 | `solver.nested_sampling.checkpoint_every` | `900` | Time between checkpoints, in seconds. A value of `0` enables checkpointing at every opportunity. |
 
 The CPU queue and affinity options apply to the local process pool. See
@@ -297,6 +340,22 @@ Set these options under `solver.nested_sampling`.
 | `ordered_planets` | Empty mapping | Map planet names to zero-based indices to enforce increasing orbital periods. |
 | `include_priors` | `false` | The prior transform applies in all cases. With `true`, additional model prior terms enter the likelihood and change the target density. |
 
+These native options also go under `solver.nested_sampling`.
+[UltraNest ReactiveNestedSampler API](https://johannesbuchner.github.io/UltraNest/ultranest.html#ultranest.integrator.ReactiveNestedSampler)
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| `wrapped_params` | None | Boolean mask in sampling-coordinate order for wrapped dimensions. |
+| `num_test_samples` | `2` | Number of points used to check the likelihood and transform on startup. |
+| `vectorized` | `false` | Pass batches to PyORBIT's transform and likelihood interface. This lets UltraNest apply its `draw_multiple` batch settings. |
+| `storage_backend` | `hdf5` | Use an `hdf5`, `tsv` or `csv` point store. Preserve the format when resuming an existing run. |
+| `resume`, `warmstart_max_tau` | `true`, `-1` | Use normal resume by default. For native `resume-similar`, run serially with HDF5 and set an explicit tolerance between zero and one. Use a new `output` name for a fresh run. |
+| `dKL`, `Lepsilon` | `0.5`, `0.001` | Posterior-information uncertainty target and likelihood plateau tolerance. |
+| `log_interval`, `viz_callback` | Automatic, `auto` | Control live logging. Set `viz_callback: false` to disable live visualization. `show_status: false` also disables visualization when the callback setting is omitted. |
+| `region_class` | `MLFriends` | Select `MLFriends`, `RobustEllipsoidRegion` or `SimpleRegion`. |
+| `insertion_test_zscore_threshold`, `insertion_test_window` | `4`, `10` | Configure the insertion-order convergence diagnostic. |
+| `widen_before_initial_plateau_num_warn`, `widen_before_initial_plateau_num_max` | `10000`, `50000` | Warning threshold and maximum live-point widening at an initial likelihood plateau. |
+
 ### Choose slice steps
 
 `ultranest_stepsampler` starts with `nsteps = 2 * ndim`, where `ndim`
@@ -309,6 +368,17 @@ On the five-parameter HD 189733 RV quickstart with narrowed test priors,
 region proposals used 4,571 likelihood calls. Slice proposals with 24 steps
 used 75,620 calls. The log evidence estimates agreed within their combined
 reported uncertainties.
+
+Additional slice options use the same YAML section.
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| `scale` | `1.0` | Initial scale of slice proposals. |
+| `check_nsteps` | `move-distance` | Diagnostic for distances covered by the slice steps. |
+| `region_filter` | `false` | Filter proposals with the sampling region. |
+| `generate_direction` | `generate_mixture_random_direction` | Name of a built-in UltraNest slice direction, such as `generate_random_direction` or `generate_region_random_direction`. |
+| `starting_point_selector` | `select_random_livepoint` | Use random live points or configure island selection with `island_size` and optional `exchange_probability`. |
+| `log` | `false` | Write slice diagnostics to `slice_steps.txt` in the run directory. |
 
 Slice sampling can help when the valid parameter region is narrow and curved.
 In a ten-dimensional synthetic test in WSL with the same likelihood-call
@@ -399,6 +469,9 @@ Put the following options inside `solver.nested_sampling.nautilus_options`.
 | `f_live` | Fraction of the evidence in the live set at which exploration ends. The default is `0.01`. |
 | `n_eff`, `n_shell` | Minimum effective sample size and minimum sample count per shell. The defaults are `10000` and `1`. |
 | `n_like_max` | Likelihood-call budget. Nautilus checks the limit between batches. The run can return interim results with `success: False`. |
+| `periodic` | Zero-based indices of periodic sampling coordinates. The default is no periodic parameters. |
+| `timeout` | Time budget in seconds. The default is unlimited. |
+| `verbose` | Show Nautilus live progress. The PyORBIT default is `true`. |
 | `n_batch` | Calls per batch. Choose a multiple of the number of workers when evaluating the likelihood in a process pool. The default is the smallest multiple of the pool size greater than or equal to 100. |
 | `n_update`, `n_like_new_bound` | Control the cadence of new bounds. |
 | `enlarge_per_dim`, `n_points_min`, `split_threshold` | Control the enlargement and subdivision of bounds. |
@@ -423,6 +496,18 @@ above the number of calls already recorded and relaunch. PyORBIT keeps the
 existing results available until the resumed run writes its new results.
 You can change the local pool settings when resuming. Use a fresh output name
 when changing the model or priors.
+
+## Options supplied by PyORBIT
+
+The YAML model supplies the native likelihood and prior callbacks and the
+number of free parameters. These interfaces are managed by the PyORBIT drivers.
+
+| Sampler | Native API arguments supplied by the driver |
+| --- | --- |
+| emcee | `nwalkers` comes from `npop_mult` and the model dimension. The CPU and MPI settings select the pool. The driver supplies the likelihood arguments, initial ensemble, saved state and chain backend. |
+| dynesty | The driver supplies the likelihood and transform arguments, pool, checkpoint path and resume state. `wt_kwargs` and `stop_kwargs` configure the built-in callbacks. Extra blob metadata and custom callbacks require Python likelihood code. |
+| UltraNest | The model supplies parameter names and the transform. `output` selects the run directory and MPI supplies the communicator. UltraNest's separate run-number and overwrite workflow is represented in PyORBIT by choosing a fresh output name. |
+| Nautilus | The driver supplies the prior, dictionary likelihood arguments, pool and checkpoint path. `parameters.fast_vectorize` controls the batch interface for supported models. Extra blob metadata requires a Python likelihood that returns it. |
 
 ## Other nested samplers
 

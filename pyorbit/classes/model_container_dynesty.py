@@ -196,6 +196,42 @@ def _get_prior_transform(mc):
 
 class ModelContainerDynesty(ModelContainerNestedPriors):
 
+    sampler_option_defaults = {
+        'periodic': None,
+        'reflective': None,
+        'ncdim': None,
+        'rstate': None,
+        'queue_size': None,  # Calculate it from the CPU pool settings.
+        'use_pool': None,  # Use the existing PyORBIT pool policy.
+        'save_evaluation_history': False,
+        'history_filename': None,  # Derive it from checkpoint_file.
+        'live_points': None,
+    }
+    run_option_defaults = {
+        'maxiter': None,
+        'print_progress': True,
+        'print_func': None,
+        'save_bounds': True,
+    }
+    static_run_option_defaults = {
+        'logl_max': np.inf,
+        'add_live': True,
+    }
+    dynamic_run_option_defaults = {
+        'nlive_init': None,
+        'nlive_batch': None,
+        'maxiter_init': None,
+        'maxcall_init': None,
+        'logl_max_init': np.inf,
+        'maxiter_batch': None,
+        'maxcall_batch': None,
+        'maxbatch': None,
+        'n_effective': None,
+        'wt_kwargs': None,
+        'stop_kwargs': None,
+        'use_stop': True,
+    }
+
     def __init__(self):
         super(self.__class__, self).__init__()
 

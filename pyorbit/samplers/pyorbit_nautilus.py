@@ -121,8 +121,8 @@ _DEFAULT_CHECKPOINT_EVERY = 60
 _F_LIVE_VERSIONS = ('1.0.5', '1.0.6')
 
 _SAMPLER_OPTIONS = ('n_update', 'n_like_new_bound', 'enlarge_per_dim', 'n_points_min', 'split_threshold',
-                    'neural_network_kwargs', 'n_batch')
-_RUN_OPTIONS = ('f_live', 'n_shell', 'n_eff', 'n_like_max')
+                    'neural_network_kwargs', 'n_batch') + tuple(ModelContainerNautilus.sampler_option_defaults)
+_RUN_OPTIONS = ('f_live', 'n_shell', 'n_eff', 'n_like_max') + tuple(ModelContainerNautilus.run_option_defaults)
 _SPEEDUP_OPTIONS = ('fast_bounds', 'fast_trainer', 'speculate')
 
 
@@ -740,8 +740,8 @@ def pyorbit_nautilus(config_in, input_datasets=None, return_output=None, run_nes
 
     # other settings of nautilus (they change the sampling: the result is as valid,
     # but it is not the run PyORBIT 12 would make)
-    sampler_options = {}
-    run_options = {}
+    sampler_options = dict(mc.sampler_option_defaults)
+    run_options = dict(mc.run_option_defaults)
     speedup_options = {}
     for key, value in nautilus_options.items():
         if key in _SAMPLER_OPTIONS:
@@ -973,7 +973,7 @@ def pyorbit_nautilus(config_in, input_datasets=None, return_output=None, run_nes
 
     t_run = time.time()
     try:
-        success = sampler.run(discard_exploration=discard_exploration, verbose=True, **run_options)
+        success = sampler.run(discard_exploration=discard_exploration, **run_options)
     except _StopRun as stop:
         print()
         print()
@@ -991,6 +991,9 @@ def pyorbit_nautilus(config_in, input_datasets=None, return_output=None, run_nes
     # the final state, as nautilus leaves it in checkpoint.hdf5 after its last batch
     sampler._pf_checkpoint()
     sampler.write(save_sampler, overwrite=True)
+    if sampler.n_like == 0:
+        print('Nautilus stopped before evaluating any likelihoods. Rerun with a larger budget.')
+        return mc if return_output else None
 
 
     print()
@@ -1035,8 +1038,11 @@ def pyorbit_nautilus(config_in, input_datasets=None, return_output=None, run_nes
 
     print()
     if not success:
-        print('nautilus stopped at the likelihood-call budget before reaching its targets. '
-              'Increase nautilus_options.n_like_max and rerun to continue from the checkpoint.')
+        if sampler.n_like >= run_options.get('n_like_max', np.inf):
+            print('nautilus stopped at the likelihood-call budget before reaching its targets. '
+                  'Increase nautilus_options.n_like_max and rerun to continue from the checkpoint.')
+        else:
+            print('Nautilus reached its time limit. Rerun to continue from the checkpoint.')
     print('likelihood calls: {0:d}, bounds: {1:d}, nominal error of logz 1/sqrt(N_eff): {2:.3f}'.format(
         results['n_like'], results['n_bounds'], results['log_z_err_nominal']))
     print_timing(t_run)

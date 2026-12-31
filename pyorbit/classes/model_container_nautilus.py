@@ -5,6 +5,12 @@ from pyorbit.classes.model_container_nested_priors import ModelContainerNestedPr
 
 class ModelContainerNautilus(ModelContainerNestedPriors):
 
+    sampler_option_defaults = {'periodic': None}
+    run_option_defaults = {
+        'timeout': np.inf,
+        'verbose': True,  # PyORBIT traditionally displays progress.
+    }
+
     def __init__(self):
         super(self.__class__, self).__init__()
 
