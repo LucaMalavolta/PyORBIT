@@ -4,6 +4,7 @@ import multiprocessing
 import os
 from pathlib import Path
 import sys
+from time import perf_counter
 import warnings
 
 import numpy as np
@@ -570,6 +571,7 @@ def pyorbit_dynesty(config_in, input_datasets=None, return_output=None, run_nest
     print('PyORBIT-fast compiled likelihood available:', fast_available)
     print()
 
+    sampling_started = perf_counter()
     with _sampling_pool(use_worker_pool, use_threading_pool, num_threads, gpu_workers,
                         config_in, input_datasets, mc, gpu_vram_fraction,
                         queue_size, pin_cores) as (pool, loglike, ptform, queue_size):
@@ -614,4 +616,6 @@ def pyorbit_dynesty(config_in, input_datasets=None, return_output=None, run_nest
         except FileNotFoundError:
             pass
 
+    elapsed = perf_counter() - sampling_started
+    print(f'{output_name} completed, it took {elapsed:12.1f} seconds')
     return mc if return_output else None

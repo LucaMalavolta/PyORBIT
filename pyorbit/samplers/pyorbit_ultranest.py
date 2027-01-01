@@ -1,6 +1,7 @@
 from contextlib import nullcontext, redirect_stdout
 import io
 import os
+from time import perf_counter
 import warnings
 
 import numpy as np
@@ -220,6 +221,7 @@ def pyorbit_ultranest(config_in, input_datasets=None, return_output=None, *, _st
         open(os.path.join(output_directory, 'slice_steps.txt'), 'a') if write_step_log
         else nullcontext(False)
     )
+    sampling_started = perf_counter()
     with step_log as log:
         loglike = mc.ultranest_call_batch if sampler_options['vectorized'] else mc.ultranest_call
         with warnings.catch_warnings():
@@ -237,6 +239,8 @@ def pyorbit_ultranest(config_in, input_datasets=None, return_output=None, *, _st
 
         if is_root:
             nested_sampling_save_to_cpickle(mc)
+            elapsed = perf_counter() - sampling_started
+            print(f'{sampler_name} completed, it took {elapsed:12.1f} seconds')
             sampler.print_results()
             sampler.plot()
             sampler.plot_trace()

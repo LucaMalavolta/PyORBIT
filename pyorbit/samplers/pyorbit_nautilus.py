@@ -923,16 +923,17 @@ def pyorbit_nautilus(config_in, input_datasets=None, return_output=None, run_nes
     print()
     sys.stdout.flush()
 
-    def print_timing(t_job):
+    def print_timing(elapsed, status):
+        print(f'nautilus {status}, it took {elapsed:12.1f} seconds')
         if use_batch:
-            print('nautilus run {0:.1f} s in this job: likelihood {1:.1f} s ({2:d} calls), transformation of the '
-                  'unit cube {3:.1f} s, checkpoints {4:.1f} s ({5:d} written)'.format(
-                      t_job, timers['likelihood'], timers['calls'], timers['evaluate'] - timers['likelihood'],
+            print('nautilus timing in this job: likelihood {0:.1f} s ({1:d} calls), transformation of the '
+                  'unit cube {2:.1f} s, checkpoints {3:.1f} s ({4:d} written)'.format(
+                      timers['likelihood'], timers['calls'], timers['evaluate'] - timers['likelihood'],
                       timers['checkpoint'], timers['n_checkpoints']))
         else:
-            print('nautilus run {0:.1f} s in this job: transformation of the unit cube and likelihood {1:.1f} s, '
-                  'checkpoints {2:.1f} s ({3:d} written)'.format(
-                      t_job, timers['evaluate'], timers['checkpoint'], timers['n_checkpoints']))
+            print('nautilus timing in this job: transformation of the unit cube and likelihood {0:.1f} s, '
+                  'checkpoints {1:.1f} s ({2:d} written)'.format(
+                      timers['evaluate'], timers['checkpoint'], timers['n_checkpoints']))
         print('work of nautilus in this job: building the bounds {0:.1f} s, drawing points from the bounds '
               '{1:.1f} s, f_live {2:.1f} s ({3}; {4:d} evaluations by nautilus near the target{5})'.format(
                   timers['bounds'], timers['sample_shell'], timers['f_live'],
@@ -971,7 +972,7 @@ def pyorbit_nautilus(config_in, input_datasets=None, return_output=None, run_nes
         # not in the main thread: no clean stop, the periodic checkpoint is the safety net
         previous_handlers = {}
 
-    t_run = time.time()
+    sampling_started = time.perf_counter()
     try:
         success = sampler.run(discard_exploration=discard_exploration, **run_options)
     except _StopRun as stop:
@@ -979,11 +980,11 @@ def pyorbit_nautilus(config_in, input_datasets=None, return_output=None, run_nes
         print()
         print('nautilus stopped by signal {0} after {1} likelihood calls; the checkpoint {2} is complete, '
               'run again to continue'.format(stop.signum, sampler.n_like, save_checkpoint))
-        print_timing(time.time() - t_run)
+        print_timing(time.perf_counter() - sampling_started, 'stopped')
         sys.stdout.flush()
         sys.exit(128 + int(stop.signum))
     finally:
-        t_run = time.time() - t_run
+        elapsed = time.perf_counter() - sampling_started
         for signum, handler in previous_handlers.items():
             signal.signal(signum, handler)
         end_pool()
@@ -993,6 +994,7 @@ def pyorbit_nautilus(config_in, input_datasets=None, return_output=None, run_nes
     sampler.write(save_sampler, overwrite=True)
     if sampler.n_like == 0:
         print('Nautilus stopped before evaluating any likelihoods. Rerun with a larger budget.')
+        print_timing(elapsed, 'stopped')
         return mc if return_output else None
 
 
@@ -1045,7 +1047,7 @@ def pyorbit_nautilus(config_in, input_datasets=None, return_output=None, run_nes
             print('Nautilus reached its time limit. Rerun to continue from the checkpoint.')
     print('likelihood calls: {0:d}, bounds: {1:d}, nominal error of logz 1/sqrt(N_eff): {2:.3f}'.format(
         results['n_like'], results['n_bounds'], results['log_z_err_nominal']))
-    print_timing(t_run)
+    print_timing(elapsed, 'completed' if success else 'stopped')
     print()
 
 

@@ -6,6 +6,10 @@ PyORBIT supports ensemble Markov chain Monte Carlo (MCMC) and nested sampling.
 See {ref}`mcmc_nested_caveats` for how each method handles priors and sampling
 coordinates.
 
+After sampling, emcee, dynesty, UltraNest, and Nautilus report the elapsed
+wall-clock time in seconds. When you resume from a checkpoint, the message
+reports the sampling time for the current invocation.
+
 ## PyDE + emcee
 
 [PyDE](https://github.com/hpparvi/PyDE) uses differential evolution to find

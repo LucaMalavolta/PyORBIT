@@ -17,7 +17,7 @@ import pyorbit.subroutines.results_analysis as results_analysis
 import os
 import sys
 import multiprocessing
-from time import time
+from time import perf_counter, time
 
 import pyorbit.common.gpu_backend as gpu_backend
 # __all__ = ["pyorbit_emcee"]
@@ -950,6 +950,7 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None, *, _mpi_po
     # solver/emcee/exact_nsteps (default True): run the number of steps asked
     # for, not ceil(nsteps / nsave) * nsave. False gives the previous behaviour.
     exact_nsteps = bool(_emcee_solver_option(config_in, "exact_nsteps", True))
+    sampling_started = perf_counter()
 
     if mc.emcee_parameters["nsave"] > 0:
         print("Saving temporary steps")
@@ -980,6 +981,7 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None, *, _mpi_po
                 )
             print()
 
+        target_steps = sampled + nsteps_todo
         for nsteps_chunk in chunk_lengths:
             population, prob, state, prior = _run_mcmc(population, nsteps_chunk, state)
 
@@ -1003,6 +1005,9 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None, *, _mpi_po
             sys.stdout.flush()
 
             if safe_reload:
+                status = "completed" if sampled >= target_steps else "paused"
+                elapsed = perf_counter() - sampling_started
+                print(f"emcee {status}, it took {elapsed:12.1f} seconds")
                 print(" safe_reload flag on True, the program will now quit ")
                 print(
                     " You have to relaunch it again in order for emcee to work properly"
@@ -1025,7 +1030,8 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None, *, _mpi_po
 
         population, prob, state, prior = _run_mcmc(population, nsteps_todo, state)
         if not run_options["store"]:
-            print("emcee completed with store: false")
+            elapsed = perf_counter() - sampling_started
+            print(f"emcee completed, it took {elapsed:12.1f} seconds (store: false)")
             return (mc, None, None) if return_output else None
 
         sampled += nsteps_todo
@@ -1044,7 +1050,8 @@ def pyorbit_emcee(config_in, input_datasets=None, return_output=None, *, _mpi_po
         results_analysis.results_summary(mc, flatchain)
 
     print()
-    print("emcee completed")
+    elapsed = perf_counter() - sampling_started
+    print(f"emcee completed, it took {elapsed:12.1f} seconds")
     print()
 
     """ A dummy file is written to let the cpulimit script to proceed with the next step

@@ -126,33 +126,33 @@ You can create a dedicated environment and install older versions through `pip`.
 A lot of people helped me in the development and testing of `PyORBIT`. 
 These people provided substantial improvements to core components of the code (in alphabetical order):
 
-[Virginia Bettio&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0009-0009-7126-0268),
-[Luca Borsato&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0003-0066-9268),
-[Pietro Leonardi&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-6026-9202),
-[Giacomo Mantovan&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0002-6871-6131),
-[Domenico Nardiello&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0003-1149-3659),
-[Jinglin Zhao&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-5290-2952)
-[Tiziano Zingales&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-6880-5356).
+- [Virginia Bettio&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0009-0009-7126-0268),
+- [Luca Borsato&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0003-0066-9268),
+- [Pietro Leonardi&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-6026-9202),
+- [Giacomo Mantovan&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0002-6871-6131),
+- [Domenico Nardiello&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0003-1149-3659),
+- [Jinglin Zhao&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-5290-2952)
+- [Tiziano Zingales&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-6880-5356).
 
 These people performed substantial testing and debugging (in alphabetical order; the list may be incomplete due to my poor email management):
 
-[Ilaria Carleo&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0002-0810-3747),
-[David Degen&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0009-0008-1068-481X),
-[Valerio Fardella&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0009-0005-0478-9509)
-[Caterina Guerra&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0009-0005-9850-776X),
-[Michael Hippke&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0002-0794-6339),
-[Maidul Hasam Masum](https://github.com/mh-masum6875),
-[Ben Lakeland&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0002-8122-2240)
-[Alessandro Ruggieri&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-9349-1272),
+- [Ilaria Carleo&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0002-0810-3747),
+- [David Degen&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0009-0008-1068-481X),
+- [Valerio Fardella&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0009-0005-0478-9509)
+- [Caterina Guerra&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0009-0005-9850-776X),
+- [Michael Hippke&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0002-0794-6339),
+- [Maidul Hasam Masum](https://github.com/mh-masum6875),
+- [Ben Lakeland&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0002-8122-2240)
+- [Alessandro Ruggieri&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0001-9349-1272),
 
 Several former UniPD students have used `PyORBIT` in their theses and provided valuable feedback to improve it (in alphabetical order):
 
-[Júlia Cristina Pacheco de Medeiros Mestre&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0009-0000-1532-6095),
-[Ricardo de León Barrios&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0002-7252-5370),
-Flutura Balaj,
-[Ilaria Giovannini&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0009-0005-9376-7044),
-Bianca Ponnekanti,
-[Davide Savio&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0009-0004-8166-8543).
+- [Júlia Cristina Pacheco de Medeiros Mestre&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0009-0000-1532-6095),
+- [Ricardo de León Barrios&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0002-7252-5370),
+- Flutura Balaj,
+- [Ilaria Giovannini&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0009-0005-9376-7044),
+- Bianca Ponnekanti,
+- [Davide Savio&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0009-0004-8166-8543).
 
 Let me know if your name is missing from the list!
 
