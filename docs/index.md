@@ -34,7 +34,7 @@ Alternatively, for easy automation, `PyORBIT` can be called as a Python function
 Released in early 2016, `PyORBIT` holds the record of the first Python exoplanet characterisation tool still actively maintained!. 
 
 
-:::{versionadded} 12.1.3
+:::{versionadded} 12.2
 
 - Improved support for `emcee`, `dynesty`, `ultranest`, and `nautilus`.
 - Several bugfixes, thanks to ['Michael Hippke&nbsp;![ORCID iD](/_static/orcid-id.svg){w=18px}](https://orcid.org/0000-0002-0794-6339).
