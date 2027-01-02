@@ -1,17 +1,17 @@
-from os import system
-
-from pyorbit.subroutines.common import *
-from pyorbit.models.abstract_model import AbstractModel
+from pyorbit.subroutines.common import np, OrderedSet
 from pyorbit.models.abstract_astrometry import AbstractAstrometry
+from pyorbit.models.gaiadr4_baseline import GaiaDR4AstrometricBaseline
 from pyorbit.subroutines.kepler_exo import kepler_E
 import pyorbit.subroutines.constants as constants
 
-class GaiaDR4AstrometricFull(AbstractModel, AbstractAstrometry):
+
+class GaiaDR4AstrometricFull(GaiaDR4AstrometricBaseline, AbstractAstrometry):
     model_class = 'gaia_astrometry_orbit'
+    time_independent_model = False
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        super(AbstractModel, self).__init__(*args, **kwargs)
+        AbstractAstrometry.__init__(self, *args, **kwargs)
 
         ''' Orbital parameters to be used in the astrometric fit '''
         self.list_pams_common = OrderedSet([
@@ -23,98 +23,19 @@ class GaiaDR4AstrometricFull(AbstractModel, AbstractAstrometry):
             'omega', # argument of pericenter
             #'i',     # inclination in degrees
             'mass', #stellar mass
-            'parallax', #stellar parallax
-            "offset_ra",
-            "offset_dec",
-            "pm_ra",
-            "pm_dec",
-        ])
-
-        self.list_pams_dataset = OrderedSet()
+        ]) | self.list_pams_common
 
         self.accepts_multiple_planets = True
         self.force_model_dataset_initialization = True
-
-        self.scan_angle_column = "scan_angle_deg"
-        self.parallax_factor_column = "parallax_factor_al"
-        self.scan_angle_sign = 1.0
-        self.scan_angle_offset_deg = 0.0
-        self.parallax_factor_sign = 1.0
-
-        self.gaia_instrumental = {}
-
-    def print_warning(self):
-        pass 
-
-    def initialize_model(self, mc, **kwargs):
-
-        self.reference_time = mc.reference_time
-        self.gaia_reference_time = mc.gaia_reference_time
-
-        """Read fixed geometry conventions from the model configuration."""
-        self.scan_angle_column = kwargs.get(
-            "scan_angle_column", self.scan_angle_column
-        )
-        self.parallax_factor_column = kwargs.get(
-            "parallax_factor_column", self.parallax_factor_column
-        )
-        self.scan_angle_sign = float(
-            kwargs.get("scan_angle_sign", self.scan_angle_sign)
-        )
-        self.scan_angle_offset_deg = float(
-            kwargs.get("scan_angle_offset_deg", self.scan_angle_offset_deg)
-        )
-        self.parallax_factor_sign = float(
-            kwargs.get("parallax_factor_sign", self.parallax_factor_sign)
-        )
 
     def initialize_model_parameters(self, mc, **kwargs):
 
         self._prepare_astrometry_parameters(mc, **kwargs)
 
-    def initialize_model_dataset(self, mc, dataset, **kwargs):
-
-        self.gaia_instrumental[dataset.name_ref] = {}
-
-
-        if dataset.ancillary is None:
-            raise ValueError(
-                "Gaia AL model requires ancillary columns scan_angle_deg and parallax_factor_al"
-            )
-
-        names = dataset.ancillary.dtype.names or ()
-        required = (self.scan_angle_column, self.parallax_factor_column)
-        missing = [name for name in required if name not in names]
-        if missing:
-            raise ValueError(
-                "Missing Gaia AL ancillary column(s): " + ", ".join(missing)
-            )
-
-        for name in required:
-            values = np.asarray(dataset.ancillary[name], dtype=float)
-            if values.shape[0] != dataset.n:
-                raise ValueError(
-                    f"Ancillary column {name!r} has {values.shape[0]} rows; "
-                    f"dataset has {dataset.n}."
-                )
-            if not np.all(np.isfinite(values)):
-                raise ValueError(f"Ancillary column {name!r} contains non-finite values.")
-
-        psi_deg = np.asarray(dataset.ancillary[self.scan_angle_column], dtype=np.double)
-        psi = (self.scan_angle_sign * psi_deg + self.scan_angle_offset_deg) * constants.deg2rad
-
-        self.gaia_instrumental[dataset.name_ref]['sin_psi'] = np.sin(psi)
-        self.gaia_instrumental[dataset.name_ref]['cos_psi'] = np.cos(psi)
-        self.gaia_instrumental[dataset.name_ref]['parallax_factor_al'] = np.asarray(dataset.ancillary[self.parallax_factor_column]*self.parallax_factor_sign, dtype=float)
-
     def print_info(self):
         print("*** model {0:s} parameters:".format(self.model_name))
         self._abstract_print_info()
-        print('    scan_angle_column: {0:s}'.format(self.scan_angle_column))
-        print('    parallax_factor_column: {0:s}'.format(self.parallax_factor_column))
-        print('    scan_angle_sign: {0:g}'.format(self.scan_angle_sign))
-        print('    scan_angle_offset_deg: {0:g}'.format(self.scan_angle_offset_deg))
-        print('    parallax_factor_sign: {0:g}'.format(self.parallax_factor_sign))
+        self._print_gaia_geometry()
         print()
 
     @staticmethod
@@ -200,6 +121,4 @@ class GaiaDR4AstrometricFull(AbstractModel, AbstractAstrometry):
             east += east_orbit
             north += north_orbit
 
-        return (east * self.gaia_instrumental[dataset.name_ref]['sin_psi'] 
-                + north * self.gaia_instrumental[dataset.name_ref]['cos_psi'] 
-                + parameter_values["parallax"] * self.gaia_instrumental[dataset.name_ref]['parallax_factor_al']*self.parallax_factor_sign)
+        return self._project_al(parameter_values, dataset, east, north)

@@ -765,10 +765,11 @@ def pars_input(config_in, mc, input_datasets=None, reload_emcee=False, reload_af
                         except TypeError:
                             continue
 
-                    #TODO: added in PyORBIT version 12 beta
-                    for parent_model_name in mc.parent_models:
-                        if model_name_exp in dataset.models and mc.parent_models[parent_model_name].force_model_dataset_initialization:
-                            mc.parent_models[parent_model_name].model_conf[dataset_name] = {}
+                        parent_model_name = mc.models[model_name_exp].parent_model
+                        if parent_model_name is not None:
+                            parent_model = mc.parent_models[parent_model_name]
+                            if parent_model.force_model_dataset_initialization:
+                                parent_model.model_conf[dataset_name] = {}
 
 
 
