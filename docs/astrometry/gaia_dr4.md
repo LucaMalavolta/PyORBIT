@@ -110,6 +110,40 @@ Model-wide keywords, with defaults in boldface. The baseline and full models req
 * accepted values: number | **`1.0`**
 * sets the parallax-factor sign convention in models that use that column.
 
+### Fitting the Gaia pseudocolour
+
+Set `fit_pseudocolour: true` on a `gaiadr4_baseline` or `gaiadr4_full` model
+to fit the stellar parameter `delta_pseudocolour` in inverse micrometres.
+With a separate `gaiadr4_baseline` and `gaiadr4_orbit`, set the option on
+the baseline model. The default is `false`.
+
+When enabled, each attached dataset must have a finite `colour_factor_al`
+for every row. The column can be supplied in the main file header or in
+the ancillary file. For the published Gaia AL centroids, the prediction
+includes the term `-colour_factor_al * delta_pseudocolour` in mas.
+The estimated pseudocolour is
+`nu_eff_used_in_astrometry + delta_pseudocolour`.
+The reference colour is only needed to report the absolute pseudocolour.
+See Eq. (D.5) of [Hernández et al. (2026)](https://arxiv.org/abs/2612.03167).
+
+The default prior is uniform on `[-0.5, 0.5]` in inverse micrometres.
+For example, to use a Gaussian prior centred on the Gaia reference colour,
+add the prior to the stellar parameters. The standard deviation of
+`0.085` in this example is the value used by AGIS.
+
+```yaml
+models:
+  gaia_solution:
+    model: gaiadr4_baseline
+    fit_pseudocolour: true
+
+common:
+  star:
+    star_parameters:
+      priors:
+        delta_pseudocolour: [Gaussian, 0.0, 0.085]
+```
+
 ### Reference epochs
 
 The reference epoch for Gaia DR4 astrometric parameters is J2017.5 (see [ESA official webpage](https://www.cosmos.esa.int/web/gaia/dr4)), corresponding to ${\rm JD} = 2 457 936.875 {\rm (TCB)}$ or ${\rm BJD} = 2 457 936.87477064 {\rm (TDB)}$. Prior to **version 12.0.2**, `PyORBIT` used the same reference time for planetary orbital parameters and Gaia DR4 astrometry, as provided in `parameters: Tref`.

@@ -194,6 +194,14 @@ class CommonStarParameters(AbstractCommon):
                 'fixed' : 0.0,
                 'unit': 'mas',
             },
+        'delta_pseudocolour':  # Gaia pseudocolour minus the colour used in astrometry
+            {
+                'bounds': [-0.5, 0.5],
+                'priors': ['Uniform', []],
+                'spaces': 'Linear',
+                'fixed' : 0.0,
+                'unit': 'um^-1',
+            },
         'macroturbulence':
             {
                 'bounds': [0.0, 20.0],
